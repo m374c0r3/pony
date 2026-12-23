@@ -38,6 +38,7 @@ agent_turn() {
 	PN_EVENT_KILL=0
 	PN_EVENT_TERM=0
 	PN_EVENT_STOP=0
+	PN_EVENT_MSG=0
 	PN_COMPACT_PENDING=0
 	PN_LIMIT_REACHED=0
 	PN_TOOL_CALLS_TOTAL=0
@@ -106,13 +107,23 @@ agent_turn() {
 
 		# --- interrupted or external input event?
 		if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
-			agent_rollback "$_snap_m" "$_snap_s"
 			if [ "${PN_EVENT_KILL:-0}" = 1 ] || [ "${PN_EVENT_TERM:-0}" = 1 ]; then
+				agent_rollback "$_snap_m" "$_snap_s"
 				PN_IN_AGENT_TURN=0
 				PN_INTERRUPTED=0
 				return 0
 			fi
 			if [ "${PN_INPUT_RECEIVED:-0}" = 1 ]; then
+				if [ "${PN_EVENT_MSG:-0}" = 1 ]; then
+					# MSG steering keeps the partial assistant text.
+					if [ -s "$PN_TMP/content.txt" ]; then
+						_pmsg_esc=$(json_esc < "$PN_TMP/content.txt")
+						[ -n "$_pmsg_esc" ] && msg_append "{\"role\":\"assistant\",\"content\":\"$_pmsg_esc\"}"
+					fi
+					PN_EVENT_MSG=0
+				else
+					agent_rollback "$_snap_m" "$_snap_s"
+				fi
 				_agent_input=$PN_INPUT_TEXT
 				PN_INPUT_RECEIVED=0
 				PN_INPUT_TEXT=""
@@ -123,6 +134,7 @@ agent_turn() {
 				_snap_s=$((_snap_m + 1))
 				continue
 			fi
+			agent_rollback "$_snap_m" "$_snap_s"
 			PN_IN_AGENT_TURN=0
 			if [ "${PN_EVENT_STOP:-0}" = 1 ]; then
 				PN_EVENT_STOP=0

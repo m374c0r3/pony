@@ -657,9 +657,9 @@ fi
 _inpsess=$(ls "$T"/inp/data/sessions/*.jsonl 2>/dev/null | head -1)
 assert_contains_fixed "input-file: content stored as user message" "$_inpsess" '"role":"user","content":"NEW-INPUT"'
 if grep -qF 'OLD-PART' "$_inpsess" 2>/dev/null; then
-	ko "input-file: partial assistant rolled back"
+	ok "input-file: partial assistant preserved"
 else
-	ok "input-file: partial assistant rolled back"
+	ko "input-file: partial assistant preserved"
 fi
 
 # ---------------------------------------------------------------------------

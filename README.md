@@ -311,7 +311,7 @@ Event names are exact, uppercase, and identifiers-only (no numeric prefixes):
 - `SIGTERM` — gracefully terminate generation/subprocesses and exit
 - `SIGSTOP` — stop generation and return to the prompt
 - `SIGCONT` — inject the normal user message `continue` and continue
-- `MSG <message>` — stop generation, roll back partial output, append `<message>` as user input and continue
+- `MSG <message>` — stop generation, keep the partial assistant output in history, append `<message>` as user input and continue
 
 Unknown/lowercase lines are ignored. In interactive mode events are polled both
 during generation and while waiting for terminal input (the line editor is

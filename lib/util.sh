@@ -437,6 +437,7 @@ pn_event_poll() {
 				PN_INPUT_TEXT=$_evp_msg
 				PN_INPUT_RECEIVED=1
 				PN_INTERRUPTED=1
+				PN_EVENT_MSG=1
 				_evp_handled=1
 				break
 				;;

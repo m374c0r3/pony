@@ -784,6 +784,7 @@ tui_handle_idle_events() {
 			PN_INPUT_RECEIVED=0
 			PN_INPUT_TEXT=""
 			PN_INTERRUPTED=0
+			PN_EVENT_MSG=0
 			tui_submit_line "$_tie_text"
 			if [ "${PN_EVENT_KILL:-0}" = 1 ] || [ "${PN_EVENT_TERM:-0}" = 1 ]; then
 				return 9

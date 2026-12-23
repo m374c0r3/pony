@@ -368,6 +368,7 @@ tui_dispatch_line "/limit off" > "$T/unit-tmp/limit-off.out" 2>&1
 # /stats shows limits with hyphenated labels
 PN_MODE=build; PONY_PROVIDER=mock; PN_PROVIDER_KIND=mock; PONY_MODEL=m
 PN_MODEL_WIRE=m; PN_SESSION_NAME=s; PN_COMPACT=auto
+PN_ITER=3; PN_TOOL_CALLS_TOTAL=2; PN_LAST_IN_TOKENS=123; PN_LAST_OUT_TOKENS=45
 compact_context_estimate() { printf '0'; }
 compact_ctx_limit() { printf '4096'; }
 tool_names() { printf 'read'; }
@@ -433,6 +434,10 @@ assert_contains_fixed "bang: !! captures command output" "$T/unit-tmp/prompt-tes
 assert_contains_fixed "bang: !! fills draft" "$T/unit-tmp/prompt-test.out" "bang_draft=[bangok]"
 assert_contains_fixed "/stats: max-tokens-in shown" "$T/unit-tmp/stats.out" "max-tokens-in: off"
 assert_contains_fixed "/stats: max-tokens-out shown" "$T/unit-tmp/stats.out" "max-tokens-out: off"
+assert_contains_fixed "/stats: tokens in shown" "$T/unit-tmp/stats.out" "tokens in: 123"
+assert_contains_fixed "/stats: tokens out shown" "$T/unit-tmp/stats.out" "tokens out: 45"
+assert_contains_fixed "/stats: steps shown" "$T/unit-tmp/stats.out" "steps: 3"
+assert_contains_fixed "/stats: tool calls shown" "$T/unit-tmp/stats.out" "tool calls: 2"
 assert_contains_fixed "help: separate keys paragraph" "$T/unit-tmp/help.out" "keys"
 awk '
 	/keys/ { k = NR }

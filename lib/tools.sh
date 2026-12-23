@@ -1351,6 +1351,9 @@ tool_pony() {
 				"${PN_MODE:-build}" "$(tool_names)" "${PONY_MODEL}${PN_MODEL_VARIANT:+#$PN_MODEL_VARIANT}" \
 				"${PN_MODEL_WIRE:-$PONY_MODEL}" "$PONY_PROVIDER" "${PN_PROVIDER_KIND:-?}" "$(llm_url)" \
 				"${PN_SESSION_NAME:--}" "$(msg_count)" "$_pc_est" "$_pc_ctx" "${PONY_COMPACT:-auto}"
+			printf 'tokens in: %s\ntokens out: %s\nsteps: %s\ntool calls: %s\n' \
+				"${PN_LAST_IN_TOKENS:-0}" "${PN_LAST_OUT_TOKENS:-0}" \
+				"${PN_ITER:-0}" "${PN_TOOL_CALLS_TOTAL:-0}"
 			limits_show
 			;;
 		tools)

@@ -605,6 +605,9 @@ tui_cmd_stats() {
 		"${PONY_COMPACT:-auto}" \
 		"${PONY_COMPACT_RESERVE:-16384}" \
 		"${PONY_COMPACT_KEEP_TOKENS:-20000}"
+	printf 'tokens in: %s\ntokens out: %s\nsteps: %s\ntool calls: %s\n' \
+		"${PN_LAST_IN_TOKENS:-0}" "${PN_LAST_OUT_TOKENS:-0}" \
+		"${PN_ITER:-0}" "${PN_TOOL_CALLS_TOTAL:-0}"
 	limits_show
 }
 

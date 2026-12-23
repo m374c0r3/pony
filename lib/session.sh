@@ -104,11 +104,13 @@ session_new() {
 	session_alloc_name
 	PN_SESSION_LAZY=1
 	PN_SESSION_TITLE_SET=0
+	PONY_TITLE=""
 	: > "$PN_TMP/messages.jsonl"
 	compact_reset
 	command -v goal_load >/dev/null 2>&1 && goal_load
 	command -v todos_load >/dev/null 2>&1 && todos_load
 	session_pid_register
+	pn_export_pony_env
 	pn_debug "session new: $PN_SESSION_FILE"
 }
 
@@ -200,6 +202,21 @@ session_render_file() {
 	fi
 }
 
+# _session_title_refresh — sync exported PONY_TITLE from the session header
+# (falling back to the automatic first-prompt preview for old sessions).
+_session_title_refresh() {
+	if [ -n "${PN_SESSION_FILE:-}" ] && [ -f "$PN_SESSION_FILE" ]; then
+		PONY_TITLE=$(head -n 1 "$PN_SESSION_FILE" 2>/dev/null | json_get title 2>/dev/null)
+		if [ -z "$PONY_TITLE" ]; then
+			PONY_TITLE=$(session_preview "$PN_SESSION_FILE" 2>/dev/null)
+			[ "$PONY_TITLE" = "—" ] && PONY_TITLE=""
+		fi
+	else
+		PONY_TITLE=""
+	fi
+	pn_export_pony_env
+}
+
 # session_set_title TEXT — save a short title into meta of a NEW session
 # (only when it was created by this process and still has no title). Old
 # session files without a title field are never rewritten; their preview is
@@ -213,6 +230,8 @@ session_set_title() {
 		-f "$PN_AWK/utf8-trunc.awk" -v MAX="${PONY_SESSION_TITLE_MAX:-120}" 2>/dev/null)
 	session_meta_set title "$_st_title" || return 0
 	PN_SESSION_TITLE_SET=1
+	PONY_TITLE=$_st_title
+	pn_export_pony_env
 }
 
 # session_rename [TITLE] — change the current session title (even for old
@@ -238,6 +257,7 @@ session_rename() {
 	fi
 	session_meta_set title "$_rs_new" || return 1
 	PN_SESSION_TITLE_SET=1
+	_session_title_refresh
 	return 0
 }
 
@@ -476,6 +496,7 @@ session_resume() {
 	fi
 	tail -n +2 "$PN_SESSION_FILE" > "$PN_TMP/messages.jsonl"
 	compact_reset
+	_session_title_refresh
 	command -v goal_load >/dev/null 2>&1 && goal_load
 	command -v todos_load >/dev/null 2>&1 && todos_load
 	pn_export_pony_env

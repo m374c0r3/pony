@@ -308,10 +308,11 @@ pn_export_pony_env() {
 	done
 	PONY_SESSION=${PN_SESSION_NAME:-}
 	PONY_SESSION_DIR=$PWD
+	PONY_TITLE=${PONY_TITLE:-}
 	[ -n "${PN_VERSION:-}" ] && PONY_VERSION=$PN_VERSION
 	[ -n "${PONY_PID:-}" ] || PONY_PID=$$
 	PONY_MODEL_WIRE=${PN_MODEL_WIRE:-$PONY_MODEL}
-	export PONY_SESSION PONY_SESSION_DIR PONY_PID PONY_MODEL_WIRE 2>/dev/null || :
+	export PONY_SESSION PONY_SESSION_DIR PONY_TITLE PONY_PID PONY_MODEL_WIRE 2>/dev/null || :
 	[ -n "${PONY_VERSION:-}" ] && export PONY_VERSION 2>/dev/null || :
 	return 0
 }

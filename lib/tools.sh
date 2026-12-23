@@ -1418,15 +1418,11 @@ tool_pony() {
 			;;
 		title)
 			if [ -z "$_val" ]; then
-				[ -n "${PN_SESSION_FILE:-}" ] && [ -f "$PN_SESSION_FILE" ] || {
-					printf 'title: -\n'
-					return 0
-				}
-				printf 'title: %s\n' "$(session_preview "$PN_SESSION_FILE")"
+				printf 'PONY_TITLE=%s\n' "${PONY_TITLE:-}"
 				return 0
 			fi
 			if ! session_rename "$_val"; then printf 'title change failed\n'; return 1; fi
-			printf 'title: %s\n' "$(session_preview "$PN_SESSION_FILE")"
+			printf 'PONY_TITLE=%s\n' "$PONY_TITLE"
 			;;
 		models)    config_list_models ;;
 		providers) config_list_providers ;;

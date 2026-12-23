@@ -187,7 +187,7 @@ Python at runtime.
    ```
 
 9. **Offline deterministic agent development** — script SSE turns with the mock
-   provider, run the hermetic 575-check suite on three shells, and reproduce
+   provider, run the hermetic 577-check suite on three shells, and reproduce
    local benchmark numbers without API calls.
 
    ```sh
@@ -299,7 +299,7 @@ after runtime switches (`/model`, `/provider`, `/variant`, `/mode`, `/limit`,
 session resume/reload). The banner and switch reports use `PONY_*=value`
 assignments (`PONY_MODEL`, `PONY_VARIANT`, `PONY_PROVIDER`,
 `PONY_MODEL_CONTEXT`, `PONY_COMPACT`, `PONY_MODE`, `PONY_VERSION`,
-`PONY_SESSION_DIR`, `PONY_SESSION`, `PONY_PID`); runtime changes print only
+`PONY_SESSION_DIR`, `PONY_SESSION`, `PONY_TITLE`, `PONY_PID`); runtime changes print only
 the variables that changed. `PONY_API_KEY` and stored secrets are intentionally
 kept out of the exported environment; API keys are passed to curl via a
 private config file and stored secrets are injected only into the scoped
@@ -920,7 +920,7 @@ busybox sh test/run.sh
 ```
 
 The suite is hermetic (fake `PONY_HOME` with include chain/extensions, isolated
-project/data dirs, mock SSE turns) and currently has **575 checks** covering:
+project/data dirs, mock SSE turns) and currently has **577 checks** covering:
 JSON/SSE parsing, UTF-8 (Cyrillic, `\u` escapes, surrogate pairs, truncation),
 e2e read/write/edit/exec flows, hooks and extension tools, resume and session
 ids, provider/model registry and overrides, AGENTS.md, grep ignore, compaction

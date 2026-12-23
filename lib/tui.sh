@@ -70,6 +70,7 @@ tui_banner() {
 	printf 'PONY_VERSION=%s\n' "${PONY_VERSION:-$PN_VERSION}"
 	printf 'PONY_SESSION_DIR=%s\n' "$PWD"
 	printf 'PONY_SESSION=%s\n' "${PN_SESSION_NAME:-}"
+	printf 'PONY_TITLE=%s\n' "${PONY_TITLE:-}"
 	printf 'PONY_PID=%s\n' "${PONY_PID:-$$}"
 	if [ -n "${PN_GOAL:-}" ]; then
 		printf 'PONY_GOAL=%s\n' "$PN_GOAL_STATUS"
@@ -101,12 +102,12 @@ tui_tool_result() {
 
 tui_turn_stats() { # MS ITER
 	{ pn_is_quiet || pn_is_raw; } && return 0
-	printf '\n%s— %s ms%s | iter %s/%s | calls %s/%s | in %s/%s | out %s/%s\n' \
-		"$PN_C_DIM" "$1" "$PN_C_RESET" \
+	printf '\n%s— %s ms | iter %s/%s | calls %s/%s | in %s/%s | out %s/%s%s\n' \
+		"$PN_C_DIM" "$1" \
 		"$2" "$(limit_show)" \
 		"${PN_TOOL_CALLS_TOTAL:-0}" "$(tool_calls_show)" \
 		"${PN_LAST_IN_TOKENS:-0}" "$(max_tokens_in_show)" \
-		"${PN_LAST_OUT_TOKENS:-0}" "$(max_tokens_out_show)"
+		"${PN_LAST_OUT_TOKENS:-0}" "$(max_tokens_out_show)" "$PN_C_RESET"
 }
 
 tui_stream_error() {
@@ -472,12 +473,12 @@ tui_cmd_rename() {
 	case "$_tcr_line" in
 		/rename)
 			if session_rename ""; then
-				printf '%srenamed (auto title)%s\n' "$PN_C_DIM" "$PN_C_RESET"
+				printf 'PONY_TITLE=%s\n' "$PONY_TITLE"
 			fi
 			;;
 		/rename\ *)
 			if session_rename "${_tcr_line#/rename }"; then
-				printf '%srenamed: %s%s\n' "$PN_C_DIM" "$(session_preview "$PN_SESSION_FILE")" "$PN_C_RESET"
+				printf 'PONY_TITLE=%s\n' "$PONY_TITLE"
 			fi
 			;;
 	esac
@@ -505,11 +506,11 @@ tui_cmd_title() {
 		*)          _tct_arg="" ;;
 	esac
 	if [ -z "$_tct_arg" ]; then
-		printf 'title: %s\n' "$(session_preview "${PN_SESSION_FILE:-}")"
+		printf 'PONY_TITLE=%s\n' "${PONY_TITLE:-}"
 		return 0
 	fi
 	if session_rename "$_tct_arg"; then
-		printf '%stitle: %s%s\n' "$PN_C_DIM" "$(session_preview "$PN_SESSION_FILE")" "$PN_C_RESET"
+		printf 'PONY_TITLE=%s\n' "$PONY_TITLE"
 	fi
 }
 
@@ -735,7 +736,7 @@ tui_prompt_loop() {
 			14)
 				_draft=$_line
 				if pn_switch_run config_cycle_variant; then
-					[ -n "${PN_SWITCH_REPORT:-}" ] && tui_note "$PN_SWITCH_REPORT"
+					tui_switch_report
 				fi
 				continue
 				;;

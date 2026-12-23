@@ -315,8 +315,7 @@ tool_edit() {
 	if [ -z "$_p" ]; then printf 'edit: missing path\n'; return 1; fi
 	json_get old_text "${PN_TOOL_TMP:-$PN_TMP}/tool_old" "$_a"
 	json_get new_text "${PN_TOOL_TMP:-$PN_TMP}/tool_new" "$_a"
-	_all=$(json_get_bool replace_all "$_a")
-	[ "$_all" = 1 ] && _all=true || _all=false
+	if json_flag replace_all "$_a"; then _all=true; else _all=false; fi
 	if [ ! -f "$_p" ]; then printf 'edit: not a file: %s\n' "$_p"; return 1; fi
 	if [ ! -s "${PN_TOOL_TMP:-$PN_TMP}/tool_old" ]; then
 		printf 'edit: old_text is empty\n'
@@ -403,10 +402,7 @@ tool_exec() {
 	case "$_t" in '' | *[!0-9]*) _t=120 ;; esac
 	_max="${PONY_EXEC_MAX:-262144}"
 	_bgflag=0
-	_bgv=$(json_get_bool background "$_a")
-	[ "$_bgv" = 1 ] && _bgflag=1
-	_bgs=$(json_get background "" "$_a")
-	case "$_bgs" in true | 1 | yes | on) _bgflag=1 ;; esac
+	json_flag background "$_a" && _bgflag=1
 	if [ "$_bgflag" = 1 ]; then
 		_job=$(bg_start "$_cmd" "$PWD") || {
 			printf 'exec: failed to start background job\n'
@@ -568,8 +564,13 @@ secrets_scrub_file() {
 	_ssf_g=$(secrets_global_file)
 	_ssf_p=$(secrets_project_file)
 	[ -f "$_ssf_g" ] || [ -f "$_ssf_p" ] || return 0
-	LC_ALL=C awk -v GFILE="$_ssf_g" -v PFILE="$_ssf_p" -f "$PN_AWK/secrets-scrub.awk" \
-		"$_ssf_file" > "$_ssf_file.scrub" 2>/dev/null && mv "$_ssf_file.scrub" "$_ssf_file" || rm -f "$_ssf_file.scrub"
+	_ssf_tmp=$(mktemp "${_ssf_file}.XXXXXX" 2>/dev/null) || return 0
+	if LC_ALL=C awk -v GFILE="$_ssf_g" -v PFILE="$_ssf_p" -f "$PN_AWK/secrets-scrub.awk" \
+		"$_ssf_file" > "$_ssf_tmp" 2>/dev/null && mv "$_ssf_tmp" "$_ssf_file"; then
+		return 0
+	fi
+	rm -f "$_ssf_tmp" 2>/dev/null
+	return 0
 }
 
 secrets_write() {
@@ -579,20 +580,21 @@ secrets_write() {
 	case "$_sw_name" in '' | [0-9]* | *[!A-Za-z0-9_]*) return 1 ;; esac
 	case "$_sw_val" in *"$PN_NL"* | *"$(printf '\r')"*) return 1 ;; esac
 	( umask 077 && mkdir -p "$(dirname "$_sw_file")" ) 2>/dev/null || return 1
-	( umask 077
-	  if [ -f "$_sw_file" ]; then
-		LC_ALL=C awk -v n="$_sw_name" 'index($0, n "=") != 1 { print }' "$_sw_file" > "$_sw_file.tmp.$$" || {
-			rm -f "$_sw_file.tmp.$$" 2>/dev/null
-			exit 1
-		}
-		mv "$_sw_file.tmp.$$" "$_sw_file" || {
-			rm -f "$_sw_file.tmp.$$" 2>/dev/null
-			exit 1
-		}
-	  fi
-	  printf '%s=%s\n' "$_sw_name" "$_sw_val" >> "$_sw_file"
-	) || return 1
-	chmod 600 "$_sw_file" 2>/dev/null || :
+	_sw_tmp=$(mktemp "${_sw_file}.XXXXXX" 2>/dev/null) || return 1
+	{
+		if [ -f "$_sw_file" ]; then
+			LC_ALL=C awk -v n="$_sw_name" 'index($0, n "=") != 1 { print }' "$_sw_file" || exit 1
+		fi
+		printf '%s=%s\n' "$_sw_name" "$_sw_val"
+	} > "$_sw_tmp" || {
+		rm -f "$_sw_tmp" 2>/dev/null
+		return 1
+	}
+	chmod 600 "$_sw_tmp" 2>/dev/null || :
+	if ! mv "$_sw_tmp" "$_sw_file"; then
+		rm -f "$_sw_tmp" 2>/dev/null
+		return 1
+	fi
 	return 0
 }
 
@@ -660,7 +662,11 @@ bg_start() {
 		rm -f "$_bg_rcf" 2>/dev/null || :
 		case "$_bg_rc" in '' | *[!0-9]*) _bg_rc=1 ;; esac
 		if [ ! -f "$_bg_dir/rc" ]; then
-			printf '%s\n' "$_bg_rc" > "$_bg_dir/rc.tmp" && mv "$_bg_dir/rc.tmp" "$_bg_dir/rc"
+			_bg_rctmp=$(mktemp "$_bg_dir/rc.XXXXXX" 2>/dev/null) || _bg_rctmp=""
+			if [ -n "$_bg_rctmp" ]; then
+				printf '%s\n' "$_bg_rc" > "$_bg_rctmp" && mv "$_bg_rctmp" "$_bg_dir/rc" || \
+					rm -f "$_bg_rctmp" 2>/dev/null
+			fi
 		fi
 	) >/dev/null 2>&1 &
 	printf '%s\n' "$!" > "$_bg_dir/pid"
@@ -728,7 +734,11 @@ bg_cancel_id() {
 		pn_kill_tree "$_bci_p" KILL
 	done
 	if [ ! -f "$_bci_dir/rc" ]; then
-		printf '143\n' > "$_bci_dir/rc.tmp" && mv "$_bci_dir/rc.tmp" "$_bci_dir/rc"
+		_bci_rctmp=$(mktemp "$_bci_dir/rc.XXXXXX" 2>/dev/null) || _bci_rctmp=""
+		if [ -n "$_bci_rctmp" ]; then
+			printf '143\n' > "$_bci_rctmp" && mv "$_bci_rctmp" "$_bci_dir/rc" || \
+				rm -f "$_bci_rctmp" 2>/dev/null
+		fi
 	fi
 	: > "$_bci_dir/notified"
 	printf 'Cancelled %s.\n' "$_bci_id"
@@ -790,10 +800,7 @@ tool_glob() {
 	[ -n "$_gl_path" ] || _gl_path="."
 	[ -d "$_gl_path" ] || { printf 'glob: not a directory: %s\n' "$_gl_path"; return 1; }
 	_gl_hid=0
-	_gl_hb=$(json_get_bool hidden "$_a")
-	[ "$_gl_hb" = 1 ] && _gl_hid=1
-	_gl_hidden=$(json_get hidden "" "$_a")
-	case "$_gl_hidden" in true | 1 | yes | on) _gl_hid=1 ;; esac
+	json_flag hidden "$_a" && _gl_hid=1
 	_gl_lim=$(json_get_num limit "$_a")
 	_gl_def="${PONY_GLOB_LIMIT:-100}"
 	_gl_max="${PONY_GLOB_MAX:-1000}"
@@ -1101,7 +1108,7 @@ tool_session_interrupt() {
 	fi
 	_si_pid=$(cat "$_si_pidf" 2>/dev/null)
 	case "$_si_pid" in '' | *[!0-9]*) printf 'session_interrupt: invalid pid file for %s\n' "$_si_id"; return 1 ;; esac
-	if ! kill -0 "$_si_pid" 2>/dev/null; then
+	if ! kill -0 "$_si_pid" 2>/dev/null || ! session_pid_is_pony "$_si_pid" 2>/dev/null; then
 		rm -f "$_si_pidf" 2>/dev/null
 		printf 'session_interrupt: no running pony process for session %s\n' "$_si_id"
 		return 1
@@ -1225,8 +1232,7 @@ tool_session_read() {
 	_sr_lim=$(json_get_num limit "$_a")
 	[ "$_sr_lim" -ge 1 ] 2>/dev/null || _sr_lim="${PONY_SESSION_READ_LIMIT:-7}"
 	[ "$_sr_lim" -gt 50 ] && _sr_lim=50
-	_sr_full=$(json_get_bool full "$_a")
-	[ "$_sr_full" = 1 ] || _sr_full=0
+	if json_flag full "$_a"; then _sr_full=1; else _sr_full=0; fi
 	_sr_tmp="${PN_TOOL_TMP:-$PN_TMP}"
 	_sr_fsz=$(wc -c < "$_sr_file" 2>/dev/null | tr -d ' ')
 	_sr_fmax="${PONY_SESSION_READ_MAX_BYTES:-16777216}"

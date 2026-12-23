@@ -186,6 +186,13 @@ printf '%s' '{"path":"a b/c"}' > "$T/unit-tmp/json space/args file.json"
 json_get path "$T/unit-tmp/json space/out file.json" "$T/unit-tmp/json space/args file.json"
 assert_eq "json: OUT/INFILE keep spaces" "a b/c" "$(cat "$T/unit-tmp/json space/out file.json")"
 
+printf '%s' '{"enabled":true}' > "$T/unit-tmp/flag-true.json"
+printf '%s' '{"enabled":"yes"}' > "$T/unit-tmp/flag-yes.json"
+printf '%s' '{"enabled":false}' > "$T/unit-tmp/flag-false.json"
+if json_flag enabled "$T/unit-tmp/flag-true.json"; then ok "json_flag: JSON true"; else ko "json_flag: JSON true"; fi
+if json_flag enabled "$T/unit-tmp/flag-yes.json"; then ok "json_flag: string yes"; else ko "json_flag: string yes"; fi
+if json_flag enabled "$T/unit-tmp/flag-false.json"; then ko "json_flag: false is false"; else ok "json_flag: false is false"; fi
+
 # ---------------------------------------------------------------------------
 section "unit: utf-8 (cyrillic escapes, raw roundtrip, surrogate pairs)"
 
@@ -2448,10 +2455,19 @@ secrets_scrub_file "$PN_TMP/scrub.txt"
 printf 'SCRUB=[%s]\n' "$(cat "$PN_TMP/scrub.txt")"
 printf '%s\n' 'SHARED=global-val' 'SECRET_ENV=stale' >> "$(secrets_global_file)"
 printf '%s\n' 'SHARED=proj-val' >> "$(secrets_file_for_scope project)"
+printf '%s\n' 'KEEP_ME=keep-val' >> "$(secrets_file_for_scope project)"
+secrets_write "$(secrets_file_for_scope project)" NEW_SECRET2 first-val
+secrets_write "$(secrets_file_for_scope project)" NEW_SECRET2 second-val
+printf 'AFTER_UPDATE_KEEP=[%s] AFTER_UPDATE_NEW=[%s]\n' \
+	"$(secrets_find KEEP_ME | cut -f2)" "$(secrets_find NEW_SECRET2 | cut -f2)"
+if ls "$T/newt/data/secrets"/*.env.* >/dev/null 2>&1; then echo 'SECRET_TEMP_LEFT=yes'; else echo 'SECRET_TEMP_LEFT=no'; fi
 printf 'FIND_SHARED=[%s]\n' "$(secrets_find SHARED | tr '\t' ':')"
 SECRET_ENV=current; export SECRET_ENV; unset SHARED
 secrets_export_all
 printf 'EXP_SHARED=%s EXP_ENV=%s\n' "$SHARED" "$SECRET_ENV"
+echo '=== export-file'
+session_export "$PN_TMP/export-out.json" && echo 'EXPORT_FILE=ok' || echo 'EXPORT_FILE=fail'
+if ls "$PN_TMP"/export-out.json.* >/dev/null 2>&1; then echo 'EXPORT_TEMP_LEFT=yes'; else echo 'EXPORT_TEMP_LEFT=no'; fi
 echo '=== pony-stats'
 run tool_pony '{"action":"stats"}'
 
@@ -2474,11 +2490,33 @@ PONY_SESSION_READ_MAX=12 run tool_session_read '{"sessionID":"s1"}'
 
 echo '--interrupt--'
 printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/other","created":"2026-01-01T00:00:00Z","title":"Other"}' > "$PONY_SESSIONS_DIR/other.jsonl"
-sleep 5 &
+cat > "$PN_TMP/fake-pony" <<'FAKEPONY'
+#!/bin/sh
+trap 'exit 0' INT
+while :; do sleep 0.05; done
+FAKEPONY
+chmod +x "$PN_TMP/fake-pony"
+env --default-signal=INT "$PN_TMP/fake-pony" &
 _spid=$!
 printf '%s\n' "$_spid" > "$PONY_SESSIONS_DIR/other.jsonl.pid"
 run tool_session_interrupt '{"sessionID":"other"}'
-kill "$_spid" 2>/dev/null || :
+_i=0
+while kill -0 "$_spid" 2>/dev/null && [ "$_i" -lt 50 ]; do sleep 0.05; _i=$((_i + 1)); done
+if kill -0 "$_spid" 2>/dev/null; then
+	echo 'FAKE_PONY_INTERRUPTED=no'
+	kill "$_spid" 2>/dev/null || :
+else
+	echo 'FAKE_PONY_INTERRUPTED=yes'
+fi
+wait "$_spid" 2>/dev/null || :
+# stale PID file pointing at a non-pony process must be rejected and cleaned
+sleep 5 &
+_spid2=$!
+printf '%s\n' "$_spid2" > "$PONY_SESSIONS_DIR/other.jsonl.pid"
+run tool_session_interrupt '{"sessionID":"other"}'
+[ -f "$PONY_SESSIONS_DIR/other.jsonl.pid" ] && echo 'STALE_PID_KEPT=yes' || echo 'STALE_PID_REMOVED=yes'
+kill "$_spid2" 2>/dev/null || :
+wait "$_spid2" 2>/dev/null || :
 run tool_session_interrupt '{"sessionID":"cur"}'; echo "rc=$?"
 echo '=== session-meta-todos'
 grep -o '"todos":"[^"]*"' "$PN_SESSION_FILE" | head -1
@@ -2555,6 +2593,10 @@ assert_contains "secret: invalid name rejected" "$T/newt/out.txt" "invalid envir
 assert_contains_fixed "secret: scrub handles *** secret without looping" "$T/newt/out.txt" "SCRUB=[x***y ***]"
 assert_contains_fixed "secret: project overrides global in lookup" "$T/newt/out.txt" "FIND_SHARED=[project:proj-val]"
 assert_contains_fixed "secret: export project-over-global, env-over-files" "$T/newt/out.txt" "EXP_SHARED=proj-val EXP_ENV=current"
+assert_contains_fixed "secret: update preserves other keys and replaces value" "$T/newt/out.txt" "AFTER_UPDATE_KEEP=[keep-val] AFTER_UPDATE_NEW=[second-val]"
+assert_contains_fixed "secret: no temp files left behind" "$T/newt/out.txt" "SECRET_TEMP_LEFT=no"
+assert_contains_fixed "export: writes file atomically" "$T/newt/out.txt" "EXPORT_FILE=ok"
+assert_contains_fixed "export: no temp files left behind" "$T/newt/out.txt" "EXPORT_TEMP_LEFT=no"
 assert_contains_fixed "pony stats: max-tokens-in shown" "$T/newt/out.txt" "max-tokens-in: off"
 assert_contains_fixed "pony stats: max-tokens-out shown" "$T/newt/out.txt" "max-tokens-out: off"
 assert_contains "session search: finds matching session" "$T/newt/out.txt" "session s1 | Searchable"
@@ -2565,6 +2607,8 @@ assert_contains_fixed "session read: around anchor" "$T/newt/out.txt" "[2] assis
 assert_contains_fixed "session read: before direction" "$T/newt/out.txt" "[1] user"
 assert_contains "session read: invalid anchor rejected" "$T/newt/out.txt" "invalid messageID"
 assert_contains "session interrupt: signals other session" "$T/newt/out.txt" "Interrupted session other"
+assert_contains_fixed "session interrupt: fake pony process stops" "$T/newt/out.txt" "FAKE_PONY_INTERRUPTED=yes"
+assert_contains_fixed "session interrupt: stale non-pony pid removed" "$T/newt/out.txt" "STALE_PID_REMOVED=yes"
 assert_contains "session interrupt: rejects current session" "$T/newt/out.txt" "cannot interrupt the current session"
 assert_contains_fixed "session search: matches session title" "$T/newt/out.txt" "session s3 | TITLE-ONLY-TOKEN"
 assert_contains_fixed "session preview: skips compaction summary" "$T/newt/out.txt" "PREVIEW=[REAL-NEXT-QUESTION"

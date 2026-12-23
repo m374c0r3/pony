@@ -204,36 +204,16 @@ function amedia_part(o,   typ, mime, name, data) {
 	return media_note()
 }
 
-function omedia_array(line,   content, arr, n, i, parts, p) {
+function media_array(line, kind,   content, arr, n, i, parts, p) {
 	content = jgetstr(line, "content")
 	arr = jgetarr(line, "media")
 	parts = ""
-	if (content != "" || arr == "" || arr == "[]")
+	if (content != "" || (kind == "openai" && (arr == "" || arr == "[]")))
 		parts = "{\"type\":\"text\",\"text\":\"" jesc(content) "\"}"
 	if (arr != "" && arr != "[]") {
 		n = jarr_objs(arr)
 		for (i = 1; i <= n; i++) {
-			p = omedia_part(JO[i])
-			if (p != "") {
-				if (parts != "") parts = parts ","
-				parts = parts p
-			}
-		}
-	}
-	if (parts == "") parts = "{\"type\":\"text\",\"text\":\"\"}"
-	return "[" parts "]"
-}
-
-function amedia_array(line,   content, arr, n, i, parts, p) {
-	content = jgetstr(line, "content")
-	arr = jgetarr(line, "media")
-	parts = ""
-	if (content != "")
-		parts = "{\"type\":\"text\",\"text\":\"" jesc(content) "\"}"
-	if (arr != "" && arr != "[]") {
-		n = jarr_objs(arr)
-		for (i = 1; i <= n; i++) {
-			p = amedia_part(JO[i])
+			p = (kind == "anthropic") ? amedia_part(JO[i]) : omedia_part(JO[i])
 			if (p != "") {
 				if (parts != "") parts = parts ","
 				parts = parts p
@@ -252,11 +232,11 @@ function omsg(line,   role, content, ta, n, i, o, id, nm, args, tc, arr, mparts)
 	if (role != "assistant") {
 		if (arr != "" && arr != "[]") {
 			if (role == "user") {
-				out("{\"role\":\"user\",\"content\":" omedia_array(line) "}")
+				out("{\"role\":\"user\",\"content\":" media_array(line, "openai") "}")
 				return
 			}
 			if (role == "tool") {
-				out("{\"role\":\"tool\",\"tool_call_id\":\"" jesc(jgetstr(line, "tool_call_id")) "\",\"content\":" omedia_array(line) "}")
+				out("{\"role\":\"tool\",\"tool_call_id\":\"" jesc(jgetstr(line, "tool_call_id")) "\",\"content\":" media_array(line, "openai") "}")
 				return
 			}
 		}
@@ -266,7 +246,7 @@ function omsg(line,   role, content, ta, n, i, o, id, nm, args, tc, arr, mparts)
 	ta = jgetarr(line, "tool_calls")
 	if (ta == "") { out(line); return }
 	content = jgetstr(line, "content")
-	mparts = (arr != "" && arr != "[]") ? omedia_array(line) : ""
+	mparts = (arr != "" && arr != "[]") ? media_array(line, "openai") : ""
 	n = jarr_objs(ta)
 	tc = ""
 	for (i = 1; i <= n; i++) {
@@ -291,7 +271,7 @@ function amsg(line,   role, content, ta, n, i, o, blocks, id, nm, args, tr, arr)
 	if (role == "tool") {
 		if (arr != "" && arr != "[]") {
 			tr = "{\"type\":\"tool_result\",\"tool_use_id\":\"" jesc(jgetstr(line, "tool_call_id")) \
-			     "\",\"content\":" amedia_array(line) "}"
+			     "\",\"content\":" media_array(line, "anthropic") "}"
 		} else {
 			tr = "{\"type\":\"tool_result\",\"tool_use_id\":\"" jesc(jgetstr(line, "tool_call_id")) \
 			     "\",\"content\":\"" jesc(jgetstr(line, "content")) "\"}"
@@ -304,7 +284,7 @@ function amsg(line,   role, content, ta, n, i, o, blocks, id, nm, args, tr, arr)
 
 	if (role == "user") {
 		if (arr != "" && arr != "[]") {
-			out("{\"role\":\"user\",\"content\":" amedia_array(line) "}")
+			out("{\"role\":\"user\",\"content\":" media_array(line, "anthropic") "}")
 		} else {
 			content = jgetstr(line, "content")
 			out("{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"" jesc(content) "\"}]}")

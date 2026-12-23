@@ -22,6 +22,27 @@ session_pid_register() {
 	( umask 077 && printf '%s\n' "$$" > "$PN_PID_FILE" ) 2>/dev/null || PN_PID_FILE=""
 }
 
+# session_pid_is_pony PID — true when PID still looks like a pony process.
+# Prevents a stale .pid file (reused PID) from signaling an unrelated process.
+session_pid_is_pony() {
+	_spip_pid=$1
+	case "$_spip_pid" in '' | *[!0-9]*) return 1 ;; esac
+	if [ -r "/proc/$_spip_pid/cmdline" ]; then
+		_spip_cmd=$(tr '\000' ' ' < "/proc/$_spip_pid/cmdline" 2>/dev/null)
+		case "$_spip_cmd" in
+			*pony*) return 0 ;;
+			*) return 1 ;;
+		esac
+	fi
+	if command -v ps >/dev/null 2>&1; then
+		_spip_cmd=$(ps -p "$_spip_pid" -o args= 2>/dev/null | tr '\n' ' ')
+		case "$_spip_cmd" in
+			*pony*) return 0 ;;
+		esac
+	fi
+	return 1
+}
+
 session_init() {
 	( umask 077 && mkdir -p "$PONY_SESSIONS_DIR" ) 2>/dev/null || \
 		pn_die "cannot create sessions dir: $PONY_SESSIONS_DIR"
@@ -514,7 +535,7 @@ session_list() {
 		fi
 		_cwd=$(printf '%s' "$_cwd" | tr '\t\n\r' '   ')
 		[ -n "$_cwd" ] || _cwd="-"
-		_d=$(sed -n '1s/.*"created":"\([^"]*\)".*/\1/p' "$_f")
+		_d=$(printf '%s' "$_meta" | json_get created 2>/dev/null)
 		_d=$(printf '%s' "$_d" | sed 's/T/ /; s/Z$//; s/\.[0-9][0-9]*$//; s/^\([0-9][0-9-]* [0-9][0-9]:[0-9][0-9]\).*/\1/')
 		_mt=$(pn_mtime "$_f")
 		[ -n "$_d" ] || _d=$(pn_fmt_utc "$_mt")
@@ -559,14 +580,18 @@ session_export() {
 			"$PN_SESSION_FILE"
 		return $?
 	fi
+	_es_tmp=$(mktemp "${_es_out}.XXXXXX" 2>/dev/null) || {
+		pn_warn "export: cannot write $_es_out"
+		return 1
+	}
 	(
 		umask 077
 		LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/session-export.awk" \
 			-v NAME="$PN_SESSION_NAME" -v SANITIZE="${PONY_SANITIZE:-0}" \
-			"$PN_SESSION_FILE" > "$_es_out.tmp.$$" &&
-			mv "$_es_out.tmp.$$" "$_es_out"
+			"$PN_SESSION_FILE" > "$_es_tmp" &&
+			mv "$_es_tmp" "$_es_out"
 	) 2>/dev/null || {
-		rm -f "$_es_out.tmp.$$" 2>/dev/null
+		rm -f "$_es_tmp" 2>/dev/null
 		pn_warn "export: cannot write $_es_out"
 		return 1
 	}

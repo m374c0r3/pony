@@ -147,17 +147,6 @@ model_modalities_input() {
 	fi
 }
 
-model_modalities_output() {
-	_mmo_model=${1:-}
-	if [ -n "$_mmo_model" ] && [ -f "$PN_TMP/modalities.tsv" ]; then
-		if _mmo_v=$(pn_reg_get "$PN_TMP/modalities.tsv" "$_mmo_model" 3); then
-			printf '%s' "$_mmo_v"
-			return 0
-		fi
-	fi
-	printf '%s' "${PONY_MODEL_OUTPUT_MODALITIES:-text}"
-}
-
 # model_supports_media MODEL TYPE MIME — true when TYPE/MIME is allowed.
 model_supports_media() {
 	_msm_allowed=$(model_modalities_input "${1:-}")
@@ -347,6 +336,12 @@ config_prepare_new_session() {
 	return 0
 }
 
+# _sync_session_meta — persist runtime switches when session support is loaded.
+_sync_session_meta() {
+	command -v session_sync_runtime_meta >/dev/null 2>&1 && session_sync_runtime_meta || :
+	return 0
+}
+
 # config_switch_model NAME_OR_INDEX — runtime /model switch (also switches
 # provider when the registered model belongs to another profile). A numeric
 # argument selects the N-th entry from /models when such an index exists.
@@ -376,7 +371,7 @@ config_switch_model() {
 	PN_RT_MODEL=$_cm_req
 	PN_RT_PROVIDER_SET=""
 	PN_RT_VARIANT_SET=""
-	command -v session_sync_runtime_meta >/dev/null 2>&1 && session_sync_runtime_meta || :
+	_sync_session_meta
 	return 0
 }
 
@@ -397,7 +392,7 @@ config_switch_provider() {
 	}
 	PN_RT_PROVIDER_SET=1
 	PN_RT_PROVIDER=$PONY_PROVIDER
-	command -v session_sync_runtime_meta >/dev/null 2>&1 && session_sync_runtime_meta || :
+	_sync_session_meta
 	return 0
 }
 
@@ -582,7 +577,7 @@ config_switch_variant() {
 		PN_MODEL_VARIANT=$_vs_arg
 		PN_RT_VARIANT_SET=1
 		PN_RT_VARIANT=$PN_MODEL_VARIANT
-		command -v session_sync_runtime_meta >/dev/null 2>&1 && session_sync_runtime_meta || :
+		_sync_session_meta
 		return 0
 	fi
 	case "$_vs_arg" in
@@ -590,7 +585,7 @@ config_switch_variant() {
 			PN_MODEL_VARIANT=""
 			PN_RT_VARIANT_SET=1
 			PN_RT_VARIANT=""
-			command -v session_sync_runtime_meta >/dev/null 2>&1 && session_sync_runtime_meta || :
+			_sync_session_meta
 			return 0
 			;;
 		'' | *[!0-9]*) ;;
@@ -599,7 +594,7 @@ config_switch_variant() {
 				PN_MODEL_VARIANT=$_vs_idx
 				PN_RT_VARIANT_SET=1
 				PN_RT_VARIANT=$PN_MODEL_VARIANT
-				command -v session_sync_runtime_meta >/dev/null 2>&1 && session_sync_runtime_meta || :
+				_sync_session_meta
 				return 0
 			fi
 			;;
@@ -608,7 +603,7 @@ config_switch_variant() {
 		PN_MODEL_VARIANT=$_vs_idx
 		PN_RT_VARIANT_SET=1
 		PN_RT_VARIANT=$PN_MODEL_VARIANT
-		command -v session_sync_runtime_meta >/dev/null 2>&1 && session_sync_runtime_meta || :
+		_sync_session_meta
 		return 0
 	fi
 	pn_warn "unknown variant: $_vs_arg for model ${PONY_MODEL:-?}"
@@ -646,7 +641,7 @@ EOF
 	PN_MODEL_VARIANT=$_vc_next
 	PN_RT_VARIANT_SET=1
 	PN_RT_VARIANT=$PN_MODEL_VARIANT
-	command -v session_sync_runtime_meta >/dev/null 2>&1 && session_sync_runtime_meta || :
+	_sync_session_meta
 	return 0
 }
 

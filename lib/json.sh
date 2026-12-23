@@ -11,6 +11,7 @@
 #                         file (verbatim, no trailing newline)
 #   json_get_num KEY [FILE]   numeric value (-1 if absent)
 #   json_get_bool KEY [FILE]  boolean value: 1 true/1, 0 false/0, -1 absent
+#   json_flag KEY [FILE]      truthy flag (JSON true/1 or string true/1/yes/on)
 #   json_get_sub KEY [FILE]   raw {...} object text
 #   json_get_arr KEY [FILE]   raw [...] array text
 #   json_has KEY [FILE]       1/0
@@ -48,3 +49,12 @@ json_get_bool() { _pn_json_field bool "$1" "" "${2:-}"; }
 json_get_sub() { _pn_json_field sub "$1" "" "${2:-}"; }
 json_get_arr() { _pn_json_field arr "$1" "" "${2:-}"; }
 json_has()     { _pn_json_field has "$1" "" "${2:-}"; }
+
+# json_flag KEY [FILE] — boolean-ish flag: JSON true/1 or string true/1/yes/on.
+json_flag() {
+	if [ "$(json_get_bool "$1" "${2:-}")" = 1 ]; then return 0; fi
+	case "$(json_get "$1" "" "${2:-}")" in
+		1 | true | TRUE | True | yes | YES | Yes | on | ON | On) return 0 ;;
+	esac
+	return 1
+}

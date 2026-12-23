@@ -204,9 +204,12 @@ tui_history_add() {
 	( umask 077 && printf '%s\n' "$_tha_line" >> "$_tha_file" ) 2>/dev/null || return 0
 	_tha_n=$(wc -l < "$_tha_file" 2>/dev/null || printf '0')
 	if [ "${_tha_n:-0}" -gt "$_tha_max" ]; then
-		tail -n "$_tha_max" "$_tha_file" > "$_tha_file.tmp.$$" 2>/dev/null && \
-			mv "$_tha_file.tmp.$$" "$_tha_file" 2>/dev/null || \
-			rm -f "$_tha_file.tmp.$$" 2>/dev/null
+		_tha_tmp=$(mktemp "${_tha_file}.XXXXXX" 2>/dev/null) || _tha_tmp=""
+		if [ -n "$_tha_tmp" ]; then
+			tail -n "$_tha_max" "$_tha_file" > "$_tha_tmp" 2>/dev/null && \
+				mv "$_tha_tmp" "$_tha_file" 2>/dev/null || \
+				rm -f "$_tha_tmp" 2>/dev/null
+		fi
 	fi
 	return 0
 }

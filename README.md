@@ -380,6 +380,16 @@ model_capabilities "gpt-4o" '{"input":["text","image"],"output":["text"]}'
 
 Models without an explicit entry use `PONY_MODEL_INPUT_MODALITIES`
 (default `text,image`) and `PONY_MODEL_OUTPUT_MODALITIES` (default `text`).
+The bundled `config/pony.conf` configures image input for the common
+`deepseek` and `qwen4` model aliases:
+
+```sh
+model_modalities "deepseek" "text,image" "text"
+model_modalities "qwen4"   "text,image" "text"
+```
+
+Adjust the alias names to match your registered/local models; explicit
+per-model entries always override the global fallback.
 
 Attach local files to a prompt with repeatable CLI flags:
 

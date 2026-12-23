@@ -1270,8 +1270,8 @@ PONY_SKILLS="off"
 EOF
 cat > "$T/par/mock/001.sse" <<'SSE'
 data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"running in parallel"},"finish_reason":null}]}
-data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"p1","function":{"name":"exec","arguments":"{\"command\":\"sleep 0.5; printf PAR-A\"}"}}]}}]}
-data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"p2","function":{"name":"exec","arguments":"{\"command\":\"sleep 0.5; printf PAR-B\"}"}}]}}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"p1","function":{"name":"exec","arguments":"{\"command\":\"touch .p1.started; i=0; while [ ! -f .p2.started ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i+1)); done; if [ -f .p2.started ]; then printf PAR-A-OK; else printf PAR-A-SEQ; fi\"}"}}]}}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"p2","function":{"name":"exec","arguments":"{\"command\":\"touch .p2.started; i=0; while [ ! -f .p1.started ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i+1)); done; if [ -f .p1.started ]; then printf PAR-B-OK; else printf PAR-B-SEQ; fi\"}"}}]}}]}
 data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":2,"id":"p3","function":{"name":"write","arguments":"{\"path\":\"par1.txt\",\"content\":\"ONE-PAR\"}"}}]}}]}
 data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":3,"id":"p4","function":{"name":"write","arguments":"{\"path\":\"par2.txt\",\"content\":\"TWO-PAR\"}"}}]}}]}
 data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
@@ -1296,8 +1296,8 @@ _pt_ms=$((_pt1 - _pt0))
 assert_eq "parallel: exit 0" "0" "$_pt_rc"
 assert_contains "parallel: final answer" "$T/par/out.txt" "PAR-DONE"
 _psess=$(ls "$T"/par/data/sessions/*.jsonl 2>/dev/null | head -1)
-assert_contains_fixed "parallel: first tool result" "$_psess" '"tool_call_id":"p1","content":"PAR-A"'
-assert_contains_fixed "parallel: second tool result" "$_psess" '"tool_call_id":"p2","content":"PAR-B"'
+assert_contains_fixed "parallel: first tool result" "$_psess" '"tool_call_id":"p1","content":"PAR-A-OK"'
+assert_contains_fixed "parallel: second tool result" "$_psess" '"tool_call_id":"p2","content":"PAR-B-OK"'
 _p1ln=$(grep -n '"tool_call_id":"p1"' "$_psess" 2>/dev/null | head -1 | cut -d: -f1)
 _p2ln=$(grep -n '"tool_call_id":"p2"' "$_psess" 2>/dev/null | head -1 | cut -d: -f1)
 if [ -n "$_p1ln" ] && [ -n "$_p2ln" ] && [ "$_p1ln" -lt "$_p2ln" ]; then
@@ -1305,10 +1305,10 @@ if [ -n "$_p1ln" ] && [ -n "$_p2ln" ] && [ "$_p1ln" -lt "$_p2ln" ]; then
 else
 	ko "parallel: results keep tool_calls order"
 fi
-if [ "$_pt_ms" -lt 900 ]; then
-	ok "parallel: commands ran concurrently (${_pt_ms} ms for 2x500 ms)"
+if [ "$_pt_ms" -lt 3000 ]; then
+	ok "parallel: commands ran concurrently (${_pt_ms} ms)"
 else
-	ko "parallel: commands ran concurrently (${_pt_ms} ms for 2x500 ms)"
+	ko "parallel: commands ran concurrently (${_pt_ms} ms)"
 fi
 assert_eq "parallel: write 1 content isolated" "ONE-PAR" "$(cat "$T/par/proj/par1.txt" 2>/dev/null)"
 assert_eq "parallel: write 2 content isolated" "TWO-PAR" "$(cat "$T/par/proj/par2.txt" 2>/dev/null)"

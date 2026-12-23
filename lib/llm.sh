@@ -319,7 +319,11 @@ _llm_wait_done() {
 				break
 			fi
 		fi
-		sleep 0.05 2>/dev/null || sleep 1
+		if command -v pn_poll_sleep >/dev/null 2>&1; then
+			pn_poll_sleep
+		else
+			sleep 0.5 2>/dev/null || sleep 1
+		fi
 	done
 	if [ "$_lwd_stop" = 1 ]; then
 		return 130

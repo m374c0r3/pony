@@ -354,6 +354,15 @@ pn_input_init() {
 	return 0
 }
 
+# pn_poll_sleep — one low-frequency input/event poll step (default 500 ms).
+pn_poll_sleep() {
+	_poll_t=${PONY_INPUT_POLL_INTERVAL:-0.5}
+	case "$_poll_t" in
+		'' | *[!0-9.]*) _poll_t=0.5 ;;
+	esac
+	sleep "$_poll_t" 2>/dev/null || sleep 1
+}
+
 # pn_pending_push/pop — queue event-20 messages for the next model request.
 pn_pending_push() {
 	printf '%s\n' "$1" >> "$PN_TMP/pending_inputs" 2>/dev/null || :

@@ -93,6 +93,7 @@ config_defaults() {
 	: "${PONY_DATA_DIR:=${XDG_DATA_HOME:-$HOME/.local/share}/pony}"
 	: "${PONY_SESSIONS_DIR:=$PONY_DATA_DIR/sessions}"
 	: "${PONY_INPUT_FILE:=${PN_TMP:-/tmp}/input}"
+	: "${PONY_INPUT_POLL_INTERVAL:=0.5}" # seconds; input/event poll interval
 
 	# agent mode: build (all tools) | plan (read-only planning)
 	: "${PONY_MODE:=build}"
@@ -238,7 +239,7 @@ config_defaults() {
 
 # Variables that come from the environment and must override config files.
 # Order: defaults < configs/extensions < env < CLI.
-_PN_ENV_VARS="PONY_HOME PONY_DATA_DIR PONY_SESSIONS_DIR PONY_INPUT_FILE
+_PN_ENV_VARS="PONY_HOME PONY_DATA_DIR PONY_SESSIONS_DIR PONY_INPUT_FILE PONY_INPUT_POLL_INTERVAL
 	PONY_MODE PONY_PLAN_PROMPT_FILE PONY_PLAN_DISABLE_TOOLS
 	PONY_BTW_PROMPT_FILE
 	PONY_PROVIDER PONY_MODEL PONY_VARIANT PONY_API_BASE PONY_API_KEY

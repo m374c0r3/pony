@@ -164,7 +164,11 @@ tui_read_line() {
 				kill -TERM "$_rl_awk" 2>/dev/null || :
 				break
 			fi
-			sleep 0.05 2>/dev/null || sleep 1
+			if command -v pn_poll_sleep >/dev/null 2>&1; then
+				pn_poll_sleep
+			else
+				sleep 0.5 2>/dev/null || sleep 1
+			fi
 		done
 	) &
 	_rl_watch=$!

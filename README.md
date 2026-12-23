@@ -315,6 +315,8 @@ and shown in the interactive UI:
 In interactive mode events are polled both during generation and while waiting for
 terminal input (the line editor is interrupted and the event is displayed/handled
 immediately); `20`/`21`/`18` received while idle start the corresponding user turn.
+Polling uses `PONY_INPUT_POLL_INTERVAL` (default `0.5` seconds) to keep idle CPU
+overhead negligible.
 
 `PONY_API_KEY` and stored secrets are intentionally
 kept out of the exported environment; API keys are passed to curl via a

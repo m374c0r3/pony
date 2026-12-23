@@ -565,6 +565,31 @@ session_list() {
 	done
 }
 
+# session_revert [N] — remove the last N messages (default 1) from live state
+# and the persisted session, keeping the session header.
+session_revert() {
+	_rv_n=${1:-1}
+	case "$_rv_n" in '' | *[!0-9]*) pn_warn "revert: invalid count: $_rv_n"; return 1 ;; esac
+	[ "$_rv_n" -ge 1 ] || { pn_warn "revert: invalid count: $_rv_n"; return 1; }
+	_rv_total=$(msg_count)
+	if [ "${_rv_total:-0}" -eq 0 ]; then
+		printf 'revert: no messages to remove\n'
+		return 1
+	fi
+	[ "$_rv_n" -gt "$_rv_total" ] && _rv_n=$_rv_total
+	_rv_keep=$((_rv_total - _rv_n))
+	head -n "$_rv_keep" "$PN_TMP/messages.jsonl" > "$PN_TMP/messages.rev" && \
+		mv "$PN_TMP/messages.rev" "$PN_TMP/messages.jsonl" || return 1
+	if [ -n "${PN_SESSION_FILE:-}" ] && [ -f "$PN_SESSION_FILE" ]; then
+		head -n 1 "$PN_SESSION_FILE" > "$PN_TMP/session.rev" || return 1
+		cat "$PN_TMP/messages.jsonl" >> "$PN_TMP/session.rev" && \
+			mv "$PN_TMP/session.rev" "$PN_SESSION_FILE" || return 1
+	fi
+	compact_reset
+	printf 'reverted %s message(s), %s remaining\n' "$_rv_n" "$_rv_keep"
+	return 0
+}
+
 # session_clear — drop conversation history, keep the session header.
 session_clear() {
 	: > "$PN_TMP/messages.jsonl"

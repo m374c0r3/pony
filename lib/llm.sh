@@ -304,9 +304,9 @@ llm_write_curl_cfg() {
 }
 
 # llm_stream_exec CMD... — run a streaming producer into llm_parse. When a
-# FIFO is available the producer runs in the background so the parser can
-# finish on [DONE]/message_stop without waiting for the HTTP connection to
-# be closed; the producer is terminated and reaped afterwards.
+# FIFO is available both producer and parser run in the background while the
+# main shell waits, so SIGINT sent to PONY_PID is handled promptly and can
+# terminate the stream; parser/producers are terminated and reaped afterwards.
 llm_stream_exec() {
 	if command -v mkfifo >/dev/null 2>&1; then
 		_lse_fifo="$PN_TMP/sse.fifo"
@@ -314,8 +314,24 @@ llm_stream_exec() {
 		if mkfifo "$_lse_fifo" 2>/dev/null; then
 			"$@" > "$_lse_fifo" 2>> "$PN_TMP/sse.err" &
 			_lse_pid=$!
-			llm_parse < "$_lse_fifo"
+			llm_parse < "$_lse_fifo" 2>> "$PN_TMP/sse.err" &
+			_lse_ppid=$!
+			wait "$_lse_ppid" 2>/dev/null
 			_lse_rc=$?
+			_lse_interrupted=${PN_INTERRUPTED:-0}
+			if [ "$_lse_interrupted" = 1 ]; then
+				if command -v pn_kill_tree >/dev/null 2>&1; then
+					pn_kill_tree "$_lse_ppid" KILL 2>/dev/null || :
+					pn_kill_tree "$_lse_pid" KILL 2>/dev/null || :
+				else
+					kill -KILL "$_lse_ppid" 2>/dev/null || :
+					kill -KILL "$_lse_pid" 2>/dev/null || :
+				fi
+				wait "$_lse_ppid" 2>/dev/null || :
+				wait "$_lse_pid" 2>/dev/null || :
+				rm -f "$_lse_fifo" 2>/dev/null || :
+				return 130
+			fi
 			if command -v pn_kill_tree >/dev/null 2>&1; then
 				pn_kill_tree "$_lse_pid" TERM 2>/dev/null || :
 			else
@@ -326,8 +342,20 @@ llm_stream_exec() {
 			return "$_lse_rc"
 		fi
 	fi
-	"$@" 2>> "$PN_TMP/sse.err" | llm_parse
-	return $?
+	"$@" 2>> "$PN_TMP/sse.err" | llm_parse &
+	_lse_ppid=$!
+	wait "$_lse_ppid" 2>/dev/null
+	_lse_rc=$?
+	if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
+		if command -v pn_kill_tree >/dev/null 2>&1; then
+			pn_kill_tree "$_lse_ppid" KILL 2>/dev/null || :
+		else
+			kill -KILL "$_lse_ppid" 2>/dev/null || :
+		fi
+		wait "$_lse_ppid" 2>/dev/null || :
+		return 130
+	fi
+	return "$_lse_rc"
 }
 
 # llm_stream — one LLM call. Live-prints deltas; fills the output files.

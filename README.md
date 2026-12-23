@@ -187,7 +187,7 @@ Python at runtime.
    ```
 
 9. **Offline deterministic agent development** — script SSE turns with the mock
-   provider, run the hermetic 577-check suite on three shells, and reproduce
+   provider, run the hermetic 594-check suite on three shells, and reproduce
    local benchmark numbers without API calls.
 
    ```sh
@@ -296,10 +296,11 @@ override a global profile or a built-in tool.
 
 Configured `PONY_*` variables are exported to child processes and refreshed
 after runtime switches (`/model`, `/provider`, `/variant`, `/mode`, `/limit`,
-session resume/reload). The banner prints the exported PONY_* variables in
-shell `export` form, e.g. `export PONY_PROVIDER='metacore'` (sorted, without
-credentials); runtime switch reports print only changed variables in the same
-`export PONY_*='value'` format. `PONY_API_KEY` and stored secrets are intentionally
+session resume/reload). The banner prints the active runtime variables in
+shell `export` form, e.g. `export PONY_PROVIDER='metacore'`; `/vars` (alias
+`/env`) lists all exported PONY_* runtime variables, and `/vars NAME` focuses
+one key (with or without the `PONY_` prefix). Runtime switch reports print only
+changed variables in the same `export PONY_*='value'` format. `PONY_API_KEY` and stored secrets are intentionally
 kept out of the exported environment; API keys are passed to curl via a
 private config file and stored secrets are injected only into the scoped
 `exec`/background/`skill_run` shell unless already present in the environment.
@@ -485,7 +486,7 @@ text is preserved); plain Tab inserts two spaces. Also available as `/plan`,
 | `session_search` | Search past sessions (title/messages) or list recent sessions. |
 | `session_read` | Read a bounded message window from one session. |
 | `skill` | Progressive-disclosure skills: load `SKILL.md` by id, or list/read/run bundled resources (`references/`, `assets/`, `scripts/`) on demand. |
-| `pony` | Control runtime: `reload`, `compact`, `command`, `model`, `variant`, `provider`, `mode`, `title`, `status`, `stats`, `models`, `providers`, `variants`, `skills`, `params`, `tools`, `system`. |
+| `pony` | Control runtime: `reload`, `compact`, `command`, `model`, `variant`, `provider`, `mode`, `title`, `status`, `stats`, `models`, `providers`, `variants`, `skills`, `params`, `tools`, `system`, `vars`, `revert`. |
 
 ### Parallel tool calls
 
@@ -668,6 +669,11 @@ Sessions are JSONL files in `$PONY_SESSIONS_DIR`
 - `/model [name|N|name#var]`, `/models`, `/variants`, `/variant [name|N|off]`
 - `/provider [name|N]`, `/providers`
 - `/compact`, `/reload`, `/title [title]`, `/rename [title]`
+- `/vars [NAME]` (alias `/env`) — list PONY_* runtime variables in `export`
+  form, or show one key (with or without the `PONY_` prefix)
+- `/revert [N]` — remove the last N messages (default 1) from the active
+  session and its JSONL file; external `kill -INT "$PONY_PID"` aborts an
+  in-progress stream and rolls back partial output
 - `/goal <objective>`, `/goal [pause|resume|clear]`, `/btw <question>`
 - `/attach [image|audio|video|pdf|text] FILE` (queue an attachment), `/refresh` (Ctrl-R), `/skills`, `/skill <id|N>`, `/tools`, `/system`, `/stats` (session/context summary plus tokens in/out, steps and tool calls)
 - `/ls`, `/lsa`, `/sessions`, `/resume [N|id]`, `/new`, `/clear`
@@ -919,7 +925,7 @@ busybox sh test/run.sh
 ```
 
 The suite is hermetic (fake `PONY_HOME` with include chain/extensions, isolated
-project/data dirs, mock SSE turns) and currently has **577 checks** covering:
+project/data dirs, mock SSE turns) and currently has **594 checks** covering:
 JSON/SSE parsing, UTF-8 (Cyrillic, `\u` escapes, surrogate pairs, truncation),
 e2e read/write/edit/exec flows, hooks and extension tools, resume and session
 ids, provider/model registry and overrides, AGENTS.md, grep ignore, compaction

@@ -54,12 +54,21 @@ tui_note() { # MSG — dim status note on its own line
 
 tui_banner() {
 	{ pn_is_quiet || pn_is_raw; } && return 0
-	PONY_SESSION=${PONY_SESSION:-${PN_SESSION_NAME:-}}
-	PONY_SESSION_DIR=${PONY_SESSION_DIR:-$PWD}
-	PONY_TITLE=${PONY_TITLE:-}
-	PONY_PID=${PONY_PID:-$$}
-	[ -n "${PN_VERSION:-}" ] && PONY_VERSION=${PONY_VERSION:-$PN_VERSION}
-	pn_print_exported_pony_env
+	_ctx="${PONY_MODEL_CONTEXT:-${PN_MODEL_CTX:-0}}"
+	pn_export_line PONY_COMPACT "${PONY_COMPACT:-auto}"
+	pn_export_line PONY_MODE "${PONY_MODE:-build}"
+	pn_export_line PONY_MODEL "$PONY_MODEL"
+	pn_export_line PONY_MODEL_CONTEXT "$_ctx"
+	pn_export_line PONY_PID "${PONY_PID:-$$}"
+	pn_export_line PONY_PROVIDER "$PONY_PROVIDER"
+	pn_export_line PONY_SESSION "${PN_SESSION_NAME:-}"
+	pn_export_line PONY_SESSION_DIR "$PWD"
+	pn_export_line PONY_TITLE "${PONY_TITLE:-}"
+	pn_export_line PONY_VARIANT "${PONY_VARIANT:-}"
+	pn_export_line PONY_VERSION "${PONY_VERSION:-$PN_VERSION}"
+	if [ -n "${PN_GOAL:-}" ]; then
+		pn_export_line PONY_GOAL "$PN_GOAL_STATUS"
+	fi
 	printf '%s/help — commands, Shift+Tab — build/plan/btw%s\n' "$PN_C_DIM" "$PN_C_RESET"
 }
 
@@ -500,6 +509,28 @@ tui_cmd_title() {
 	fi
 }
 
+# tui_cmd_vars LINE — /vars [NAME] (alias /env): list PONY_* runtime variables
+# or one variable as an export assignment.
+tui_cmd_vars() {
+	_tv_line=$1
+	case "$_tv_line" in
+		/vars\ *) _tv_arg=${_tv_line#/vars } ;;
+		/env\ *)  _tv_arg=${_tv_line#/env } ;;
+		*)        _tv_arg="" ;;
+	esac
+	pn_vars_show "$_tv_arg"
+}
+
+# tui_cmd_revert LINE — /revert [N]: remove the last N messages (default 1).
+tui_cmd_revert() {
+	_tr_line=$1
+	case "$_tr_line" in
+		/revert\ *) _tr_arg=${_tr_line#/revert } ;;
+		*)          _tr_arg=1 ;;
+	esac
+	session_revert "$_tr_arg"
+}
+
 # tui_cmd_delete LINE — /delete [ID] or /rm [ID]: delete a session; without an
 # argument show a numbered current-directory list and prompt for a choice.
 tui_cmd_delete() {
@@ -656,6 +687,8 @@ tui_dispatch_line() {
 		/refresh)             session_refresh || : ;;
 		/rename | /rename\ *) tui_cmd_rename "$_tdl_line" ;;
 		/title | /title\ *)   tui_cmd_title "$_tdl_line" ;;
+		/vars | /vars\ * | /env | /env\ *) tui_cmd_vars "$_tdl_line" ;;
+		/revert | /revert\ *) tui_cmd_revert "$_tdl_line" ;;
 		/reload)              tui_cmd_reload ;;
 		/export)              tui_export ;;
 		/export\ *)           tui_export "${_tdl_line#/export }" ;;
@@ -779,6 +812,8 @@ tui_help() {
     /limit [max-tokens-in|max-tokens-out|max-tool-calls|max-iter] [N|off]  show/set limits
     /rename [title]   rename the session (without argument: auto title)
     /title [title]    change session title (without argument: show it)
+    /vars [NAME]      list PONY_* runtime variables (alias: /env)
+    /revert [N]       remove the last N messages (default 1)
     /reload           reload configs and plugins (runtime selections preserved)
     /goal <objective> autonomous work until the goal is reached (reviewer check)
     /goal [pause|resume|clear]  manage/show goal status

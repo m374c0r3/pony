@@ -196,7 +196,7 @@ tools_register_builtins() {
 
 	tool_register pony \
 		"Control pony runtime without interrupting the turn: reload, compact, switch model/provider/variant/mode, set limits/title, inspect status or lists, or run a slash command." \
-		'{"type":"object","properties":{"action":{"type":"string","enum":["reload","compact","command","model","variant","provider","mode","limit","title","status","stats","models","providers","variants","skills","params","tools","system"],"description":"runtime action"},"value":{"type":"string","description":"argument for actions needing one (e.g. /reload, max-tokens-out 200, high)"}},"required":["action"]}'
+		'{"type":"object","properties":{"action":{"type":"string","enum":["reload","compact","command","model","variant","provider","mode","limit","title","status","stats","models","providers","variants","skills","params","tools","system","vars","revert"],"description":"runtime action"},"value":{"type":"string","description":"action argument"}},"required":["action"]}'
 }
 # tools_finalize — apply enable/disable selection and regenerate schemas.
 # Called after extensions/config and again after hook_init (which may register
@@ -1303,6 +1303,8 @@ tool_pony() {
 			/system)          _act=system ;;
 			/skills)          _act=skills ;;
 			/params)          _act=params ;;
+			/vars)            _act=vars; _val=$_pc_val ;;
+			/revert)          _act=revert; _val=$_pc_val ;;
 			*)
 				printf 'pony: unknown internal command: %s\n' "$_pc_cmd"
 				return 1
@@ -1429,6 +1431,12 @@ tool_pony() {
 			fi
 			if ! session_rename "$_val"; then printf 'title change failed\n'; return 1; fi
 			pn_export_line PONY_TITLE "$PONY_TITLE"
+			;;
+		vars)
+			pn_vars_show "$_val"
+			;;
+		revert)
+			session_revert "${_val:-1}"
 			;;
 		models)    config_list_models ;;
 		providers) config_list_providers ;;

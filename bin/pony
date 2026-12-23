@@ -4,7 +4,24 @@
 #   agent loop + tools + JSONL sessions + TUI, configured via source/include.
 #   Requires: sh (POSIX), awk, curl or wget. Nothing else.
 
-PN_VERSION="0.34.2"
+# Reset an inherited ignored SIGINT (POSIX async `cmd &` children otherwise
+# cannot trap Ctrl-C / kill -INT sent to PONY_PID).
+pn_restore_sigint() {
+	[ -r "/proc/$$/status" ] || return 0
+	_psi_ign=$(sed -n 's/^SigIgn:[[:space:]]*//p' "/proc/$$/status" 2>/dev/null)
+	_psi_last=$(printf '%s' "$_psi_ign" | sed 's/.*\(.\)$/\1/')
+	case "$_psi_last" in
+		[2367ABEFabef]) ;;
+		*) return 0 ;;
+	esac
+	command -v env >/dev/null 2>&1 || return 0
+	env --default-signal=INT true 2>/dev/null || return 0
+	[ -x "$0" ] || return 0
+	exec env --default-signal=INT "$0" "$@"
+}
+pn_restore_sigint "$@"
+
+PN_VERSION="0.35.0"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 

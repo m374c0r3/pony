@@ -372,6 +372,11 @@ tui_dispatch_line "/limit max-tokens-in 11" > "$T/unit-tmp/limit-tin.out" 2>&1
 tui_dispatch_line "/limit max-tokens-out 7" > "$T/unit-tmp/limit-tokens.out" 2>&1
 tui_dispatch_line "/limit" > "$T/unit-tmp/limit-show5.out" 2>&1
 tui_dispatch_line "/limit off" > "$T/unit-tmp/limit-off.out" 2>&1
+# /vars and /env list PONY_* runtime variables in export format
+tui_dispatch_line "/vars" > "$T/unit-tmp/vars-all.out" 2>&1
+tui_dispatch_line "/vars PONY_MODEL" > "$T/unit-tmp/vars-key.out" 2>&1
+tui_dispatch_line "/vars model" > "$T/unit-tmp/vars-alias.out" 2>&1
+tui_dispatch_line "/env" > "$T/unit-tmp/vars-env.out" 2>&1
 # /stats shows limits with hyphenated labels
 PONY_MODE=build; PONY_PROVIDER=mock; PN_PROVIDER_KIND=mock; PONY_MODEL=m
 PN_MODEL_WIRE=m; PN_SESSION_NAME=s; PN_COMPACT=auto
@@ -443,6 +448,10 @@ assert_contains_fixed "banner: session dir displayed as PONY_SESSION_DIR" "$T/un
 assert_contains_fixed "banner: session displayed as PONY_SESSION" "$T/unit-tmp/banner.out" "export PONY_SESSION='"
 assert_contains_fixed "banner: title displayed as PONY_TITLE" "$T/unit-tmp/banner.out" "export PONY_TITLE='Example'"
 assert_contains "banner: pid displayed as PONY_PID" "$T/unit-tmp/banner.out" "export PONY_PID='[0-9]"
+assert_contains_fixed "/vars: lists PONY_ variables in export format" "$T/unit-tmp/vars-all.out" "export PONY_MODEL='m'"
+assert_contains_fixed "/vars: accepts PONY_ prefixed key" "$T/unit-tmp/vars-key.out" "export PONY_MODEL='m'"
+assert_contains_fixed "/vars: accepts short key (duplicate key form)" "$T/unit-tmp/vars-alias.out" "export PONY_MODEL='m'"
+assert_contains_fixed "/env: alias lists PONY_ variables" "$T/unit-tmp/vars-env.out" "export PONY_PROVIDER='openai'"
 if grep -q '^+-- pony' "$T/unit-tmp/banner.out"; then
 	ko "banner: title line removed"
 else
@@ -550,6 +559,53 @@ fi
 : > "$T/stream/go"
 wait "$_stream_pid"
 assert_contains "stream: second chunk arrives" "$T/stream/out" "FIRST-CHUNK-SECOND"
+
+# ---------------------------------------------------------------------------
+section "e2e: external SIGINT via PONY_PID interrupts generation"
+mkdir -p "$T/int2/conf" "$T/int2/data/sessions" "$T/int2/proj" "$T/int2/tmp" "$T/int2/bin"
+cat > "$T/int2/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="openai"
+PONY_API_BASE="http://int.invalid/v1"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+EOF
+cat > "$T/int2/bin/curl" <<EOF
+#!/bin/sh
+printf 'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"FIRST-CHUNK"},"finish_reason":null}]}\n'
+: > "$T/int2/started"
+sleep 10
+printf 'data: {"choices":[{"index":0,"delta":{"content":"SECOND"},"finish_reason":null}]}\n'
+printf 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n'
+printf 'data: [DONE]\n'
+EOF
+chmod +x "$T/int2/bin/curl"
+(
+	cd "$T/int2/proj" || exit 1
+	exec env PATH="$T/int2/bin:$PATH" PONY_HOME="$T/int2/conf" \
+		PONY_DATA_DIR="$T/int2/data" PONY_SESSIONS_DIR="$T/int2/data/sessions" \
+		TMPDIR="$T/int2/tmp" $PN_SH "$PN_TEST_SRC/bin/pony" -p "hi"
+) > "$T/int2/out" 2>&1 &
+_ipid=$!
+_i=0
+while [ ! -f "$T/int2/started" ] && [ "$_i" -lt 100 ]; do sleep 0.05; _i=$((_i + 1)); done
+kill -INT "$_ipid" 2>/dev/null || :
+wait "$_ipid"; _irc=$?
+assert_eq "interrupt: external SIGINT exits 130" "130" "$_irc"
+assert_contains "interrupt: partial output preserved" "$T/int2/out" "FIRST-CHUNK"
+if grep -qF 'SECOND' "$T/int2/out"; then
+	ko "interrupt: generation stopped without later chunks"
+else
+	ok "interrupt: generation stopped without later chunks"
+fi
+assert_contains "interrupt: interrupted note shown" "$T/int2/out" "interrupted"
+_intersess=$(ls "$T"/int2/data/sessions/*.jsonl 2>/dev/null | head -1)
+assert_contains_fixed "interrupt: rollback keeps user message" "$_intersess" '"role":"user","content":"hi"'
+if grep -qF '"role":"assistant"' "$_intersess" 2>/dev/null; then
+	ko "interrupt: rollback drops partial assistant"
+else
+	ok "interrupt: rollback drops partial assistant"
+fi
 
 # ---------------------------------------------------------------------------
 section "unit: sse parser (llama.cpp tool_call fragment)"
@@ -3736,6 +3792,49 @@ if grep -qF 'STORE=stored-secret' "$T/env/out.txt"; then
 else
 	ok "env: stored secret is not exported globally"
 fi
+
+# ---------------------------------------------------------------------------
+section "session: /revert removes last/N messages"
+mkdir -p "$T/rev/sessions" "$T/rev/tmp" "$T/rev/proj"
+cat > "$T/rev/unit.sh" <<'EOF'
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"
+PN_TMP="$REV_TMP"
+PN_SESSION_FILE="$REV_SESSIONS/sess.jsonl"
+PONY_SESSIONS_DIR="$REV_SESSIONS"
+compact_reset() { :; }
+. "$PN_TEST_SRC/lib/session.sh"
+. "$PN_TEST_SRC/lib/tui.sh"
+printf '%s
+' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z","title":"rev"}' \
+	'{"role":"user","content":"one"}' \
+	'{"role":"assistant","content":"two"}' \
+	'{"role":"user","content":"three"}' > "$PN_SESSION_FILE"
+printf '%s
+' '{"role":"user","content":"one"}' \
+	'{"role":"assistant","content":"two"}' \
+	'{"role":"user","content":"three"}' > "$PN_TMP/messages.jsonl"
+tui_dispatch_line "/revert" > "$REV_OUT/one.out" 2>&1
+printf 'SESS_AFTER_ONE=%s\n' "$(wc -l < "$PN_SESSION_FILE" | tr -d ' ')" >> "$REV_OUT/one.out"
+tui_dispatch_line "/revert 2" > "$REV_OUT/two.out" 2>&1
+printf 'SESS_AFTER_TWO=%s MSGS_AFTER_TWO=%s\n' "$(wc -l < "$PN_SESSION_FILE" | tr -d ' ')" "$(wc -l < "$PN_TMP/messages.jsonl" | tr -d ' ')" >> "$REV_OUT/two.out"
+tui_dispatch_line "/revert 5" > "$REV_OUT/empty.out" 2>&1
+tui_dispatch_line "/revert nope" > "$REV_OUT/bad.out" 2>&1
+EOF
+(
+	cd "$T/rev/proj" || exit 1
+	PN_TEST_SRC="$PN_TEST_SRC" REV_TMP="$T/rev/tmp" REV_SESSIONS="$T/rev/sessions" REV_OUT="$T/rev" \
+		$PN_SH "$T/rev/unit.sh" > "$T/rev/unit.log" 2>&1
+)
+assert_eq "/revert: unit harness exit 0" "0" "$?"
+assert_contains_fixed "/revert: default removes last message" "$T/rev/one.out" "reverted 1 message(s), 2 remaining"
+assert_contains_fixed "/revert: session file keeps header + remaining" "$T/rev/one.out" "SESS_AFTER_ONE=3"
+assert_contains_fixed "/revert: N removes N messages" "$T/rev/two.out" "reverted 2 message(s), 0 remaining"
+assert_contains_fixed "/revert: live and session messages emptied" "$T/rev/two.out" "SESS_AFTER_TWO=1 MSGS_AFTER_TWO=0"
+assert_contains_fixed "/revert: empty history reported" "$T/rev/empty.out" "no messages to remove"
+assert_contains_fixed "/revert: invalid count rejected" "$T/rev/bad.out" "invalid count"
 
 # ---------------------------------------------------------------------------
 section "e2e: --init creates PONY_HOME layout"

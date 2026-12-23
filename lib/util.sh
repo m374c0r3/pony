@@ -178,6 +178,31 @@ max_tokens_out_show() { limit_value_show "${PONY_MAX_TOKENS_OUT:-off}"; }
 tool_calls_show() { limit_value_show "${PONY_MAX_TOOL_CALLS:-off}"; }
 limit_show() { limit_value_show "${PONY_MAX_ITER:-off}"; }
 
+# pn_vars_show [NAME] — print all exported PONY_* vars, or one named PONY_*
+# variable (NAME may be given with or without the PONY_ prefix).
+pn_vars_show() {
+	_pvs_arg=${1:-}
+	if [ -z "$_pvs_arg" ]; then
+		pn_print_exported_pony_env
+		return 0
+	fi
+	_pvs_up=$(printf '%s' "$_pvs_arg" | tr 'a-z' 'A-Z')
+	case "$_pvs_up" in
+		PONY_*) _pvs_name=$_pvs_up ;;
+		*)      _pvs_name=PONY_$_pvs_up ;;
+	esac
+	case "$_pvs_name" in
+		*[!A-Za-z0-9_]*) printf 'pony: invalid variable: %s\n' "$_pvs_arg"; return 1 ;;
+	esac
+	eval "_pvs_set=\${$_pvs_name+x}"
+	if [ "$_pvs_set" != x ]; then
+		printf 'pony: unknown variable: %s\n' "$_pvs_arg"
+		return 1
+	fi
+	eval "_pvs_val=\${$_pvs_name-}"
+	pn_export_line "$_pvs_name" "$_pvs_val"
+}
+
 # limits_show — print all four limit fields (machine-friendly label: value).
 limits_show() {
 	printf 'max-tokens-in: %s\n' "$(max_tokens_in_show)"

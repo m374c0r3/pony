@@ -8,10 +8,15 @@
 #   ~/.claude/skills, ~/.agents/skills
 #   $PONY_SKILLS_DIRS (space-separated extra directories)
 #
+# Progressive disclosure:
+#   1. Catalog: system prompt lists only id/name/description.
+#   2. Instructions: `skill` (default action) loads SKILL.md on demand.
+#   3. Resources: bundled files under the skill directory are only listed by
+#      name in the activation result; `skill` action=list/read/run accesses
+#      references/, assets/, scripts/ (and other skill files) when needed.
+#
 # A skill is either a top-level <id>.md file or <dir>/<id>/SKILL.md (nested
-# groups supported up to 6 levels). Only name/description from frontmatter
-# are listed to the model; the full body is loaded on demand via the `skill`
-# tool (or /skill <id>). PONY_SKILLS=off disables discovery.
+# groups supported up to 6 levels). PONY_SKILLS=off disables discovery.
 
 skills_scan() {
 	: > "$PN_TMP/skills.tsv"
@@ -60,6 +65,9 @@ _skills_scan_dir() {
 		for _sd_f in "$_sd_d"/*.md; do
 			[ -f "$_sd_f" ] || continue
 			_sd_id=$(basename "$_sd_f" .md)
+			case "$_sd_id" in
+				README | README.*) continue ;;
+			esac
 			_skills_add "$_sd_id" "$_sd_f"
 		done
 	fi
@@ -103,6 +111,97 @@ skill_id_by_index() {
 	printf '%s' "$_skills_id"
 }
 
+# _skill_lookup ID_OR_INDEX — resolve a skill and set _skl_id / _skl_path.
+_skill_lookup() {
+	_skl_id=$1
+	if [ -z "$_skl_id" ]; then
+		pn_warn "skill: empty id"
+		return 1
+	fi
+	[ -s "$PN_TMP/skills.tsv" ] || skills_scan
+	case "$_skl_id" in
+		'' | *[!0-9]*) ;;
+		*)
+			if _skl_byidx=$(skill_id_by_index "$_skl_id"); then
+				_skl_id=$_skl_byidx
+			fi
+			;;
+	esac
+	_skl_path=$(pn_reg_get "$PN_TMP/skills.tsv" "$_skl_id" 4) || {
+		pn_warn "skill not found: $_skl_id"
+		return 1
+	}
+	return 0
+}
+
+# _skill_root PATH — skill base directory for directory skills (SKILL.md), or
+# empty for legacy flat <id>.md files.
+_skill_root() {
+	case "$(basename "$1")" in
+		SKILL.md) dirname "$1" ;;
+		*) printf '' ;;
+	esac
+}
+
+# _skill_resource_block ROOT — list bundled resource names without reading them.
+_skill_resource_block() {
+	_skb_root=$1
+	printf '<skill_resources>\n'
+	if [ -n "$_skb_root" ] && [ -d "$_skb_root" ]; then
+		_skb_max="${PONY_SKILL_RESOURCE_LIST_MAX:-200}"
+		case "$_skb_max" in '' | *[!0-9]* | 0) _skb_max=200 ;; esac
+		_skb_list=$(cd "$_skb_root" 2>/dev/null && \
+			find . -type f 2>/dev/null | \
+			LC_ALL=C sed 's#^\./##' | \
+			LC_ALL=C sort | \
+			LC_ALL=C awk -v max="$_skb_max" '
+				$0 == "SKILL.md" { next }
+				$0 ~ /^\.git\// { next }
+				$0 ~ /^node_modules\// { next }
+				{
+					if (++n <= max) print
+					else { more = 1; exit }
+				}
+				END { if (more) printf "... [truncated: more than %d resources]\n", max }
+			')
+		[ -n "$_skb_list" ] && printf '%s\n' "$_skb_list"
+	fi
+	printf '</skill_resources>\n'
+	return 0
+}
+
+# _skill_resource_path ROOT REL — validate REL stays inside ROOT and print the
+# absolute path. Rejects absolute paths, traversal, and symlinks.
+_skill_resource_path() {
+	_skrp_root=$1
+	_skrp_rel=$2
+	[ -n "$_skrp_root" ] && [ -d "$_skrp_root" ] || return 1
+	[ -n "$_skrp_rel" ] || return 1
+	case "$_skrp_rel" in
+		/*) return 1 ;;
+	esac
+	while :; do
+		case "$_skrp_rel" in
+			./*) _skrp_rel=${_skrp_rel#./} ;;
+			*) break ;;
+		esac
+	done
+	[ -n "$_skrp_rel" ] || return 1
+	case "/$_skrp_rel/" in
+		*/../* | */./* | *//*) return 1 ;;
+	esac
+	_skrp_full="$_skrp_root/$_skrp_rel"
+	[ -f "$_skrp_full" ] || return 1
+	[ -L "$_skrp_full" ] && return 1
+	_skrp_root_real=$(cd "$_skrp_root" 2>/dev/null && pwd -P) || return 1
+	_skrp_parent_real=$(cd "$(dirname "$_skrp_full")" 2>/dev/null && pwd -P) || return 1
+	case "$_skrp_parent_real" in
+		"$_skrp_root_real" | "$_skrp_root_real"/*) ;;
+		*) return 1 ;;
+	esac
+	printf '%s' "$_skrp_full"
+}
+
 # skills_list — numbered list sorted by id (TUI /skills, --list-skills).
 skills_list() {
 	skills_scan
@@ -120,12 +219,12 @@ skills_list() {
 	done
 }
 
-# skills_prompt — list available skills for the system prompt (id, name,
-# description only; bodies are loaded on demand through the skill tool).
+# skills_prompt — level 1 catalog for the system prompt: id, name, description
+# only; full SKILL.md and resources are loaded on demand through `skill`.
 skills_prompt() {
 	[ -s "$PN_TMP/skills.tsv" ] || return 0
 	printf '\n\n## Skills\n\n'
-	printf 'Available skills (call the `skill` tool with {"name":"<id>"} to load one when the task matches):\n\n'
+	printf 'Available skills (call the `skill` tool with {"id":"<id>"} to load SKILL.md when a task matches; use action "list"/"read"/"run" for bundled resources only when needed):\n\n'
 	_skills_sorted | while IFS="$PN_TAB" read -r _sp_id _sp_name _sp_desc _sp_path; do
 		[ -n "$_sp_id" ] || continue
 		printf '%s' "- $_sp_id"
@@ -139,28 +238,107 @@ skills_prompt() {
 	done
 }
 
-# skill_get ID — print a skill header + body; status 1 when not found.
+# skill_get ID — level 2: print skill header + body + resource names.
 skill_get() {
-	_sg_id=$1
-	if [ -z "$_sg_id" ]; then
-		pn_warn "skill: empty id"
-		return 1
-	fi
-	skills_scan
-	case "$_sg_id" in
-		'' | *[!0-9]*) ;;
-		*)
-			if _sg_byidx=$(skill_id_by_index "$_sg_id"); then
-				_sg_id=$_sg_byidx
-			fi
-			;;
-	esac
-	_sg_path=$(pn_reg_get "$PN_TMP/skills.tsv" "$_sg_id" 4) || {
-		pn_warn "skill not found: $_sg_id"
-		return 1
-	}
+	_skill_lookup "$1" || return 1
+	_sg_id=$_skl_id
+	_sg_path=$_skl_path
 	_sg_dir=$(dirname "$_sg_path")
+	_sg_root=$(_skill_root "$_sg_path")
 	printf 'Skill: %s\nPath: %s\nDirectory: %s\n\n' "$_sg_id" "$_sg_path" "$_sg_dir"
 	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/skill-parse.awk" \
 		-v MODE=get "$_sg_path" 2>/dev/null
+	printf '\nRelative paths in this skill are relative to the skill directory.\n'
+	_skill_resource_block "$_sg_root"
+}
+
+# skill_resources ID — level 3 metadata: list bundled resource paths only.
+skill_resources() {
+	_skill_lookup "$1" || return 1
+	printf 'Skill: %s\n' "$_skl_id"
+	_skill_resource_block "$(_skill_root "$_skl_path")"
+}
+
+# skill_read ID PATH — level 3: read one bundled resource on demand.
+skill_read() {
+	_skrd_req=$1
+	_skrd_rel=$2
+	_skill_lookup "$_skrd_req" || return 1
+	_skrd_root=$(_skill_root "$_skl_path")
+	if [ -z "$_skrd_root" ]; then
+		printf 'skill: no bundled resources for %s\n' "$_skl_id"
+		return 1
+	fi
+	_skrd_path=$(_skill_resource_path "$_skrd_root" "$_skrd_rel") || {
+		printf 'skill: resource not found: %s\n' "$_skrd_rel"
+		return 1
+	}
+	_skrd_max="${PONY_SKILL_RESOURCE_MAX:-${PONY_READ_MAX:-262144}}"
+	case "$_skrd_max" in '' | *[!0-9]* | 0) _skrd_max=262144 ;; esac
+	_skrd_sz=$(wc -c < "$_skrd_path" 2>/dev/null | tr -d ' ')
+	case "$_skrd_sz" in '' | *[!0-9]*) _skrd_sz=0 ;; esac
+	printf 'Skill resource: %s\nPath: %s\n\n' "$_skrd_rel" "$_skrd_path"
+	head -c "$_skrd_max" "$_skrd_path" 2>/dev/null
+	if [ "$_skrd_sz" -gt "$_skrd_max" ]; then
+		printf '\n... [truncated: %s bytes total]\n' "$_skrd_sz"
+	fi
+	return 0
+}
+
+# skill_run ID SCRIPT [ARGS] — level 3: execute a bundled script from the skill
+# directory; output is bounded and scrubbed like exec.
+skill_run() {
+	_skrun_req=$1
+	_skrun_rel=$2
+	_skrun_args=${3:-}
+	_skill_lookup "$_skrun_req" || return 1
+	_skrun_root=$(_skill_root "$_skl_path")
+	if [ -z "$_skrun_root" ]; then
+		printf 'skill: no bundled scripts for %s\n' "$_skl_id"
+		return 1
+	fi
+	_skrun_path=$(_skill_resource_path "$_skrun_root" "$_skrun_rel") || {
+		printf 'skill: script not found: %s\n' "$_skrun_rel"
+		return 1
+	}
+	_skrun_out="${PN_TOOL_TMP:-$PN_TMP}/skill_run.out"
+	(
+		cd "$_skrun_root" || exit 1
+		secrets_export_all 2>/dev/null || :
+		set -f
+		# shellcheck disable=SC2086
+		set -- $_skrun_args
+		set +f
+		if [ -x "$_skrun_path" ]; then
+			"$_skrun_path" "$@"
+		else
+			case "$_skrun_path" in
+				*.sh) "${PONY_EXEC_SHELL:-/bin/sh}" "$_skrun_path" "$@" ;;
+				*.py)
+					if command -v python3 >/dev/null 2>&1; then python3 "$_skrun_path" "$@"
+					elif command -v python >/dev/null 2>&1; then python "$_skrun_path" "$@"
+					else printf 'skill: python not found\n' >&2; exit 127
+					fi
+					;;
+				*.js)
+					if command -v node >/dev/null 2>&1; then node "$_skrun_path" "$@"
+					else printf 'skill: node not found\n' >&2; exit 127
+					fi
+					;;
+				*) "${PONY_EXEC_SHELL:-/bin/sh}" "$_skrun_path" "$@" ;;
+			esac
+		fi
+	) > "$_skrun_out" 2>&1
+	_skrun_rc=$?
+	secrets_scrub_file "$_skrun_out" 2>/dev/null || :
+	_skrun_max="${PONY_EXEC_MAX:-262144}"
+	case "$_skrun_max" in '' | *[!0-9]* | 0) _skrun_max=262144 ;; esac
+	head -c "$_skrun_max" "$_skrun_out" 2>/dev/null
+	_skrun_sz=$(wc -c < "$_skrun_out" 2>/dev/null | tr -d ' ')
+	case "$_skrun_sz" in '' | *[!0-9]*) _skrun_sz=0 ;; esac
+	if [ "$_skrun_sz" -gt "$_skrun_max" ]; then
+		printf '\n... [truncated: %s bytes total]\n' "$_skrun_sz"
+	fi
+	rm -f "$_skrun_out" 2>/dev/null || :
+	return "$_skrun_rc"
 }

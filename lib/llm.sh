@@ -102,6 +102,9 @@ llm_system_dynamic_sections() {
 	fi
 	llm_has_tool read && \
 		printf '%s\n' '- `read` supports text files and attaching image/audio/video/PDF media; media are sent as model input.'
+	if llm_has_tool skill; then
+		printf '%s\n' '- Skills use progressive disclosure: call `skill` with an id to load SKILL.md; use `skill` action=list/read/run for bundled references/, assets/, scripts/ only when needed.'
+	fi
 	llm_has_tool request_secret && printf '%s\n' '- Use request_secret for missing secrets; never print secret values.'
 	if [ -n "${PN_TOOLS_ENABLED:-}" ]; then
 		printf '%s\n' '- Keep paths relative to the project root.'

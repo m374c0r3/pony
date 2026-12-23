@@ -4,7 +4,7 @@
 #   agent loop + tools + JSONL sessions + TUI, configured via source/include.
 #   Requires: sh (POSIX), awk, curl or wget. Nothing else.
 
-PN_VERSION="0.31.9"
+PN_VERSION="0.32.0"
 
 # ---------------------------------------------------------------------------
 # locate PN_HOME (follow symlinks, like readlink -f, portably)

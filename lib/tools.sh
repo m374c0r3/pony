@@ -191,8 +191,8 @@ tools_register_builtins() {
 		'{"type":"object","properties":{"sessionID":{"type":"string","description":"session to read"},"messageID":{"type":"integer","description":"1-based index from session_search"},"direction":{"type":"string","enum":["around","before","after"],"description":"window relative to anchor (default around)"},"limit":{"type":"integer","description":"messages to return (default 7, max 50)"},"full":{"type":"boolean","description":"show full tool input/output and raw messages"}},"required":["sessionID"]}'
 
 	tool_register skill \
-		"Load full instructions of an available skill by id." \
-		'{"type":"object","properties":{"id":{"type":"string","description":"skill id from available skills"},"name":{"type":"string","description":"alias for id"}},"required":["id"]}'
+		"Progressive-disclosure skills: load SKILL.md instructions by id, or list/read/run a bundled resource (references/, assets/, scripts/) only when needed." \
+		'{"type":"object","properties":{"id":{"type":"string","description":"skill id from available skills"},"name":{"type":"string","description":"alias for id"},"action":{"type":"string","enum":["load","list","read","run"],"description":"load instructions (default), list bundled resources, read one resource, or run a bundled script"},"path":{"type":"string","description":"resource path relative to the skill directory (e.g. references/guide.md, assets/template.txt, scripts/check.sh)"},"file":{"type":"string","description":"alias for path"},"script":{"type":"string","description":"script path for action=run (alias for path)"},"args":{"type":"string","description":"optional arguments passed to action=run"}},"required":["id"]}'
 
 	tool_register pony \
 		"Control pony runtime without interrupting the turn: reload, compact, switch model/provider/variant/mode, set limits/title, inspect status or lists, or run a slash command." \
@@ -1443,16 +1443,58 @@ tool_pony() {
 	esac
 }
 
-# tool_skill — load a skill body (name/id from the available skills list).
+# tool_skill — progressive disclosure entry point for skills.
+# Default action loads SKILL.md; list/read/run access bundled resources on demand.
 tool_skill() {
 	_a=$1
 	_sk=$(json_get id "" "$_a")
 	[ -n "$_sk" ] || _sk=$(json_get name "" "$_a")
 	if [ -z "$_sk" ]; then printf 'skill: missing id\n'; return 1; fi
-	if ! skill_get "$_sk"; then
-		printf 'skill not found: %s\n' "$_sk"
-		return 1
+	_sk_act=$(json_get action "" "$_a")
+	_sk_file=$(json_get path "" "$_a")
+	[ -n "$_sk_file" ] || _sk_file=$(json_get file "" "$_a")
+	[ -n "$_sk_file" ] || _sk_file=$(json_get resource "" "$_a")
+	_sk_script=$(json_get script "" "$_a")
+	_sk_args=$(json_get args "" "$_a")
+	if [ -z "$_sk_act" ]; then
+		if [ -n "$_sk_script" ]; then
+			_sk_act=run
+		elif [ -n "$_sk_file" ]; then
+			_sk_act=read
+		else
+			_sk_act=load
+		fi
 	fi
+	case "$_sk_act" in
+		load | get | activate | read-skill)
+			if ! skill_get "$_sk"; then
+				printf 'skill not found: %s\n' "$_sk"
+				return 1
+			fi
+			;;
+		list | ls | resources)
+			skill_resources "$_sk"
+			;;
+		read | cat | open)
+			if [ -z "$_sk_file" ]; then
+				printf 'skill: missing resource path for action=read\n'
+				return 1
+			fi
+			skill_read "$_sk" "$_sk_file"
+			;;
+		run | exec | execute)
+			[ -n "$_sk_script" ] || _sk_script=$_sk_file
+			if [ -z "$_sk_script" ]; then
+				printf 'skill: missing script path for action=run\n'
+				return 1
+			fi
+			skill_run "$_sk" "$_sk_script" "$_sk_args"
+			;;
+		*)
+			printf 'skill: unknown action: %s\n' "$_sk_act"
+			return 1
+			;;
+	esac
 }
 
 # tool_ls

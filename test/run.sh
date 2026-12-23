@@ -3573,6 +3573,113 @@ assert_contains_fixed "reload: syntax error aborts cleanly" "$T/reload/out.txt" 
 assert_contains "reload: syntax error reported" "$T/reload/bad.out" "syntax error"
 
 # ---------------------------------------------------------------------------
+section "skills: progressive disclosure and bundled resources"
+mkdir -p "$T/skills/home/skills/demo/references" \
+	"$T/skills/home/skills/demo/assets" \
+	"$T/skills/home/skills/demo/scripts" \
+	"$T/skills/data/sessions" "$T/skills/tmp" "$T/skills/proj" "$T/skills/out"
+cat > "$T/skills/home/skills/demo/SKILL.md" <<'EOF'
+---
+name: demo
+description: >
+  Demo skill description
+  loaded from a folded YAML block.
+---
+
+# Demo Instructions
+
+BODY-MARKER: follow the on-demand resources.
+Read `references/guide.md` when needed and run `scripts/run.sh`.
+EOF
+printf 'REFERENCE-CONTENT\n' > "$T/skills/home/skills/demo/references/guide.md"
+printf 'ASSET-CONTENT\n' > "$T/skills/home/skills/demo/assets/template.txt"
+cat > "$T/skills/home/skills/demo/scripts/run.sh" <<'EOF'
+#!/bin/sh
+printf 'RUN-OUT:%s:%s\n' "$1" "$2"
+EOF
+printf 'OUTSIDE-CONTENT\n' > "$T/skills/home/skills/outside.txt"
+ln -s "$T/skills/home/skills/outside.txt" "$T/skills/home/skills/demo/references/escape.md" 2>/dev/null || :
+cat > "$T/skills/home/skills/flat.md" <<'EOF'
+---
+name: flat
+description: Flat skill without a directory.
+---
+FLAT-BODY
+EOF
+cat > "$T/skills/unit.sh" <<'EOF'
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"
+PN_TMP="$TMP"
+. "$PN_TEST_SRC/lib/registry.sh"
+. "$PN_TEST_SRC/lib/media.sh"
+. "$PN_TEST_SRC/lib/tools.sh"
+. "$PN_TEST_SRC/lib/skills.sh"
+skills_scan
+skills_prompt > "$OUT/prompt.out"
+skill_get demo > "$OUT/get.out" 2>&1
+skill_resources demo > "$OUT/list.out" 2>&1
+skill_read demo references/guide.md > "$OUT/read.out" 2>&1
+printf '%s' '{"id":"demo","action":"read","file":"assets/template.txt"}' > "$TMP/args.json"
+tool_skill "$TMP/args.json" > "$OUT/tool-read.out" 2>&1
+printf '%s' '{"id":"demo","action":"run","script":"scripts/run.sh","args":"one two"}' > "$TMP/args.json"
+tool_skill "$TMP/args.json" > "$OUT/tool-run.out" 2>&1
+printf 'RUN_RC=%s\n' "$?" >> "$OUT/tool-run.out"
+printf '%s' '{"id":"demo","action":"read","path":"../outside.txt"}' > "$TMP/args.json"
+tool_skill "$TMP/args.json" > "$OUT/traversal.out" 2>&1
+printf 'TRAVERSAL_RC=%s\n' "$?" >> "$OUT/traversal.out"
+printf '%s' '{"id":"demo","action":"read","path":"references/escape.md"}' > "$TMP/args.json"
+tool_skill "$TMP/args.json" > "$OUT/symlink.out" 2>&1
+printf 'SYMLINK_RC=%s\n' "$?" >> "$OUT/symlink.out"
+skill_get flat > "$OUT/flat.out" 2>&1
+EOF
+(
+	cd "$T/skills/proj" || exit 1
+	PN_TEST_SRC="$PN_TEST_SRC" TMP="$T/skills/tmp" OUT="$T/skills/out" \
+	HOME="$T/skills/home" PONY_HOME="$T/skills/home" \
+	PONY_DATA_DIR="$T/skills/data" PONY_SESSIONS_DIR="$T/skills/data/sessions" \
+	PONY_SKILLS="auto" PONY_SKILLS_DIRS="" \
+	$PN_SH "$T/skills/unit.sh" > "$T/skills/unit.log" 2>&1
+)
+assert_eq "skills: unit harness exit 0" "0" "$?"
+assert_contains_fixed "skills: catalog lists folded description" "$T/skills/out/prompt.out" "- demo: Demo skill description loaded from a folded YAML block."
+assert_contains_fixed "skills: catalog lists flat skill" "$T/skills/out/prompt.out" "- flat: Flat skill without a directory."
+if grep -qF 'BODY-MARKER' "$T/skills/out/prompt.out"; then
+	ko "skills: catalog does not include SKILL.md body"
+else
+	ok "skills: catalog does not include SKILL.md body"
+fi
+if grep -qF 'REFERENCE-CONTENT' "$T/skills/out/prompt.out"; then
+	ko "skills: catalog does not include resource contents"
+else
+	ok "skills: catalog does not include resource contents"
+fi
+assert_contains "skills: load returns SKILL.md body" "$T/skills/out/get.out" "BODY-MARKER"
+assert_contains_fixed "skills: load lists resource names" "$T/skills/out/get.out" "references/guide.md"
+assert_contains_fixed "skills: load lists asset names" "$T/skills/out/get.out" "assets/template.txt"
+assert_contains_fixed "skills: load lists script names" "$T/skills/out/get.out" "scripts/run.sh"
+if grep -qF 'REFERENCE-CONTENT' "$T/skills/out/get.out"; then
+	ko "skills: load does not eagerly read resources"
+else
+	ok "skills: load does not eagerly read resources"
+fi
+assert_contains_fixed "skills: list returns resource names" "$T/skills/out/list.out" "references/guide.md"
+if grep -qF 'REFERENCE-CONTENT' "$T/skills/out/list.out"; then
+	ko "skills: list does not return resource contents"
+else
+	ok "skills: list does not return resource contents"
+fi
+assert_contains_fixed "skills: action=read returns selected resource" "$T/skills/out/tool-read.out" "ASSET-CONTENT"
+assert_contains_fixed "skills: action=run executes script" "$T/skills/out/tool-run.out" "RUN-OUT:one:two"
+assert_contains_fixed "skills: action=run returns exit 0" "$T/skills/out/tool-run.out" "RUN_RC=0"
+assert_contains_fixed "skills: rejects path traversal" "$T/skills/out/traversal.out" "TRAVERSAL_RC=1"
+assert_contains_fixed "skills: rejects symlink escape" "$T/skills/out/symlink.out" "SYMLINK_RC=1"
+assert_contains "skills: symlink resource not read" "$T/skills/out/symlink.out" "resource not found"
+assert_contains_fixed "skills: flat skill still loads body" "$T/skills/out/flat.out" "FLAT-BODY"
+assert_contains_fixed "skills: flat skill has no bundled resources" "$T/skills/out/flat.out" "<skill_resources>"
+
+# ---------------------------------------------------------------------------
 section "e2e: --init creates PONY_HOME layout"
 mkdir -p "$T/init/proj"
 (

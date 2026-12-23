@@ -187,7 +187,7 @@ Python at runtime.
    ```
 
 9. **Offline deterministic agent development** — script SSE turns with the mock
-   provider, run the hermetic 535-check suite on three shells, and reproduce
+   provider, run the hermetic 555-check suite on three shells, and reproduce
    local benchmark numbers without API calls.
 
    ```sh
@@ -474,7 +474,7 @@ text is preserved); plain Tab inserts two spaces. Also available as `/plan`,
 | `session_interrupt` | Send SIGINT to another running pony session by id. |
 | `session_search` | Search past sessions (title/messages) or list recent sessions. |
 | `session_read` | Read a bounded message window from one session. |
-| `skill` | Load a skill's instructions by id (or index). |
+| `skill` | Progressive-disclosure skills: load `SKILL.md` by id, or list/read/run bundled resources (`references/`, `assets/`, `scripts/`) on demand. |
 | `pony` | Control runtime: `reload`, `compact`, `command`, `model`, `variant`, `provider`, `mode`, `title`, `status`, `stats`, `models`, `providers`, `variants`, `skills`, `params`, `tools`, `system`. |
 
 ### Parallel tool calls
@@ -770,6 +770,7 @@ over both.
 | `PONY_SESSION_READ_LIMIT` / `..._MAX` / `..._MAX_BYTES` | `7` / `20000` / `16777216` | `session_read` limits |
 | `PONY_TOOLS_ENABLE` / `PONY_TOOLS_DISABLE` | — | Tool allowlist/denylist |
 | `PONY_SKILLS` / `PONY_SKILLS_DIRS` | `auto` / — | Skill discovery |
+| `PONY_SKILL_RESOURCE_LIST_MAX` / `PONY_SKILL_RESOURCE_MAX` | `200` / `262144` | Skill resource list/read limits |
 | `PONY_SYSTEM_PROMPT` / `PONY_SYSTEM_PROMPT_FILE` | — / `prompts/system.md` | System prompt (replace base) |
 | `PONY_APPEND_SYSTEM_PROMPT` / `PONY_APPEND_SYSTEM_PROMPT_FILE` | — | Extra system instructions appended after the base prompt |
 | `PONY_AGENTS` / `PONY_AGENTS_MAX` | `auto` / `32768` | `AGENTS.md` injection |
@@ -816,6 +817,37 @@ The schema (`$3` to `tool_register`) is sent to the model as
 `parameters`/`input_schema`. Dispatch is by function name `tool_<name>`, so an
 extension can override a built-in. Extension tools that create temporary files
 should use `${PN_TOOL_TMP:-$PN_TMP}` because tool calls run in parallel.
+
+### Skills (progressive disclosure)
+
+`pony --init` creates `$PONY_HOME/skills/`. A skill is a directory containing
+`SKILL.md` with YAML frontmatter (`name`, `description`) plus optional
+`references/`, `assets/`, and `scripts/` directories:
+
+```
+$PONY_HOME/skills/pdf/
+├── SKILL.md
+├── references/guide.md
+├── assets/template.txt
+└── scripts/check.sh
+```
+
+Loading is progressive:
+
+1. **Catalog (level 1)** — the system prompt lists only each skill's
+   `id`/`name` and `description`.
+2. **Instructions (level 2)** — when a task matches, call `skill` with
+   `{"id":"pdf"}` to load `SKILL.md`; the result includes names (not contents)
+   of bundled files.
+3. **Resources (level 3)** — load or run only what the current step needs:
+   - `skill {"id":"pdf","action":"list"}` — list bundled paths
+   - `skill {"id":"pdf","action":"read","path":"references/guide.md"}` — read one file
+   - `skill {"id":"pdf","action":"run","script":"scripts/check.sh","args":"arg1 arg2"}` — run one script
+
+Relative resource paths are resolved inside the skill directory with traversal
+and symlink-escape checks. Resource reads and runs are bounded by
+`PONY_SKILL_RESOURCE_MAX` / `PONY_EXEC_MAX`; script output is secret-scrubbed.
+`/skills` and `/skill <id>` remain available in the TUI.
 
 ## Mock provider
 
@@ -875,7 +907,7 @@ busybox sh test/run.sh
 ```
 
 The suite is hermetic (fake `PONY_HOME` with include chain/extensions, isolated
-project/data dirs, mock SSE turns) and currently has **535 checks** covering:
+project/data dirs, mock SSE turns) and currently has **555 checks** covering:
 JSON/SSE parsing, UTF-8 (Cyrillic, `\u` escapes, surrogate pairs, truncation),
 e2e read/write/edit/exec flows, hooks and extension tools, resume and session
 ids, provider/model registry and overrides, AGENTS.md, grep ignore, compaction
@@ -907,7 +939,7 @@ lib/
   config.sh         defaults, include/source, reload, environment snapshot
   registry.sh       providers/models/params/variants + runtime switches
   tools.sh          tool registry + built-in tools + background/secrets helpers
-  skills.sh         SKILL.md discovery/frontmatter + skill loader
+  skills.sh         SKILL.md discovery + progressive-disclosure loader/resources
   mode.sh           build/plan/btw modes
   llm.sh            OpenAI/Anthropic/mock streaming, request builder
   session.sh        JSONL sessions: new/resume/append/list/rename/export/import/pid

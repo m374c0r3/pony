@@ -47,7 +47,7 @@ Python at runtime.
   `mawk`, `gawk`, `busybox awk`, and `curl` or `wget`. No Node, Python, jq or
   build step at runtime.
 - **Tiny footprint and startup** — roughly 9k lines in a ~0.7 MB repository;
-  startup in ~7 ms and one-shot mock-turn peak RSS around 17 MB in the
+  startup in ~9 ms and one-shot mock-turn peak RSS around 16 MB in the
   reference benchmark.
 - **Complete agent loop** — streaming OpenAI-compatible and Anthropic APIs,
   native tool calls, parallel tool execution, ordered tool results, interrupt
@@ -846,16 +846,16 @@ pony --provider mock --mock-dir mock -p "read it"
 OpenAI-compatible SSE server with isolated configurations (12 cold-start and 7
 one-shot runs, medians; no tools are executed). Reference run on Linux 7.3.4
 x86_64, AMD Ryzen AI 9 H 365 (20 threads), 29 GiB RAM, Node v26.13.0
-(2026-12-23), with pony 0.30.13, pi 1.5.2 and opencode v2.5.1:
+(2026-12-23), with pony 0.31.7, pi 1.5.2 and opencode v2.5.1:
 
-| Metric | pony 0.30.13 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.31.7 | pi 1.5.2 | opencode v2.5.1 |
 |---|---|---|---|
 | Runtime | POSIX sh + awk + curl/wget | Node.js | native binary (bundled) |
 | Installed footprint | ~0.7 MB repo (~9k LOC) | ~160 MB npm package | ~1.1 GB npm package (262 MB active Linux binary) |
-| CLI startup (`--version`), median | 6.5 ms | 129.5 ms | 49.0 ms |
-| CLI startup peak RSS | 3.4 MB | 98.9 MB | 83.6 MB |
-| One-shot mock turn, median | 130.0 ms | 199.5 ms | 617.8 ms |
-| One-shot mock turn peak RSS | 17.6 MB | 112.2 MB | 396.1 MB |
+| CLI startup (`--version`), median | 8.6 ms | 124.4 ms | 51.1 ms |
+| CLI startup peak RSS | 3.6 MB | 99.3 MB | 83.9 MB |
+| One-shot mock turn, median | 224.4 ms | 204.5 ms | 622.2 ms |
+| One-shot mock turn peak RSS | 15.7 MB | 114.9 MB | 395.6 MB |
 | HTTP requests per turn | 1 | 1 | 1 (`--title` set) |
 
 Commands: `python3 tools/bench.py`. The mock server returns a fixed `OK`

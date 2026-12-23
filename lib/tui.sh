@@ -54,27 +54,12 @@ tui_note() { # MSG — dim status note on its own line
 
 tui_banner() {
 	{ pn_is_quiet || pn_is_raw; } && return 0
-	_ctx="${PONY_MODEL_CONTEXT:-${PN_MODEL_CTX:-0}}"
-	_mode=${PONY_MODE:-build}
-	case "$_mode" in
-		plan) _mc=$PN_C_YELLOW ;;
-		btw)  _mc=$PN_C_GRAY ;;
-		*)    _mc=$PN_C_GREEN ;;
-	esac
-	printf 'PONY_MODEL=%s\n' "$PONY_MODEL"
-	printf 'PONY_VARIANT=%s\n' "${PONY_VARIANT:-}"
-	printf 'PONY_PROVIDER=%s\n' "$PONY_PROVIDER"
-	printf 'PONY_MODEL_CONTEXT=%s\n' "$_ctx"
-	printf 'PONY_COMPACT=%s\n' "${PONY_COMPACT:-auto}"
-	printf '%sPONY_MODE=%s%s\n' "$_mc" "$_mode" "$PN_C_RESET"
-	printf 'PONY_VERSION=%s\n' "${PONY_VERSION:-$PN_VERSION}"
-	printf 'PONY_SESSION_DIR=%s\n' "$PWD"
-	printf 'PONY_SESSION=%s\n' "${PN_SESSION_NAME:-}"
-	printf 'PONY_TITLE=%s\n' "${PONY_TITLE:-}"
-	printf 'PONY_PID=%s\n' "${PONY_PID:-$$}"
-	if [ -n "${PN_GOAL:-}" ]; then
-		printf 'PONY_GOAL=%s\n' "$PN_GOAL_STATUS"
-	fi
+	PONY_SESSION=${PONY_SESSION:-${PN_SESSION_NAME:-}}
+	PONY_SESSION_DIR=${PONY_SESSION_DIR:-$PWD}
+	PONY_TITLE=${PONY_TITLE:-}
+	PONY_PID=${PONY_PID:-$$}
+	[ -n "${PN_VERSION:-}" ] && PONY_VERSION=${PONY_VERSION:-$PN_VERSION}
+	pn_print_exported_pony_env
 	printf '%s/help — commands, Shift+Tab — build/plan/btw%s\n' "$PN_C_DIM" "$PN_C_RESET"
 }
 
@@ -389,8 +374,7 @@ tui_cmd_shell() {
 
 # tui_switch_report — print variables changed by the last pn_switch_run.
 tui_switch_report() {
-	[ -n "${PN_SWITCH_REPORT:-}" ] && \
-		printf '%s%s%s\n' "$PN_C_DIM" "$PN_SWITCH_REPORT" "$PN_C_RESET"
+	[ -n "${PN_SWITCH_REPORT:-}" ] && printf '%s\n' "$PN_SWITCH_REPORT"
 	return 0
 }
 
@@ -398,7 +382,7 @@ tui_switch_report() {
 tui_cmd_mode() {
 	_tcm_line=$1
 	case "$_tcm_line" in
-		/mode) printf 'PONY_MODE=%s\n' "${PONY_MODE:-build}" ;;
+		/mode) pn_export_line PONY_MODE "${PONY_MODE:-build}" ;;
 		/plan)
 			if pn_switch_run mode_set plan; then tui_switch_report; fi
 			;;
@@ -418,11 +402,12 @@ tui_cmd_mode() {
 tui_cmd_model() {
 	_tcm_arg=${1:-}
 	if [ -z "$_tcm_arg" ]; then
-		printf 'PONY_MODEL=%s\nPONY_VARIANT=%s\nPONY_PROVIDER=%s\nPONY_MODEL_WIRE=%s\nPONY_MODEL_CONTEXT=%s\nPONY_MODEL_OUTPUT=%s\n' \
-			"$PONY_MODEL" "${PONY_VARIANT:-}" "$PONY_PROVIDER" \
-			"${PONY_MODEL_WIRE:-${PN_MODEL_WIRE:-$PONY_MODEL}}" \
-			"${PONY_MODEL_CONTEXT:-${PN_MODEL_CTX:-0}}" \
-			"${PONY_MODEL_OUTPUT:-${PN_MODEL_OUT:-0}}"
+		pn_export_line PONY_MODEL "$PONY_MODEL"
+		pn_export_line PONY_MODEL_CONTEXT "${PONY_MODEL_CONTEXT:-${PN_MODEL_CTX:-0}}"
+		pn_export_line PONY_MODEL_OUTPUT "${PONY_MODEL_OUTPUT:-${PN_MODEL_OUT:-0}}"
+		pn_export_line PONY_MODEL_WIRE "${PONY_MODEL_WIRE:-${PN_MODEL_WIRE:-$PONY_MODEL}}"
+		pn_export_line PONY_PROVIDER "$PONY_PROVIDER"
+		pn_export_line PONY_VARIANT "${PONY_VARIANT:-}"
 		return 0
 	fi
 	if pn_switch_run config_switch_model "$_tcm_arg"; then
@@ -434,7 +419,7 @@ tui_cmd_model() {
 tui_cmd_variant() {
 	_tcv_arg=${1:-}
 	if [ -z "$_tcv_arg" ]; then
-		printf 'PONY_VARIANT=%s\n' "${PONY_VARIANT:-}"
+		pn_export_line PONY_VARIANT "${PONY_VARIANT:-}"
 		return 0
 	fi
 	if pn_switch_run config_switch_variant "$_tcv_arg"; then
@@ -446,8 +431,9 @@ tui_cmd_variant() {
 tui_cmd_provider() {
 	_tcp_arg=${1:-}
 	if [ -z "$_tcp_arg" ]; then
-		printf 'PONY_PROVIDER=%s\nPONY_API_BASE=%s\nPONY_PROVIDER_KIND=%s\n' \
-			"$PONY_PROVIDER" "$PONY_API_BASE" "${PN_PROVIDER_KIND:-?}"
+		pn_export_line PONY_API_BASE "$PONY_API_BASE"
+		pn_export_line PONY_PROVIDER "$PONY_PROVIDER"
+		pn_export_line PONY_PROVIDER_KIND "${PN_PROVIDER_KIND:-?}"
 		return 0
 	fi
 	if pn_switch_run config_switch_provider "$_tcp_arg"; then
@@ -473,12 +459,12 @@ tui_cmd_rename() {
 	case "$_tcr_line" in
 		/rename)
 			if session_rename ""; then
-				printf 'PONY_TITLE=%s\n' "$PONY_TITLE"
+				pn_export_line PONY_TITLE "$PONY_TITLE"
 			fi
 			;;
 		/rename\ *)
 			if session_rename "${_tcr_line#/rename }"; then
-				printf 'PONY_TITLE=%s\n' "$PONY_TITLE"
+				pn_export_line PONY_TITLE "$PONY_TITLE"
 			fi
 			;;
 	esac
@@ -506,11 +492,11 @@ tui_cmd_title() {
 		*)          _tct_arg="" ;;
 	esac
 	if [ -z "$_tct_arg" ]; then
-		printf 'PONY_TITLE=%s\n' "${PONY_TITLE:-}"
+		pn_export_line PONY_TITLE "${PONY_TITLE:-}"
 		return 0
 	fi
 	if session_rename "$_tct_arg"; then
-		printf 'PONY_TITLE=%s\n' "$PONY_TITLE"
+		pn_export_line PONY_TITLE "$PONY_TITLE"
 	fi
 }
 

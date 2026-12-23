@@ -1312,11 +1312,17 @@ tool_pony() {
 	case "$_act" in
 		status)
 			_t_t=$( [ -n "${PN_SESSION_FILE:-}" ] && [ -f "$PN_SESSION_FILE" ] && session_preview "$PN_SESSION_FILE" || printf '%s' '-' )
-			printf 'PONY_MODEL=%s\nPONY_VARIANT=%s\nPONY_PROVIDER=%s\nPONY_MODEL_CONTEXT=%s\nPONY_COMPACT=%s\nPONY_MODE=%s\nPONY_VERSION=%s\nPONY_SESSION_DIR=%s\nPONY_SESSION=%s\nPONY_PID=%s\nPONY_TITLE=%s\n' \
-				"$PONY_MODEL" "${PONY_VARIANT:-}" "$PONY_PROVIDER" \
-				"${PONY_MODEL_CONTEXT:-${PN_MODEL_CTX:-0}}" "${PONY_COMPACT:-auto}" \
-				"${PONY_MODE:-build}" "${PONY_VERSION:-$PN_VERSION}" \
-				"$PWD" "${PN_SESSION_NAME:-}" "${PONY_PID:-$$}" "$_t_t"
+			pn_export_line PONY_COMPACT "${PONY_COMPACT:-auto}"
+			pn_export_line PONY_MODE "${PONY_MODE:-build}"
+			pn_export_line PONY_MODEL "$PONY_MODEL"
+			pn_export_line PONY_MODEL_CONTEXT "${PONY_MODEL_CONTEXT:-${PN_MODEL_CTX:-0}}"
+			pn_export_line PONY_PID "${PONY_PID:-$$}"
+			pn_export_line PONY_PROVIDER "$PONY_PROVIDER"
+			pn_export_line PONY_SESSION "${PN_SESSION_NAME:-}"
+			pn_export_line PONY_SESSION_DIR "$PWD"
+			pn_export_line PONY_TITLE "$_t_t"
+			pn_export_line PONY_VARIANT "${PONY_VARIANT:-}"
+			pn_export_line PONY_VERSION "${PONY_VERSION:-$PN_VERSION}"
 			;;
 		reload)
 			if ! config_reload; then
@@ -1418,11 +1424,11 @@ tool_pony() {
 			;;
 		title)
 			if [ -z "$_val" ]; then
-				printf 'PONY_TITLE=%s\n' "${PONY_TITLE:-}"
+				pn_export_line PONY_TITLE "${PONY_TITLE:-}"
 				return 0
 			fi
 			if ! session_rename "$_val"; then printf 'title change failed\n'; return 1; fi
-			printf 'PONY_TITLE=%s\n' "$PONY_TITLE"
+			pn_export_line PONY_TITLE "$PONY_TITLE"
 			;;
 		models)    config_list_models ;;
 		providers) config_list_providers ;;

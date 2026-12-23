@@ -186,12 +186,12 @@ limits_show() {
 	printf 'max-iter: %s\n' "$(limit_show)"
 }
 
-# limits_show_env — print limit fields as PONY_* environment assignments.
+# limits_show_env — print limit fields as shell export assignments.
 limits_show_env() {
-	printf 'PONY_MAX_TOKENS_IN=%s\n' "$(max_tokens_in_show)"
-	printf 'PONY_MAX_TOKENS_OUT=%s\n' "$(max_tokens_out_show)"
-	printf 'PONY_MAX_TOOL_CALLS=%s\n' "$(tool_calls_show)"
-	printf 'PONY_MAX_ITER=%s\n' "$(limit_show)"
+	pn_export_line PONY_MAX_TOKENS_IN "$(max_tokens_in_show)"
+	pn_export_line PONY_MAX_TOKENS_OUT "$(max_tokens_out_show)"
+	pn_export_line PONY_MAX_TOOL_CALLS "$(tool_calls_show)"
+	pn_export_line PONY_MAX_ITER "$(limit_show)"
 }
 
 # pn_is_quiet — true when PONY_QUIET is enabled (1/true/yes/on).
@@ -317,14 +317,41 @@ pn_export_pony_env() {
 	return 0
 }
 
+# pn_print_exported_pony_env — print exported PONY_* values in `export` style,
+# sorted by variable name (credentials excluded).
+pn_print_exported_pony_env() {
+	{
+		for _ppe_n in PONY_MODEL PONY_VARIANT PONY_PROVIDER PONY_MODE \
+			PONY_COMPACT PONY_MODEL_CONTEXT PONY_MODEL_OUTPUT PONY_MODEL_WIRE \
+			PONY_SESSION PONY_SESSION_DIR PONY_TITLE PONY_PID PONY_VERSION \
+			$_PN_ENV_VARS; do
+			[ -n "$_ppe_n" ] && printf '%s\n' "$_ppe_n"
+		done
+	} | LC_ALL=C sort -u | while IFS= read -r _ppe_n; do
+		[ "$_ppe_n" = PONY_API_KEY ] && continue
+		eval "_ppe_set=\${$_ppe_n+x}"
+		[ "$_ppe_set" = x ] || continue
+		eval "_ppe_v=\${$_ppe_n-}"
+		pn_export_line "$_ppe_n" "$_ppe_v"
+	done
+	return 0
+}
+
+# pn_export_line NAME VALUE — print one shell-export assignment safely quoted.
+pn_export_line() {
+	_pel_v=$(printf '%s' "$2" | sed "s/'/'\\\\''/g")
+	printf "export %s='%s'\n" "$1" "$_pel_v"
+	return 0
+}
+
 # pn_switch_snapshot — capture public runtime variables for change reporting.
 pn_switch_snapshot() {
 	for _pss_n in PONY_MODEL PONY_VARIANT PONY_PROVIDER PONY_API_BASE \
 		PONY_REQUEST_TIMEOUT PONY_MODEL_WIRE PONY_MODEL_CONTEXT PONY_MODEL_OUTPUT \
 		PONY_MODE PONY_MAX_ITER PONY_MAX_TOOL_CALLS PONY_MAX_TOKENS_IN \
-		PONY_MAX_TOKENS_OUT PONY_SESSION PONY_SESSION_DIR; do
+		PONY_MAX_TOKENS_OUT PONY_SESSION PONY_SESSION_DIR PONY_TITLE; do
 		eval "_pss_v=\${$_pss_n-}"
-		printf '%s=%s\n' "$_pss_n" "$_pss_v"
+		pn_export_line "$_pss_n" "$_pss_v"
 	done
 }
 

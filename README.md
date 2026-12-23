@@ -296,11 +296,10 @@ override a global profile or a built-in tool.
 
 Configured `PONY_*` variables are exported to child processes and refreshed
 after runtime switches (`/model`, `/provider`, `/variant`, `/mode`, `/limit`,
-session resume/reload). The banner and switch reports use `PONY_*=value`
-assignments (`PONY_MODEL`, `PONY_VARIANT`, `PONY_PROVIDER`,
-`PONY_MODEL_CONTEXT`, `PONY_COMPACT`, `PONY_MODE`, `PONY_VERSION`,
-`PONY_SESSION_DIR`, `PONY_SESSION`, `PONY_TITLE`, `PONY_PID`); runtime changes print only
-the variables that changed. `PONY_API_KEY` and stored secrets are intentionally
+session resume/reload). The banner prints the exported PONY_* variables in
+shell `export` form, e.g. `export PONY_PROVIDER='metacore'` (sorted, without
+credentials); runtime switch reports print only changed variables in the same
+`export PONY_*='value'` format. `PONY_API_KEY` and stored secrets are intentionally
 kept out of the exported environment; API keys are passed to curl via a
 private config file and stored secrets are injected only into the scoped
 `exec`/background/`skill_run` shell unless already present in the environment.
@@ -373,8 +372,8 @@ model_variant_effort "deepseek-256k"   # standard low/medium/high/xhigh/off set
 
 Selection: `--variant VAR`, `-m 'MODEL#VARIANT'`, `PONY_VARIANT`, `/variant
 NAME|N|off` in the TUI, or Ctrl+T to cycle to the next variant. The active
-variant is shown as `PONY_VARIANT=...` in the banner and as `[variant]` in the
-input prompt. Session metadata (`model`, `provider`, `variant`) is persisted
+variant is shown as `export PONY_VARIANT='...'` in the banner and as `[variant]`
+in the input prompt. Session metadata (`model`, `provider`, `variant`) is persisted
 and restored on resume; a new session takes the first registered model (when
 no explicit model is configured) and the first variant of its model, or
 `(none)` when the model defines no variants. `--list-variants` lists variants

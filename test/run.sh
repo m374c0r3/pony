@@ -414,36 +414,35 @@ if grep -qF "color=[${_esc_ch}" "$T/unit-tmp/prompt-test.out"; then
 else
 	ko "colors: always enables ANSI"
 fi
-assert_contains_fixed "/limit: default shows PONY_MAX_TOKENS_IN" "$T/unit-tmp/limit-show.out" "PONY_MAX_TOKENS_IN=off"
-assert_contains_fixed "/limit: default shows PONY_MAX_TOKENS_OUT" "$T/unit-tmp/limit-show.out" "PONY_MAX_TOKENS_OUT=off"
-assert_contains_fixed "/limit: default shows PONY_MAX_TOOL_CALLS" "$T/unit-tmp/limit-show.out" "PONY_MAX_TOOL_CALLS=off"
-assert_contains_fixed "/limit: default shows PONY_MAX_ITER" "$T/unit-tmp/limit-show.out" "PONY_MAX_ITER=off"
-assert_contains_fixed "/limit sets max-iter as PONY_MAX_ITER" "$T/unit-tmp/limit-set.out" "PONY_MAX_ITER=5"
-assert_contains_fixed "/limit shows current PONY_MAX_ITER" "$T/unit-tmp/limit-show5.out" "PONY_MAX_ITER=5"
-assert_contains_fixed "/limit sets tool calls as PONY_MAX_TOOL_CALLS" "$T/unit-tmp/limit-tools.out" "PONY_MAX_TOOL_CALLS=3"
-assert_contains_fixed "/limit sets tokens-in as PONY_MAX_TOKENS_IN" "$T/unit-tmp/limit-tin.out" "PONY_MAX_TOKENS_IN=11"
-assert_contains_fixed "/limit sets tokens-out as PONY_MAX_TOKENS_OUT" "$T/unit-tmp/limit-tokens.out" "PONY_MAX_TOKENS_OUT=7"
-assert_contains_fixed "/limit shows current PONY_MAX_TOOL_CALLS" "$T/unit-tmp/limit-show5.out" "PONY_MAX_TOOL_CALLS=3"
-assert_contains_fixed "/limit shows current PONY_MAX_TOKENS_IN" "$T/unit-tmp/limit-show5.out" "PONY_MAX_TOKENS_IN=11"
-assert_contains_fixed "/limit shows current PONY_MAX_TOKENS_OUT" "$T/unit-tmp/limit-show5.out" "PONY_MAX_TOKENS_OUT=7"
-assert_contains_fixed "/limit off resets PONY_MAX_TOKENS_IN" "$T/unit-tmp/limit-off.out" "PONY_MAX_TOKENS_IN=off"
-assert_contains_fixed "/limit off resets PONY_MAX_TOKENS_OUT" "$T/unit-tmp/limit-off.out" "PONY_MAX_TOKENS_OUT=off"
-assert_contains_fixed "/limit off resets PONY_MAX_TOOL_CALLS" "$T/unit-tmp/limit-off.out" "PONY_MAX_TOOL_CALLS=off"
-assert_contains_fixed "/limit off resets PONY_MAX_ITER" "$T/unit-tmp/limit-off.out" "PONY_MAX_ITER=off"
+assert_contains_fixed "/limit: default shows PONY_MAX_TOKENS_IN" "$T/unit-tmp/limit-show.out" "export PONY_MAX_TOKENS_IN='off'"
+assert_contains_fixed "/limit: default shows PONY_MAX_TOKENS_OUT" "$T/unit-tmp/limit-show.out" "export PONY_MAX_TOKENS_OUT='off'"
+assert_contains_fixed "/limit: default shows PONY_MAX_TOOL_CALLS" "$T/unit-tmp/limit-show.out" "export PONY_MAX_TOOL_CALLS='off'"
+assert_contains_fixed "/limit: default shows PONY_MAX_ITER" "$T/unit-tmp/limit-show.out" "export PONY_MAX_ITER='off'"
+assert_contains_fixed "/limit sets max-iter as PONY_MAX_ITER" "$T/unit-tmp/limit-set.out" "export PONY_MAX_ITER='5'"
+assert_contains_fixed "/limit shows current PONY_MAX_ITER" "$T/unit-tmp/limit-show5.out" "export PONY_MAX_ITER='5'"
+assert_contains_fixed "/limit sets tool calls as PONY_MAX_TOOL_CALLS" "$T/unit-tmp/limit-tools.out" "export PONY_MAX_TOOL_CALLS='3'"
+assert_contains_fixed "/limit sets tokens-in as PONY_MAX_TOKENS_IN" "$T/unit-tmp/limit-tin.out" "export PONY_MAX_TOKENS_IN='11'"
+assert_contains_fixed "/limit sets tokens-out as PONY_MAX_TOKENS_OUT" "$T/unit-tmp/limit-tokens.out" "export PONY_MAX_TOKENS_OUT='7'"
+assert_contains_fixed "/limit shows current PONY_MAX_TOOL_CALLS" "$T/unit-tmp/limit-show5.out" "export PONY_MAX_TOOL_CALLS='3'"
+assert_contains_fixed "/limit shows current PONY_MAX_TOKENS_IN" "$T/unit-tmp/limit-show5.out" "export PONY_MAX_TOKENS_IN='11'"
+assert_contains_fixed "/limit shows current PONY_MAX_TOKENS_OUT" "$T/unit-tmp/limit-show5.out" "export PONY_MAX_TOKENS_OUT='7'"
+assert_contains_fixed "/limit off resets PONY_MAX_TOKENS_IN" "$T/unit-tmp/limit-off.out" "export PONY_MAX_TOKENS_IN='off'"
+assert_contains_fixed "/limit off resets PONY_MAX_TOKENS_OUT" "$T/unit-tmp/limit-off.out" "export PONY_MAX_TOKENS_OUT='off'"
+assert_contains_fixed "/limit off resets PONY_MAX_TOOL_CALLS" "$T/unit-tmp/limit-off.out" "export PONY_MAX_TOOL_CALLS='off'"
+assert_contains_fixed "/limit off resets PONY_MAX_ITER" "$T/unit-tmp/limit-off.out" "export PONY_MAX_ITER='off'"
 assert_contains "prompt: shows variant only when set" "$T/unit-tmp/prompt-test.out" "prompt-var=.*\[off\]"
-if [ "$(head -n 1 "$T/unit-tmp/banner.out" | cut -c1-11)" = "PONY_MODEL=" ]; then
-	ok "banner: starts with PONY_MODEL assignment"
-else
-	ko "banner: starts with PONY_MODEL assignment"
-fi
-assert_contains_fixed "banner: model exported in display" "$T/unit-tmp/banner.out" "PONY_MODEL=m"
-assert_contains_fixed "banner: provider displayed as PONY_PROVIDER" "$T/unit-tmp/banner.out" "PONY_PROVIDER=openai"
-assert_contains_fixed "banner: mode displayed as PONY_MODE" "$T/unit-tmp/banner.out" "PONY_MODE=build"
-assert_contains_fixed "banner: version displayed as PONY_VERSION" "$T/unit-tmp/banner.out" "PONY_VERSION=9.9.9"
-assert_contains_fixed "banner: session dir displayed as PONY_SESSION_DIR" "$T/unit-tmp/banner.out" "PONY_SESSION_DIR=$PWD"
-assert_contains "banner: session displayed as PONY_SESSION" "$T/unit-tmp/banner.out" "PONY_SESSION="
-assert_contains_fixed "banner: title displayed as PONY_TITLE" "$T/unit-tmp/banner.out" "PONY_TITLE=Example"
-assert_contains "banner: pid displayed as PONY_PID" "$T/unit-tmp/banner.out" "PONY_PID=[0-9]"
+case "$(head -n 1 "$T/unit-tmp/banner.out")" in
+	export\ PONY_*) ok "banner: starts with export PONY_ assignment" ;;
+	*) ko "banner: starts with export PONY_ assignment" ;;
+esac
+assert_contains_fixed "banner: model exported in display" "$T/unit-tmp/banner.out" "export PONY_MODEL='m'"
+assert_contains_fixed "banner: provider displayed as PONY_PROVIDER" "$T/unit-tmp/banner.out" "export PONY_PROVIDER='openai'"
+assert_contains_fixed "banner: mode displayed as PONY_MODE" "$T/unit-tmp/banner.out" "export PONY_MODE='build'"
+assert_contains_fixed "banner: version displayed as PONY_VERSION" "$T/unit-tmp/banner.out" "export PONY_VERSION='9.9.9'"
+assert_contains_fixed "banner: session dir displayed as PONY_SESSION_DIR" "$T/unit-tmp/banner.out" "export PONY_SESSION_DIR='$PWD'"
+assert_contains_fixed "banner: session displayed as PONY_SESSION" "$T/unit-tmp/banner.out" "export PONY_SESSION='"
+assert_contains_fixed "banner: title displayed as PONY_TITLE" "$T/unit-tmp/banner.out" "export PONY_TITLE='Example'"
+assert_contains "banner: pid displayed as PONY_PID" "$T/unit-tmp/banner.out" "export PONY_PID='[0-9]"
 if grep -q '^+-- pony' "$T/unit-tmp/banner.out"; then
 	ko "banner: title line removed"
 else
@@ -1380,11 +1379,11 @@ SSE
 assert_eq "internal: exit 0" "0" "$?"
 assert_contains "internal: turn continues after commands" "$T/int/out.txt" "INTERNAL-OK"
 _isess=$(ls "$T"/int/data/sessions/*.jsonl 2>/dev/null | head -1)
-assert_contains_fixed "internal: variant applied in main shell" "$_isess" '"tool_call_id":"i1","content":"PONY_VARIANT=high"'
+assert_contains_fixed "internal: variant applied in main shell" "$_isess" "\"tool_call_id\":\"i1\",\"content\":\"export PONY_VARIANT='high'"
 assert_contains "internal: reload result" "$_isess" '"tool_call_id":"i2","content":"reloaded: models=2'
-assert_contains_fixed "internal: model switch persisted" "$_isess" '"tool_call_id":"i3","content":"PONY_MODEL=m2'
-assert_contains_fixed "internal: mode switch persisted" "$_isess" '"tool_call_id":"i5","content":"PONY_MODE=plan"'
-assert_contains_fixed "internal: slash command title" "$_isess" '"tool_call_id":"i6","content":"PONY_TITLE=Internal Title"'
+assert_contains_fixed "internal: model switch persisted" "$_isess" "\"tool_call_id\":\"i3\",\"content\":\"export PONY_MODEL='m2'"
+assert_contains_fixed "internal: mode switch persisted" "$_isess" "\"tool_call_id\":\"i5\",\"content\":\"export PONY_MODE='plan'"
+assert_contains_fixed "internal: slash command title" "$_isess" "\"tool_call_id\":\"i6\",\"content\":\"export PONY_TITLE='Internal Title'"
 assert_contains_fixed "internal: title stored in meta" "$_isess" '"title":"Internal Title"'
 assert_contains_fixed "internal: session meta model updated" "$_isess" '"model":"m2"'
 assert_contains_fixed "internal: session meta variant updated" "$_isess" '"variant":"high"'
@@ -3561,7 +3560,7 @@ assert_contains_fixed "reload: new model variants registered" "$T/reload/out.txt
 assert_contains_fixed "reload: changed model variants registered" "$T/reload/out.txt" "m1_high=yes"
 assert_contains_fixed "/reload command reports reload" "$T/reload/dispatch-reload.out" "reloaded:"
 assert_contains "/title sets session title" "$T/reload/sess.jsonl" '"title":"New Title"'
-assert_contains_fixed "/title with no args shows current title" "$T/reload/title-show.out" "PONY_TITLE=New Title"
+assert_contains_fixed "/title with no args shows current title" "$T/reload/title-show.out" "export PONY_TITLE='New Title'"
 assert_contains_fixed "tool: pony registered as builtin tool" "$T/reload/out.txt" "has_pony=yes"
 assert_contains_fixed "lists: provider comment exposed" "$T/reload/list-providers.out" "fast local mock"
 assert_contains_fixed "lists: model comment exposed" "$T/reload/list-models.out" "compact model"
@@ -3573,15 +3572,15 @@ fi
 assert_contains_fixed "tool: provider list includes comment" "$T/reload/tool-providers.out" "fast local mock"
 assert_contains_fixed "tool: model list includes comment" "$T/reload/tool-models.out" "compact model"
 assert_contains_fixed "tool: params returns effective model parameters" "$T/reload/tool-params.out" '"reasoning_effort":"low"'
-assert_contains_fixed "tool: status reports runtime state" "$T/reload/tool-status.out" "PONY_MODEL=m1"
-assert_contains_fixed "tool: status reports variant" "$T/reload/tool-status.out" "PONY_VARIANT=low"
+assert_contains_fixed "tool: status reports runtime state" "$T/reload/tool-status.out" "export PONY_MODEL='m1'"
+assert_contains_fixed "tool: status reports variant" "$T/reload/tool-status.out" "export PONY_VARIANT='low'"
 assert_contains_fixed "tool: switches variant" "$T/reload/out.txt" "tool_var=high"
 assert_contains_fixed "tool: switches mode" "$T/reload/out.txt" "tool_mode=build"
 assert_contains_fixed "tool: switches model" "$T/reload/out.txt" "tool_model=m2"
 assert_contains_fixed "tool: reload succeeds" "$T/reload/out.txt" "tool_reload_ok=0"
 assert_contains_fixed "tool: reload output reports counts" "$T/reload/tool-reload.out" "reloaded: models="
 assert_contains_fixed "tool: unknown action fails" "$T/reload/out.txt" "tool_bogus_rc=1"
-assert_contains_fixed "tool: title changes session title" "$T/reload/tool-title.out" "PONY_TITLE=Tool Title"
+assert_contains_fixed "tool: title changes session title" "$T/reload/tool-title.out" "export PONY_TITLE='Tool Title'"
 assert_contains_fixed "reload: PONY_TITLE exported to child process" "$T/reload/out.txt" "child_title=[Tool Title]"
 assert_contains_fixed "reload: syntax error aborts cleanly" "$T/reload/out.txt" "bad_rc=1 bad_model=m2"
 assert_contains "reload: syntax error reported" "$T/reload/bad.out" "syntax error"

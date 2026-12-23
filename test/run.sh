@@ -3304,6 +3304,12 @@ if grep -q 'write.*edit.*patch' "$PN_TEST_SRC/prompts/plan.md" && \
 else
 	ko "prompts: plan/btw prompts match disabled tools"
 fi
+if grep -q 'multimodal media' "$T/prompt-tools/tools.schemas.jsonl" && \
+	grep -q 'image/audio/video/PDF' "$T/prompt-tools/effective-build.txt"; then
+	ok "prompts: model is told read supports media modalities"
+else
+	ko "prompts: model is told read supports media modalities"
+fi
 
 # ---------------------------------------------------------------------------
 section "unit: /reload and /title"

@@ -100,6 +100,8 @@ llm_system_dynamic_sections() {
 	elif llm_has_tool exec; then
 		printf '%s\n' '- Background results arrive as `<background-result>`.'
 	fi
+	llm_has_tool read && \
+		printf '%s\n' '- `read` supports text files and attaching image/audio/video/PDF media; media are sent as model input.'
 	llm_has_tool request_secret && printf '%s\n' '- Use request_secret for missing secrets; never print secret values.'
 	if [ -n "${PN_TOOLS_ENABLED:-}" ]; then
 		printf '%s\n' '- Keep paths relative to the project root.'

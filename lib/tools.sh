@@ -127,7 +127,7 @@ tool_invoke() {
 
 tools_register_builtins() {
 	tool_register read \
-		"Read a text file with line numbers; offset/limit for large files." \
+		"Read a text file with line numbers (offset/limit), or attach an image/audio/video/PDF file as multimodal media for the model." \
 		'{"type":"object","properties":{"path":{"type":"string","description":"file path, relative to cwd"},"offset":{"type":"integer","description":"first line, 1-based"},"limit":{"type":"integer","description":"max lines"}},"required":["path"]}'
 
 	tool_register write \

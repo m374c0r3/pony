@@ -203,20 +203,14 @@ _skill_resource_path() {
 }
 
 # skills_list — numbered list sorted by id (TUI /skills, --list-skills).
+# Descriptions are shortened to 30 Unicode characters for compact display.
 skills_list() {
 	skills_scan
 	if [ ! -s "$PN_TMP/skills.tsv" ]; then
 		printf 'skills: none\n'
 		return 0
 	fi
-	_skills_sorted | while IFS="$PN_TAB" read -r _sl_id _sl_name _sl_desc _sl_path; do
-		[ -n "$_sl_id" ] || continue
-		_sl_i=$((${_sl_i:-0} + 1))
-		[ -n "$_sl_name" ] || _sl_name=$_sl_id
-		[ -n "$_sl_desc" ] || _sl_desc="-"
-		printf '%d | %s | %s | %s | %s\n' \
-			"$_sl_i" "$_sl_id" "$_sl_name" "$_sl_desc" "$_sl_path"
-	done
+	_skills_sorted | LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/skills-list.awk" -F "$PN_TAB"
 }
 
 # skills_prompt — level 1 catalog for the system prompt: id, name, description

@@ -187,7 +187,7 @@ Python at runtime.
    ```
 
 9. **Offline deterministic agent development** — script SSE turns with the mock
-   provider, run the hermetic 555-check suite on three shells, and reproduce
+   provider, run the hermetic 557-check suite on three shells, and reproduce
    local benchmark numbers without API calls.
 
    ```sh
@@ -847,7 +847,7 @@ Loading is progressive:
 Relative resource paths are resolved inside the skill directory with traversal
 and symlink-escape checks. Resource reads and runs are bounded by
 `PONY_SKILL_RESOURCE_MAX` / `PONY_EXEC_MAX`; script output is secret-scrubbed.
-`/skills` and `/skill <id>` remain available in the TUI.
+`/skills` (descriptions shortened to 30 characters) and `/skill <id>` remain available in the TUI.
 
 ## Mock provider
 
@@ -907,7 +907,7 @@ busybox sh test/run.sh
 ```
 
 The suite is hermetic (fake `PONY_HOME` with include chain/extensions, isolated
-project/data dirs, mock SSE turns) and currently has **555 checks** covering:
+project/data dirs, mock SSE turns) and currently has **557 checks** covering:
 JSON/SSE parsing, UTF-8 (Cyrillic, `\u` escapes, surrogate pairs, truncation),
 e2e read/write/edit/exec flows, hooks and extension tools, resume and session
 ids, provider/model registry and overrides, AGENTS.md, grep ignore, compaction
@@ -957,7 +957,7 @@ lib/
     secrets-scrub.awk, json-array-strings.awk
     model-params.awk, tools-schemas.awk, build-request.awk
     sse-openai.awk, sse-anthropic.awk, transcript.awk, compact-cut.awk
-    goal-verdict.awk, skill-parse.awk, lineedit.awk
+    goal-verdict.awk, skill-parse.awk, skills-list.awk, lineedit.awk
 prompts/            system, plan, btw, goal, goal-judge, compact-*
 config/pony.conf    annotated configuration template (English)
 extensions/         example extension

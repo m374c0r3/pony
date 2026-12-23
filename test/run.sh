@@ -3618,6 +3618,7 @@ PN_TMP="$TMP"
 . "$PN_TEST_SRC/lib/skills.sh"
 skills_scan
 skills_prompt > "$OUT/prompt.out"
+skills_list > "$OUT/list-tui.out" 2>&1
 skill_get demo > "$OUT/get.out" 2>&1
 skill_resources demo > "$OUT/list.out" 2>&1
 skill_read demo references/guide.md > "$OUT/read.out" 2>&1
@@ -3654,6 +3655,13 @@ if grep -qF 'REFERENCE-CONTENT' "$T/skills/out/prompt.out"; then
 	ko "skills: catalog does not include resource contents"
 else
 	ok "skills: catalog does not include resource contents"
+fi
+_sl_desc=$(sed -n '1p' "$T/skills/out/list-tui.out" | cut -d'|' -f4 | sed 's/^ //; s/ $//')
+assert_eq "skills: /skills truncates description to 30 chars" "Demo skill description loaded " "$_sl_desc"
+if grep -qF 'folded YAML block' "$T/skills/out/list-tui.out"; then
+	ko "skills: /skills hides description tail"
+else
+	ok "skills: /skills hides description tail"
 fi
 assert_contains "skills: load returns SKILL.md body" "$T/skills/out/get.out" "BODY-MARKER"
 assert_contains_fixed "skills: load lists resource names" "$T/skills/out/get.out" "references/guide.md"

@@ -3573,6 +3573,42 @@ assert_contains_fixed "reload: syntax error aborts cleanly" "$T/reload/out.txt" 
 assert_contains "reload: syntax error reported" "$T/reload/bad.out" "syntax error"
 
 # ---------------------------------------------------------------------------
+section "e2e: --init creates PONY_HOME layout"
+mkdir -p "$T/init/proj"
+(
+	cd "$T/init/proj" || exit 1
+	PONY_HOME="$T/init/home" PONY_DATA_DIR="$T/init/data" \
+		PONY_SESSIONS_DIR="$T/init/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --init > "$T/init/out1.txt" 2>&1
+)
+assert_eq "--init: exit 0" "0" "$?"
+assert_contains "--init: reports created config" "$T/init/out1.txt" "created .*pony.conf"
+if cmp -s "$PN_TEST_SRC/config/pony.conf" "$T/init/home/pony.conf"; then
+	ok "--init: config template copied"
+else
+	ko "--init: config template copied"
+fi
+for _init_dir in extensions skills; do
+	if [ -d "$T/init/home/$_init_dir" ]; then
+		ok "--init: creates $_init_dir directory"
+	else
+		ko "--init: creates $_init_dir directory"
+	fi
+done
+assert_contains_fixed "--init: reports extensions dir" "$T/init/out1.txt" "extensions dir: $T/init/home/extensions"
+assert_contains_fixed "--init: reports skills dir" "$T/init/out1.txt" "skills dir: $T/init/home/skills"
+printf '\n# user-marker\n' >> "$T/init/home/pony.conf"
+(
+	cd "$T/init/proj" || exit 1
+	PONY_HOME="$T/init/home" PONY_DATA_DIR="$T/init/data" \
+		PONY_SESSIONS_DIR="$T/init/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --init > "$T/init/out2.txt" 2>&1
+)
+assert_eq "--init: rerun exit 0" "0" "$?"
+assert_contains "--init: existing config reported" "$T/init/out2.txt" "already exists:"
+assert_contains_fixed "--init: existing config preserved" "$T/init/home/pony.conf" "# user-marker"
+
+# ---------------------------------------------------------------------------
 printf '\n----------------------------\n'
 printf 'passed: %d   failed: %d\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -187,7 +187,7 @@ Python at runtime.
    ```
 
 9. **Offline deterministic agent development** — script SSE turns with the mock
-   provider, run the hermetic 525-check suite on three shells, and reproduce
+   provider, run the hermetic 535-check suite on three shells, and reproduce
    local benchmark numbers without API calls.
 
    ```sh
@@ -227,7 +227,7 @@ helper; pony itself never calls Python.
 git clone <repository> pony && cd pony
 chmod +x bin/pony
 ln -s "$PWD/bin/pony" ~/.local/bin/pony
-pony --init        # creates ~/.config/pony/pony.conf from config/pony.conf
+pony --init        # creates ~/.config/pony/{pony.conf,extensions,skills}
 ```
 
 `PN_HOME` (the installation root) is derived from the script location, with
@@ -716,7 +716,7 @@ pony [options] [prompt]
       --list-skills         discovered skills
       --list-variants       variants of the current model
       --variant NAME        select a model variant (or -m MODEL#VARIANT)
-      --init                create $PONY_HOME/pony.conf from the template
+      --init                create $PONY_HOME (pony.conf, extensions/, skills/)
   -h, --help                this help
       --version             print version
 ```
@@ -875,7 +875,7 @@ busybox sh test/run.sh
 ```
 
 The suite is hermetic (fake `PONY_HOME` with include chain/extensions, isolated
-project/data dirs, mock SSE turns) and currently has **525 checks** covering:
+project/data dirs, mock SSE turns) and currently has **535 checks** covering:
 JSON/SSE parsing, UTF-8 (Cyrillic, `\u` escapes, surrogate pairs, truncation),
 e2e read/write/edit/exec flows, hooks and extension tools, resume and session
 ids, provider/model registry and overrides, AGENTS.md, grep ignore, compaction

@@ -4,7 +4,7 @@
 #   agent loop + tools + JSONL sessions + TUI, configured via source/include.
 #   Requires: sh (POSIX), awk, curl or wget. Nothing else.
 
-PN_VERSION="0.31.8"
+PN_VERSION="0.31.9"
 
 # ---------------------------------------------------------------------------
 # locate PN_HOME (follow symlinks, like readlink -f, portably)
@@ -91,7 +91,7 @@ options:
       --list-skills      list discovered skills and exit
       --list-variants    list variants of the current model and exit
       --variant NAME     select a model variant (or -m MODEL#VARIANT)
-      --init             create \$PONY_HOME with example config, then exit
+      --init             create \$PONY_HOME (config, extensions, skills), then exit
   -h, --help             this help
 
 config (all sourced, in order):
@@ -269,7 +269,7 @@ fi
 # subcommands / modes
 
 if [ -n "${PN_DO_INIT:-}" ]; then
-	mkdir -p "$PONY_HOME/extensions" || pn_die "cannot create $PONY_HOME"
+	mkdir -p "$PONY_HOME/extensions" "$PONY_HOME/skills" || pn_die "cannot create $PONY_HOME"
 	if [ -f "$PONY_HOME/pony.conf" ]; then
 		printf 'already exists: %s/pony.conf\n' "$PONY_HOME"
 	else
@@ -277,6 +277,7 @@ if [ -n "${PN_DO_INIT:-}" ]; then
 		printf 'created %s/pony.conf\n' "$PONY_HOME"
 	fi
 	printf 'extensions dir: %s/extensions\n' "$PONY_HOME"
+	printf 'skills dir: %s/skills\n' "$PONY_HOME"
 	exit 0
 fi
 

@@ -187,7 +187,7 @@ Python at runtime.
    ```
 
 9. **Offline deterministic agent development** — script SSE turns with the mock
-   provider, run the hermetic 506-check suite on three shells, and reproduce
+   provider, run the hermetic 516-check suite on three shells, and reproduce
    local benchmark numbers without API calls.
 
    ```sh
@@ -362,8 +362,12 @@ model_variant_effort "deepseek-256k"   # standard low/medium/high/xhigh/off set
 
 Selection: `--variant VAR`, `-m 'MODEL#VARIANT'`, `PONY_VARIANT`, `/variant
 NAME|N|off` in the TUI, or Ctrl+T to cycle to the next variant. The active
-variant is shown as `model#variant` in the banner/prompt. `--list-variants`
-lists variants of the current model.
+variant is shown as `model#variant` in the banner and as `[variant]` in the
+input prompt. Session metadata (`model`, `provider`, `variant`) is persisted
+and restored on resume; a new session takes the first registered model (when
+no explicit model is configured) and the first variant of its model, or
+`(none)` when the model defines no variants. `--list-variants` lists variants
+of the current model.
 
 ### Modalities and attachments
 
@@ -664,7 +668,7 @@ Sessions are JSONL files in `$PONY_SESSIONS_DIR`
   inserts two spaces. Ctrl-C interrupts a stream/turn or cancels the input
   line. Ctrl-T cycles the model variant.
 - The editable prompt starts with the pony mascot `🦄` (U+1F984):
-  `🦄 build/plan/btw >`, with `[model#variant]` shown when a variant is set.
+  `🦄 build/plan/btw [variant] >` (or `[(none)]` when the model has no variants).
   The line editor accounts for the emoji's two-column terminal width.
 
 The line editor (`lib/awk/lineedit.awk`, `stty` + POSIX awk, no readline) is
@@ -871,7 +875,7 @@ busybox sh test/run.sh
 ```
 
 The suite is hermetic (fake `PONY_HOME` with include chain/extensions, isolated
-project/data dirs, mock SSE turns) and currently has **506 checks** covering:
+project/data dirs, mock SSE turns) and currently has **516 checks** covering:
 JSON/SSE parsing, UTF-8 (Cyrillic, `\u` escapes, surrogate pairs, truncation),
 e2e read/write/edit/exec flows, hooks and extension tools, resume and session
 ids, provider/model registry and overrides, AGENTS.md, grep ignore, compaction

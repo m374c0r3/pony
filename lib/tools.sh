@@ -1307,7 +1307,7 @@ tool_pony() {
 		status)
 			_t_t=$( [ -n "${PN_SESSION_FILE:-}" ] && [ -f "$PN_SESSION_FILE" ] && session_preview "$PN_SESSION_FILE" || printf '%s' '-' )
 			printf 'model: %s\nprovider: %s\nvariant: %s\nmode: %s\nsession: %s\ntitle: %s\n' \
-				"$PONY_MODEL" "$PONY_PROVIDER" "${PN_MODEL_VARIANT:-none}" \
+				"$PONY_MODEL" "$PONY_PROVIDER" "${PN_MODEL_VARIANT:-(none)}" \
 				"${PN_MODE:-build}" "${PN_SESSION_NAME:--}" "$_t_t"
 			;;
 		reload)
@@ -1331,7 +1331,7 @@ tool_pony() {
 		variant)
 			if [ -z "$_val" ]; then printf 'pony: missing value for variant\n'; return 1; fi
 			if ! config_switch_variant "$_val"; then printf 'variant switch failed\n'; return 1; fi
-			printf 'variant: %s\n' "${PN_MODEL_VARIANT:-none}"
+			printf 'variant: %s\n' "${PN_MODEL_VARIANT:-(none)}"
 			;;
 		compact)
 			if [ "${PN_IN_AGENT_TURN:-0}" = 1 ]; then

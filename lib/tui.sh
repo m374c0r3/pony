@@ -64,15 +64,15 @@ tui_banner() {
 		btw)  _ml="${PN_C_GRAY}${_mode}${PN_C_RESET}" ;;
 		*)    _ml="${PN_C_GREEN}${_mode}${PN_C_RESET}" ;;
 	esac
-	printf '  model %s%s%s   provider %s%s%s%s   mode %s   pony %s\n' \
+	printf 'model %s%s%s   provider %s%s%s%s   mode %s   pony %s\n' \
 		"$PN_C_BOLD" "$_mdisp" "$PN_C_RESET" \
 		"$PONY_PROVIDER" "$PN_C_RESET" "$PN_C_DIM" "$_ctx" "$_ml" "$PN_VERSION"
-	printf '  cwd %s\n' "$PWD"
+	printf 'cwd %s\n' "$PWD"
 	_goal=""
 	if [ -n "${PN_GOAL:-}" ]; then
 		_goal="  goal ${PN_GOAL_STATUS:-—} ${PN_GOAL_ROUNDS:-0}/${PONY_GOAL_MAX_ROUNDS:-50}"
 	fi
-	printf '%s  session %s%s   %s/help — commands, Shift+Tab — build/plan/btw%s\n' \
+	printf '%ssession %s%s   %s/help — commands, Shift+Tab — build/plan/btw%s\n' \
 		"$PN_C_DIM" "${PN_SESSION_NAME:-—}" "$_goal" "$PN_C_DIM" "$PN_C_RESET"
 }
 
@@ -167,10 +167,7 @@ tui_read_line() {
 # tui_prompt_text — editable-input prompt: build (green) >, plan (yellow) >,
 # btw (gray) >.
 tui_prompt_text() {
-	_pm_v=""
-	if [ -n "${PN_MODEL_VARIANT:-}" ]; then
-		_pm_v="[${PONY_MODEL:-?}#${PN_MODEL_VARIANT}] "
-	fi
+	_pm_v="[${PN_MODEL_VARIANT:-(none)}] "
 	case "${PN_MODE:-build}" in
 		plan) printf '🦄 %splan%s %s> ' "$PN_C_YELLOW" "$PN_C_RESET" "$_pm_v" ;;
 		btw)  printf '🦄 %sbtw%s %s> ' "$PN_C_GRAY" "$PN_C_RESET" "$_pm_v" ;;
@@ -418,7 +415,7 @@ tui_cmd_model() {
 	_tcm_arg=${1:-}
 	if [ -z "$_tcm_arg" ]; then
 		printf '%s (variant %s, wire %s, ctx %s, out %s, provider %s)\n' \
-			"$PONY_MODEL" "${PN_MODEL_VARIANT:-none}" \
+			"$PONY_MODEL" "${PN_MODEL_VARIANT:-(none)}" \
 			"${PN_MODEL_WIRE:-$PONY_MODEL}" \
 			"${PN_MODEL_CTX:-0}" "${PN_MODEL_OUT:-0}" "$PONY_PROVIDER"
 		return 0
@@ -436,11 +433,11 @@ tui_cmd_model() {
 tui_cmd_variant() {
 	_tcv_arg=${1:-}
 	if [ -z "$_tcv_arg" ]; then
-		printf 'variant: %s (model %s)\n' "${PN_MODEL_VARIANT:-none}" "$PONY_MODEL"
+		printf 'variant: %s (model %s)\n' "${PN_MODEL_VARIANT:-(none)}" "$PONY_MODEL"
 		return 0
 	fi
 	if config_switch_variant "$_tcv_arg"; then
-		printf '%svariant: %s%s\n' "$PN_C_DIM" "${PN_MODEL_VARIANT:-none}" "$PN_C_RESET"
+		printf '%svariant: %s%s\n' "$PN_C_DIM" "${PN_MODEL_VARIANT:-(none)}" "$PN_C_RESET"
 	fi
 }
 
@@ -740,7 +737,7 @@ tui_prompt_loop() {
 			14)
 				_draft=$_line
 				if config_cycle_variant; then
-					tui_note "variant: ${PN_MODEL_VARIANT:-none}"
+					tui_note "variant: ${PN_MODEL_VARIANT:-(none)}"
 				fi
 				continue
 				;;

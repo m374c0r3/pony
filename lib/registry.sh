@@ -314,6 +314,39 @@ config_provider_by_index() {
 	return 1
 }
 
+# config_first_model — first registered model (sorted list order).
+config_first_model() {
+	[ -s "$PN_TMP/modelreg" ] || return 1
+	_models_sorted | LC_ALL=C awk -F "$PN_TAB" 'NR == 1 { print $1; found = 1; exit } END { exit !found }'
+}
+
+# config_first_variant MODEL — first variant in sorted variant order.
+config_first_variant() {
+	model_variant_ids "${1:-$PONY_MODEL}" | LC_ALL=C awk 'NR == 1 { print; found = 1; exit } END { exit !found }'
+}
+
+# config_prepare_new_session — defaults for a freshly created session:
+# first registered model when no explicit model was configured (still the
+# built-in default) and the first variant when the model defines variants.
+config_prepare_new_session() {
+	if [ "${PONY_MODEL:-gpt-4o-mini}" = "gpt-4o-mini" ] && [ -s "$PN_TMP/modelreg" ]; then
+		if ! pn_reg_get "$PN_TMP/modelreg" "gpt-4o-mini" 1 >/dev/null 2>&1; then
+			_cpn_model=$(config_first_model 2>/dev/null) || _cpn_model=""
+			if [ -n "$_cpn_model" ]; then
+				config_apply_model "$_cpn_model" 2>/dev/null || :
+				if [ -n "${PN_MODEL_PROVIDER:-}" ] && command -v config_apply_provider >/dev/null 2>&1; then
+					config_apply_provider "$PN_MODEL_PROVIDER" 2>/dev/null || :
+				fi
+			fi
+		fi
+	fi
+	if [ -z "${PN_MODEL_VARIANT:-}" ]; then
+		_cpn_var=$(config_first_variant "$PONY_MODEL" 2>/dev/null) || _cpn_var=""
+		[ -n "$_cpn_var" ] && PN_MODEL_VARIANT=$_cpn_var
+	fi
+	return 0
+}
+
 # config_switch_model NAME_OR_INDEX — runtime /model switch (also switches
 # provider when the registered model belongs to another profile). A numeric
 # argument selects the N-th entry from /models when such an index exists.
@@ -343,6 +376,7 @@ config_switch_model() {
 	PN_RT_MODEL=$_cm_req
 	PN_RT_PROVIDER_SET=""
 	PN_RT_VARIANT_SET=""
+	command -v session_sync_runtime_meta >/dev/null 2>&1 && session_sync_runtime_meta || :
 	return 0
 }
 
@@ -363,6 +397,7 @@ config_switch_provider() {
 	}
 	PN_RT_PROVIDER_SET=1
 	PN_RT_PROVIDER=$PONY_PROVIDER
+	command -v session_sync_runtime_meta >/dev/null 2>&1 && session_sync_runtime_meta || :
 	return 0
 }
 
@@ -540,13 +575,14 @@ config_list_variants() {
 config_switch_variant() {
 	_vs_arg=${1:-}
 	if [ -z "$_vs_arg" ]; then
-		printf '%s\n' "${PN_MODEL_VARIANT:-none}"
+		printf '%s\n' "${PN_MODEL_VARIANT:-(none)}"
 		return 0
 	fi
 	if model_has_variant "${PONY_MODEL:-}" "$_vs_arg"; then
 		PN_MODEL_VARIANT=$_vs_arg
 		PN_RT_VARIANT_SET=1
 		PN_RT_VARIANT=$PN_MODEL_VARIANT
+		command -v session_sync_runtime_meta >/dev/null 2>&1 && session_sync_runtime_meta || :
 		return 0
 	fi
 	case "$_vs_arg" in
@@ -554,6 +590,7 @@ config_switch_variant() {
 			PN_MODEL_VARIANT=""
 			PN_RT_VARIANT_SET=1
 			PN_RT_VARIANT=""
+			command -v session_sync_runtime_meta >/dev/null 2>&1 && session_sync_runtime_meta || :
 			return 0
 			;;
 		'' | *[!0-9]*) ;;
@@ -562,6 +599,7 @@ config_switch_variant() {
 				PN_MODEL_VARIANT=$_vs_idx
 				PN_RT_VARIANT_SET=1
 				PN_RT_VARIANT=$PN_MODEL_VARIANT
+				command -v session_sync_runtime_meta >/dev/null 2>&1 && session_sync_runtime_meta || :
 				return 0
 			fi
 			;;
@@ -570,6 +608,7 @@ config_switch_variant() {
 		PN_MODEL_VARIANT=$_vs_idx
 		PN_RT_VARIANT_SET=1
 		PN_RT_VARIANT=$PN_MODEL_VARIANT
+		command -v session_sync_runtime_meta >/dev/null 2>&1 && session_sync_runtime_meta || :
 		return 0
 	fi
 	pn_warn "unknown variant: $_vs_arg for model ${PONY_MODEL:-?}"
@@ -607,6 +646,7 @@ EOF
 	PN_MODEL_VARIANT=$_vc_next
 	PN_RT_VARIANT_SET=1
 	PN_RT_VARIANT=$PN_MODEL_VARIANT
+	command -v session_sync_runtime_meta >/dev/null 2>&1 && session_sync_runtime_meta || :
 	return 0
 }
 

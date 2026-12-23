@@ -68,8 +68,9 @@ session_ensure_file() {
 		_m=$(printf '%s' "$PONY_MODEL" | json_esc)
 		_p=$(printf '%s' "$PONY_PROVIDER" | json_esc)
 		_c=$(printf '%s' "$PWD" | json_esc)
-		( umask 077 && printf '{"type":"meta","version":1,"model":"%s","provider":"%s","cwd":"%s","created":"%s","title":""}\n' \
-			"$_m" "$_p" "$_c" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$PN_SESSION_FILE" ) || \
+		_v=$(printf '%s' "${PN_MODEL_VARIANT:-(none)}" | json_esc)
+		( umask 077 && printf '{"type":"meta","version":1,"model":"%s","provider":"%s","cwd":"%s","created":"%s","title":"","variant":"%s"}\n' \
+			"$_m" "$_p" "$_c" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$_v" > "$PN_SESSION_FILE" ) || \
 			return 1
 	fi
 	PN_SESSION_LAZY=0
@@ -78,6 +79,7 @@ session_ensure_file() {
 
 session_new() {
 	session_init
+	command -v config_prepare_new_session >/dev/null 2>&1 && config_prepare_new_session || :
 	session_alloc_name
 	PN_SESSION_LAZY=1
 	PN_SESSION_TITLE_SET=0
@@ -142,6 +144,21 @@ _session_meta_set_file() {
 # session_meta_set KEY VALUE — update the active session's meta header.
 session_meta_set() {
 	_session_meta_set_file "${PN_SESSION_FILE:-}" "$1" "$2"
+}
+
+# session_sync_runtime_meta — mirror the active model/provider/variant into
+# the session header (only when the header actually changes).
+session_sync_runtime_meta() {
+	[ -n "${PN_SESSION_FILE:-}" ] && [ -f "$PN_SESSION_FILE" ] || return 0
+	_ssm_hdr=$(head -n 1 "$PN_SESSION_FILE" 2>/dev/null)
+	_ssm_model=$(printf '%s' "$_ssm_hdr" | json_get model 2>/dev/null)
+	_ssm_prov=$(printf '%s' "$_ssm_hdr" | json_get provider 2>/dev/null)
+	_ssm_var=$(printf '%s' "$_ssm_hdr" | json_get variant 2>/dev/null)
+	_ssm_wantv=${PN_MODEL_VARIANT:-(none)}
+	[ "$_ssm_model" = "$PONY_MODEL" ] && [ "$_ssm_prov" = "$PONY_PROVIDER" ] && \
+		[ "$_ssm_var" = "$_ssm_wantv" ] && return 0
+	_session_meta_set "$PN_SESSION_FILE" \
+		model "$PONY_MODEL" provider "$PONY_PROVIDER" variant "$_ssm_wantv" 2>/dev/null || :
 }
 
 # session_render_file FILE [MAXCHAR] [MAXTOOL] [CUT] — render a messages JSONL
@@ -395,7 +412,42 @@ session_resume() {
 	PN_SESSION_NAME=$(basename "$PN_SESSION_FILE" .jsonl)
 	PN_SESSION_LAZY=0
 	PN_SESSION_TITLE_SET=1
-	_rs_cwd=$(head -n 1 "$PN_SESSION_FILE" | json_get cwd 2>/dev/null)
+	_rs_hdr=$(head -n 1 "$PN_SESSION_FILE" 2>/dev/null)
+	_rs_model=$(printf '%s' "$_rs_hdr" | json_get model 2>/dev/null)
+	_rs_provider=$(printf '%s' "$_rs_hdr" | json_get provider 2>/dev/null)
+	_rs_variant=$(printf '%s' "$_rs_hdr" | json_get variant 2>/dev/null)
+	if [ -n "$_rs_model" ] && command -v config_apply_model >/dev/null 2>&1; then
+		config_apply_model "$_rs_model" 2>/dev/null || PONY_MODEL=$_rs_model
+		if [ -n "$_rs_provider" ] && command -v config_apply_provider >/dev/null 2>&1; then
+			config_apply_provider "$_rs_provider" 2>/dev/null || :
+		elif [ -n "${PN_MODEL_PROVIDER:-}" ] && command -v config_apply_provider >/dev/null 2>&1; then
+			config_apply_provider "$PN_MODEL_PROVIDER" 2>/dev/null || :
+		fi
+		PN_RT_MODEL_SET=1
+		PN_RT_MODEL=$PONY_MODEL
+		if [ -n "$_rs_provider" ]; then
+			PN_RT_PROVIDER_SET=1
+			PN_RT_PROVIDER=$PONY_PROVIDER
+		fi
+	elif [ -z "$_rs_model" ] && command -v config_prepare_new_session >/dev/null 2>&1; then
+		config_prepare_new_session 2>/dev/null || :
+	fi
+	case "$_rs_variant" in
+		'' )
+			PN_MODEL_VARIANT=""
+			if command -v config_first_variant >/dev/null 2>&1; then
+				_rs_fv=$(config_first_variant "$PONY_MODEL" 2>/dev/null) || _rs_fv=""
+				[ -n "$_rs_fv" ] && PN_MODEL_VARIANT=$_rs_fv
+			fi
+			;;
+		"(none)" | none) PN_MODEL_VARIANT="" ;;
+		*) PN_MODEL_VARIANT=$_rs_variant ;;
+	esac
+	if [ -n "$_rs_variant" ]; then
+		PN_RT_VARIANT_SET=1
+		PN_RT_VARIANT=$PN_MODEL_VARIANT
+	fi
+	_rs_cwd=$(printf '%s' "$_rs_hdr" | json_get cwd 2>/dev/null)
 	if [ -n "$_rs_cwd" ]; then
 		if [ -d "$_rs_cwd" ]; then
 			[ "$_rs_cwd" = "$PWD" ] || cd "$_rs_cwd" 2>/dev/null || \

@@ -396,9 +396,9 @@ tui_history_add world
 tui_history_add again
 EOF
 $PN_SH "$T/unit-tmp/prompt-test.sh" > "$T/unit-tmp/prompt-test.out" 2>&1
-assert_contains_fixed "prompt: build has unicorn mascot" "$T/unit-tmp/prompt-test.out" "build=[🦄 <G>build<R> > ]"
-assert_contains_fixed "prompt: plan has unicorn mascot" "$T/unit-tmp/prompt-test.out" "plan=[🦄 <Y>plan<R> > ]"
-assert_contains_fixed "prompt: btw has unicorn mascot" "$T/unit-tmp/prompt-test.out" "btw=[🦄 <GR>btw<R> > ]"
+assert_contains_fixed "prompt: build has unicorn mascot" "$T/unit-tmp/prompt-test.out" "build=[🦄 <G>build<R> [(none)] > ]"
+assert_contains_fixed "prompt: plan has unicorn mascot" "$T/unit-tmp/prompt-test.out" "plan=[🦄 <Y>plan<R> [(none)] > ]"
+assert_contains_fixed "prompt: btw has unicorn mascot" "$T/unit-tmp/prompt-test.out" "btw=[🦄 <GR>btw<R> [(none)] > ]"
 assert_contains_fixed "colors: PONY_COLOR=never disables ANSI" "$T/unit-tmp/prompt-test.out" "never=[]"
 assert_contains_fixed "colors: PONY_NO_COLOR=1 disables ANSI" "$T/unit-tmp/prompt-test.out" "nocolor=[]"
 _esc_ch=$(printf '\033')
@@ -423,7 +423,12 @@ assert_contains_fixed "/limit off resets max-tokens-in" "$T/unit-tmp/limit-off.o
 assert_contains_fixed "/limit off resets max-tokens-out" "$T/unit-tmp/limit-off.out" "max-tokens-out: off"
 assert_contains_fixed "/limit off resets max-tool-calls" "$T/unit-tmp/limit-off.out" "max-tool-calls: off"
 assert_contains_fixed "/limit off resets max-iter" "$T/unit-tmp/limit-off.out" "max-iter: off"
-assert_contains "prompt: shows model#variant when set" "$T/unit-tmp/prompt-test.out" "prompt-var=.*\[m#off\]"
+assert_contains "prompt: shows variant only when set" "$T/unit-tmp/prompt-test.out" "prompt-var=.*\[off\]"
+if [ "$(head -n 1 "$T/unit-tmp/banner.out" | cut -c1-6)" = "model " ]; then
+	ok "banner: model line has no leading indent"
+else
+	ko "banner: model line has no leading indent"
+fi
 assert_contains "banner: version on info line" "$T/unit-tmp/banner.out" "mode build.*pony 9.9.9"
 if grep -q '^+-- pony' "$T/unit-tmp/banner.out"; then
 	ko "banner: title line removed"
@@ -1367,6 +1372,8 @@ assert_contains_fixed "internal: model switch persisted" "$_isess" '"tool_call_i
 assert_contains_fixed "internal: mode switch persisted" "$_isess" '"tool_call_id":"i5","content":"mode: plan"'
 assert_contains_fixed "internal: slash command title" "$_isess" '"tool_call_id":"i6","content":"title: Internal Title"'
 assert_contains_fixed "internal: title stored in meta" "$_isess" '"title":"Internal Title"'
+assert_contains_fixed "internal: session meta model updated" "$_isess" '"model":"m2"'
+assert_contains_fixed "internal: session meta variant updated" "$_isess" '"variant":"high"'
 _ireq=$(ls -t "$T"/int/ktmp/pony.*/req.json 2>/dev/null | head -1)
 assert_contains "internal: next request uses switched model wire" "$_ireq" '"model":"wire2"'
 assert_contains "internal: next request uses variant params" "$_ireq" '"reasoning_effort":"high"'
@@ -2764,6 +2771,56 @@ EOF
 T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/lazy/test.sh" > "$T/lazy/out.txt" 2>&1
 assert_contains_fixed "resume index: lazy new session not listed before first write" "$T/lazy/out.txt" "LAZY=1 FILES=2 LIST=2"
 assert_contains_fixed "resume index: lazy session materialized on first write" "$T/lazy/out.txt" "AFTER=3 EXISTS=yes"
+
+section "e2e: session metadata stores model and variant"
+mkdir -p "$T/smeta/conf" "$T/smeta/mock" "$T/smeta/proj" "$T/smeta/sessions" "$T/smeta/tmp"
+cat > "$T/smeta/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mp"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+provider_register mp mock "" "" 0
+model_register b mp "wire-b" 1000 100
+model_register a mp "wire-a" 1000 100
+model_register c mp "wire-c" 1000 100
+model_variant a low '{"reasoningEffort":"low"}'
+model_variant a high '{"reasoningEffort":"high"}'
+model_variant b fast '{"reasoningEffort":"low"}'
+EOF
+cat > "$T/smeta/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"SMETA-OK"},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+(
+	cd "$T/smeta/proj" || exit 1
+	PONY_HOME="$T/smeta/conf" PONY_DATA_DIR="$T/smeta/data" PONY_SESSIONS_DIR="$T/smeta/sessions" \
+		TMPDIR="$T/smeta/tmp" PONY_KEEP_TMP=1 \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/smeta/mock" -p "new defaults" > "$T/smeta/out1.txt" 2>&1
+)
+_smeta_req=$(ls -t "$T"/smeta/tmp/pony.*/req.json 2>/dev/null | head -1)
+_smeta_sess=$(ls "$T"/smeta/sessions/*.jsonl 2>/dev/null | head -1)
+assert_contains_fixed "session meta: new session takes first model" "$_smeta_sess" '"model":"a"'
+assert_contains_fixed "session meta: new session takes first variant" "$_smeta_sess" '"variant":"low"'
+assert_contains_fixed "session meta: first model wire id used" "$_smeta_req" '"model":"wire-a"'
+assert_contains_fixed "session meta: first variant params used" "$_smeta_req" '"reasoning_effort":"low"'
+printf '%s\n' '{"type":"meta","version":1,"model":"a","provider":"mp","cwd":"'"$T/smeta/proj"'","created":"2026-01-01T00:00:00Z","title":"restore","variant":"high"}' '{"role":"user","content":"old"}' > "$T/smeta/sessions/meta01.jsonl"
+rm -rf "$T/smeta/tmp"/*
+(
+	cd "$T/smeta/proj" || exit 1
+	PONY_HOME="$T/smeta/conf" PONY_DATA_DIR="$T/smeta/data2" PONY_SESSIONS_DIR="$T/smeta/sessions" \
+		TMPDIR="$T/smeta/tmp" PONY_KEEP_TMP=1 \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -m b -s meta01 --mock-dir "$T/smeta/mock" -p "continue" > "$T/smeta/out2.txt" 2>&1
+)
+_smeta_req2=$(ls -t "$T"/smeta/tmp/pony.*/req.json 2>/dev/null | head -1)
+assert_contains_fixed "session meta: resume restores model" "$_smeta_req2" '"model":"wire-a"'
+assert_contains_fixed "session meta: resume restores variant" "$_smeta_req2" '"reasoning_effort":"high"'
+(
+	cd "$T/smeta/proj" || exit 1
+	PONY_HOME="$T/smeta/conf" PONY_DATA_DIR="$T/smeta/data3" PONY_SESSIONS_DIR="$T/smeta/sessions" \
+		TMPDIR="$T/smeta/tmp" PONY_KEEP_TMP=1 \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -m c --mock-dir "$T/smeta/mock" -p "no variants" > "$T/smeta/out3.txt" 2>&1
+)
+_smeta_c=$(grep -l '"model":"c"' "$T"/smeta/sessions/*.jsonl 2>/dev/null | head -1)
+assert_contains_fixed "session meta: model without variants stores (none)" "$_smeta_c" '"variant":"(none)"'
 
 # ---------------------------------------------------------------------------
 section "e2e: stream completes on [DONE] without waiting for EOF"

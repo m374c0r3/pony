@@ -1,0 +1,536 @@
+# session.sh — JSONL session persistence (pi-style).
+#
+# Format: line 1 = header {"type":"meta",...}; following lines = messages in
+# OpenAI shape (user / assistant / tool). The live conversation is
+# $PN_TMP/messages.jsonl; every msg_append() also appends to the session file
+# so sessions survive crashes and can be resumed.
+
+# session_pid_unregister / session_pid_register — track the running pony
+# process for a session so session_interrupt can signal it.
+session_pid_unregister() {
+	if [ -n "${PN_PID_FILE:-}" ]; then
+		rm -f "$PN_PID_FILE" 2>/dev/null || :
+	fi
+	PN_PID_FILE=""
+}
+
+session_pid_register() {
+	session_pid_unregister
+	[ -n "${PN_SESSION_FILE:-}" ] || return 0
+	PN_PID_FILE="$PN_SESSION_FILE.pid"
+	( umask 077 && printf '%s\n' "$$" > "$PN_PID_FILE" ) 2>/dev/null || PN_PID_FILE=""
+}
+
+session_init() {
+	( umask 077 && mkdir -p "$PONY_SESSIONS_DIR" ) 2>/dev/null || \
+		pn_die "cannot create sessions dir: $PONY_SESSIONS_DIR"
+}
+
+# session_alloc_name — pick a free random 6-character [a-z0-9] session name;
+# sets PN_SESSION_NAME and PN_SESSION_FILE.
+session_alloc_name() {
+	_san_try=0
+	while :; do
+		_san_id=$(pn_rand_id)
+		if [ ! -e "$PONY_SESSIONS_DIR/$_san_id.jsonl" ]; then
+			PN_SESSION_NAME=$_san_id
+			PN_SESSION_FILE="$PONY_SESSIONS_DIR/$PN_SESSION_NAME.jsonl"
+			return 0
+		fi
+		_san_try=$((_san_try + 1))
+		if [ "$_san_try" -ge 100 ]; then
+			# deterministic fallback, still 6 chars [a-z0-9]
+			_san_id=$(LC_ALL=C awk -v seed="$(date +%s)$$$_san_try" 'BEGIN {
+				srand(seed + 0)
+				ch = "0123456789abcdefghijklmnopqrstuvwxyz"
+				out = ""
+				for (i = 0; i < 6; i++) out = out substr(ch, int(rand() * 36) + 1, 1)
+				printf "%s", out
+			}')
+			if [ ! -e "$PONY_SESSIONS_DIR/$_san_id.jsonl" ]; then
+				PN_SESSION_NAME=$_san_id
+				PN_SESSION_FILE="$PONY_SESSIONS_DIR/$PN_SESSION_NAME.jsonl"
+				return 0
+			fi
+			_san_try=0
+		fi
+	done
+}
+
+session_new() {
+	session_init
+	session_alloc_name
+	_m=$(printf '%s' "$PONY_MODEL" | json_esc)
+	_p=$(printf '%s' "$PONY_PROVIDER" | json_esc)
+	_c=$(printf '%s' "$PWD" | json_esc)
+	( umask 077 && printf '{"type":"meta","version":1,"model":"%s","provider":"%s","cwd":"%s","created":"%s","title":""}\n' \
+		"$_m" "$_p" "$_c" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$PN_SESSION_FILE" ) || \
+		pn_die "cannot create session file: $PN_SESSION_FILE"
+	PN_SESSION_TITLE_SET=0
+	: > "$PN_TMP/messages.jsonl"
+	compact_reset
+	command -v goal_load >/dev/null 2>&1 && goal_load
+	command -v todos_load >/dev/null 2>&1 && todos_load
+	session_pid_register
+	pn_debug "session new: $PN_SESSION_FILE"
+}
+
+# _session_meta_set FILE KEY VALUE [KEY VALUE ...] — atomically replace/add
+# one or more fields in the session header (line 1). Other lines are preserved
+# verbatim. All values are applied in a single rewrite.
+_session_meta_set() {
+	_msm_file=$1
+	shift
+	[ -n "$_msm_file" ] && [ -f "$_msm_file" ] || return 1
+	[ "$#" -ge 2 ] || return 1
+	_msm_dir=$(mktemp -d "${PN_TMP:-/tmp}/meta.XXXXXX" 2>/dev/null) || return 1
+	_msm_out=$(mktemp "${_msm_file}.meta.XXXXXX" 2>/dev/null) || {
+		rm -rf "$_msm_dir" 2>/dev/null
+		return 1
+	}
+	: > "$_msm_dir/manifest" || {
+		rm -rf "$_msm_dir" "$_msm_out" 2>/dev/null
+		return 1
+	}
+	_msm_i=0
+	while [ "$#" -ge 2 ]; do
+		_msm_i=$((_msm_i + 1))
+		if ! printf '%s' "$2" > "$_msm_dir/v$_msm_i" ||
+			! printf '%s\t%s\n' "$1" "$_msm_dir/v$_msm_i" >> "$_msm_dir/manifest"; then
+			rm -rf "$_msm_dir" "$_msm_out" 2>/dev/null
+			return 1
+		fi
+		shift 2
+	done
+	(
+		umask 077
+		{
+			head -n 1 "$_msm_file" | LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" \
+				-f "$PN_AWK/session-meta.awk" \
+				-v MANIFEST="$_msm_dir/manifest" &&
+				tail -n +2 "$_msm_file"
+		} > "$_msm_out" && mv "$_msm_out" "$_msm_file"
+	) 2>/dev/null
+	_msm_rc=$?
+	[ "$_msm_rc" -eq 0 ] || rm -f "$_msm_out" 2>/dev/null
+	rm -rf "$_msm_dir" 2>/dev/null
+	return "$_msm_rc"
+}
+
+# _session_meta_set_file FILE KEY VALUE — single-field wrapper.
+_session_meta_set_file() {
+	_session_meta_set "$1" "$2" "$3"
+}
+
+# session_meta_set KEY VALUE — update the active session's meta header.
+session_meta_set() {
+	_session_meta_set_file "${PN_SESSION_FILE:-}" "$1" "$2"
+}
+
+# session_render_file FILE [MAXCHAR] [MAXTOOL] [CUT] — render a messages JSONL
+# file via transcript.awk (shared by resume view, refresh/follow, goal
+# reviewer and compaction). MAXCHAR=0 means full message text; CUT limits to
+# the first CUT messages.
+session_render_file() {
+	_srf_file=$1
+	_srf_mc=${2:-${PONY_RESUME_MSG_MAX:-400}}
+	_srf_mt=${3:-${PONY_RESUME_TOOL_MAX:-400}}
+	_srf_cut=${4:-}
+	if [ -n "$_srf_cut" ]; then
+		LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/transcript.awk" \
+			-v CUT="$_srf_cut" -v MAXCHAR="$_srf_mc" -v MAXTOOL="$_srf_mt" "$_srf_file"
+	else
+		LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/transcript.awk" \
+			-v MAXCHAR="$_srf_mc" -v MAXTOOL="$_srf_mt" "$_srf_file"
+	fi
+}
+
+# session_set_title TEXT — save a short title into meta of a NEW session
+# (only when it was created by this process and still has no title). Old
+# session files without a title field are never rewritten; their preview is
+# derived from the first user message at list time.
+session_set_title() {
+	[ "${PN_SESSION_TITLE_SET:-1}" = 0 ] || return 0
+	[ -n "${PN_SESSION_FILE:-}" ] && [ -f "$PN_SESSION_FILE" ] || return 0
+	_st_title=$(printf '%s' "$1" | LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" \
+		-f "$PN_AWK/utf8-trunc.awk" -v MAX="${PONY_SESSION_TITLE_MAX:-120}" 2>/dev/null)
+	session_meta_set title "$_st_title" || return 0
+	PN_SESSION_TITLE_SET=1
+}
+
+# session_rename [TITLE] — change the current session title (even for old
+# sessions and after compaction). Empty/missing TITLE resets the title to the
+# automatic one derived from the first user message.
+session_rename() {
+	if [ -z "${PN_SESSION_FILE:-}" ] || [ ! -f "$PN_SESSION_FILE" ]; then
+		pn_warn "rename: no active session"
+		return 1
+	fi
+	_rs_new=$1
+	if [ -n "$_rs_new" ]; then
+		_rs_new=$(printf '%s' "$_rs_new" | LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" \
+			-f "$PN_AWK/utf8-trunc.awk" -v MAX="${PONY_SESSION_TITLE_MAX:-120}" 2>/dev/null)
+	fi
+	session_meta_set title "$_rs_new" || return 1
+	PN_SESSION_TITLE_SET=1
+	return 0
+}
+
+# session_print_recent [N] — print the last N messages of the active session
+# in readable form (resume context). Uses PONY_RESUME_TAIL by default;
+# 0 disables. Suppressed in quiet mode.
+session_print_recent() {
+	pn_is_quiet && return 0
+	_spr_n=${1:-${PONY_RESUME_TAIL:-6}}
+	case "$_spr_n" in '' | *[!0-9]*) _spr_n=6 ;; esac
+	[ "$_spr_n" -gt 0 ] || return 0
+	[ -f "${PN_TMP:-}/messages.jsonl" ] && [ -s "$PN_TMP/messages.jsonl" ] || return 0
+	_spr_total=$(msg_count)
+	_spr_shown=$_spr_n
+	[ "$_spr_total" -lt "$_spr_shown" ] && _spr_shown=$_spr_total
+	printf '\n--- session %s: last %s of %s messages ---\n' \
+		"${PN_SESSION_NAME:-?}" "$_spr_shown" "$_spr_total"
+	tail -n "$_spr_n" "$PN_TMP/messages.jsonl" > "$PN_TMP/recent.jsonl"
+	session_render_file "$PN_TMP/recent.jsonl"
+	printf '%s\n' '--- end of recent history ---'
+	return 0
+}
+
+# session_refresh — reload the active session from disk (picks up changes made
+# by another terminal) and show messages added since the local last state.
+session_refresh() {
+	if [ -z "${PN_SESSION_FILE:-}" ] || [ ! -f "$PN_SESSION_FILE" ]; then
+		pn_warn "refresh: no active session file"
+		return 1
+	fi
+	_sr_before=$(msg_count)
+	tail -n +2 "$PN_SESSION_FILE" > "$PN_TMP/messages.jsonl"
+	compact_reset
+	command -v goal_load >/dev/null 2>&1 && goal_load
+	_sr_after=$(msg_count)
+	if ! pn_is_quiet; then
+		if [ "$_sr_after" -gt "$_sr_before" ]; then
+			_sr_new=$((_sr_after - _sr_before))
+			if command -v tui_note >/dev/null 2>&1; then
+				tui_note "refreshed: ${PN_SESSION_NAME} (+$_sr_new new, $_sr_after msgs)"
+			else
+				printf 'refreshed: %s (+%s new, %s msgs)\n' "$PN_SESSION_NAME" "$_sr_new" "$_sr_after"
+			fi
+			tail -n +"$((_sr_before + 1))" "$PN_TMP/messages.jsonl" > "$PN_TMP/refresh_tail.jsonl"
+			session_render_file "$PN_TMP/refresh_tail.jsonl"
+		else
+			if command -v tui_note >/dev/null 2>&1; then
+				tui_note "refreshed: ${PN_SESSION_NAME} (${_sr_after} msgs, no new)"
+			else
+				printf 'refreshed: %s (%s msgs, no new)\n' "$PN_SESSION_NAME" "$_sr_after"
+			fi
+		fi
+	fi
+	return 0
+}
+
+# session_follow — follow a session file and print messages appended by other
+# terminals (read-only watch mode; used by --follow).
+session_follow() {
+	[ -n "${PN_SESSION_FILE:-}" ] && [ -f "$PN_SESSION_FILE" ] || {
+		pn_warn "follow: no session file"
+		return 1
+	}
+	session_print_recent
+	_sf_seen=$(msg_count)
+	_sf_interval="${PONY_FOLLOW_INTERVAL:-0.5}"
+	while [ "${PN_INTERRUPTED:-0}" != 1 ]; do
+		[ -f "$PN_SESSION_FILE" ] || { pn_warn "follow: session file removed"; return 1; }
+		_sf_disk=$(($(wc -l < "$PN_SESSION_FILE" | tr -d ' ') - 1))
+		[ "$_sf_disk" -lt 0 ] && _sf_disk=0
+		if [ "$_sf_disk" -lt "$_sf_seen" ]; then
+			# session was rewritten/compacted or cleared
+			_sf_seen=0
+			tail -n +2 "$PN_SESSION_FILE" > "$PN_TMP/messages.jsonl"
+			compact_reset
+		fi
+		if [ "$_sf_disk" -gt "$_sf_seen" ]; then
+			tail -n +"$((_sf_seen + 2))" "$PN_SESSION_FILE" >> "$PN_TMP/messages.jsonl"
+			_sf_added=$((_sf_disk - _sf_seen))
+			_sf_seen=$_sf_disk
+			if ! pn_is_quiet; then
+				printf '\n--- +%s new message(s) ---\n' "$_sf_added"
+				tail -n +"$((_sf_seen - _sf_added + 2))" "$PN_SESSION_FILE" > "$PN_TMP/follow_tail.jsonl"
+				session_render_file "$PN_TMP/follow_tail.jsonl"
+			fi
+		fi
+		sleep "$_sf_interval" 2>/dev/null || sleep 1
+	done
+	return 0
+}
+
+# session_preview FILE [WIDTH] — one-line preview (meta.title for new
+# sessions, otherwise first user message for old sessions). UTF-8-safe.
+session_preview() {
+	session_preview_file=$1
+	session_preview_width=${2:-${PONY_SESSION_PREVIEW:-60}}
+	session_preview_pad=${3:-0}
+	_out=$(LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/session-preview.awk" \
+		-v WIDTH="$session_preview_width" -v PAD="$session_preview_pad" \
+		"$session_preview_file" 2>/dev/null)
+	[ -n "$_out" ] || _out="—"
+	printf '%s' "$_out"
+}
+
+# session_by_index N — session basename of the N-th line of the full
+# session_list (1-based, newest first).
+session_by_index() {
+	case "${1:-}" in '' | *[!0-9]* | 0) return 1 ;; esac
+	_bi_name=$(ls -1t "$PONY_SESSIONS_DIR"/*.jsonl 2>/dev/null | \
+		LC_ALL=C awk -v n="$1" 'NR == n { b = $0; sub(/.*\//, "", b); sub(/\.jsonl$/, "", b); print b; found = 1; exit } END { exit !found }')
+	[ -n "$_bi_name" ] || return 1
+	printf '%s' "$_bi_name"
+}
+
+# session_resolve_path ID — print the session file path for an exact basename,
+# a 1-based index from the full session list, "latest" (newest) or an
+# unambiguous id prefix. Never exits; prints a warning and returns 1 on error.
+session_resolve_path() {
+	_srp_id=$1
+	if [ -z "$_srp_id" ]; then
+		pn_warn "session: empty id"
+		return 1
+	fi
+	session_init
+	if [ "$_srp_id" = latest ]; then
+		_srp_file=$(session_latest)
+		if [ -z "$_srp_file" ] || [ ! -f "$_srp_file" ]; then
+			pn_warn "session not found: no saved sessions"
+			return 1
+		fi
+		printf '%s' "$_srp_file"
+		return 0
+	fi
+	case "$_srp_id" in
+		*[!A-Za-z0-9._-]*)
+			pn_warn "invalid session id: $_srp_id"
+			return 1
+			;;
+	esac
+	# exact file name wins over numeric index (ids can be all digits)
+	if [ -f "$PONY_SESSIONS_DIR/$_srp_id.jsonl" ]; then
+		printf '%s' "$PONY_SESSIONS_DIR/$_srp_id.jsonl"
+		return 0
+	fi
+	# numeric argument: try list index (keyboard-only selection)
+	case "$_srp_id" in
+		'' | *[!0-9]*) ;;
+		*)
+			if _srp_byidx=$(session_by_index "$_srp_id"); then
+				if [ -f "$PONY_SESSIONS_DIR/$_srp_byidx.jsonl" ]; then
+					printf '%s' "$PONY_SESSIONS_DIR/$_srp_byidx.jsonl"
+					return 0
+				fi
+			fi
+			;;
+	esac
+	_srp_matches=$(ls -1 "$PONY_SESSIONS_DIR"/*.jsonl 2>/dev/null | LC_ALL=C awk -v p="$_srp_id" '
+	{
+		b = $0
+		sub(/.*\//, "", b)
+		sub(/\.jsonl$/, "", b)
+		if (substr(b, 1, length(p)) == p) print $0
+	}')
+	_srp_count=$(printf '%s' "$_srp_matches" | LC_ALL=C awk 'NF { n++ } END { print n + 0 }')
+	if [ "$_srp_count" -eq 0 ]; then
+		pn_warn "session not found: $_srp_id"
+		return 1
+	fi
+	if [ "$_srp_count" -gt 1 ]; then
+		pn_warn "ambiguous session id: $_srp_id ($_srp_count matches; use a longer prefix)"
+		return 1
+	fi
+	printf '%s' "$_srp_matches"
+	return 0
+}
+
+# session_resume ID — ID is an exact basename/prefix, a 1-based index from the
+# full session list, or "latest" (newest). Resuming switches to the session's
+# launch directory (meta.cwd) when it exists. Validates the ID, refuses
+# ambiguous prefixes and never exits the process: prints a warning and returns
+# 1 on failure (so the TUI can keep running).
+session_resume() {
+	_rs_id=$1
+	if ! _rs_file=$(session_resolve_path "$_rs_id"); then
+		PN_SESSION_FILE=""
+		return 1
+	fi
+	PN_SESSION_FILE=$_rs_file
+	PN_SESSION_NAME=$(basename "$PN_SESSION_FILE" .jsonl)
+	PN_SESSION_TITLE_SET=1
+	_rs_cwd=$(head -n 1 "$PN_SESSION_FILE" | json_get cwd 2>/dev/null)
+	if [ -n "$_rs_cwd" ]; then
+		if [ -d "$_rs_cwd" ]; then
+			[ "$_rs_cwd" = "$PWD" ] || cd "$_rs_cwd" 2>/dev/null || \
+				pn_warn "session: cannot cd to launch dir: $_rs_cwd"
+		else
+			pn_warn "session: launch dir not found: $_rs_cwd"
+		fi
+	fi
+	tail -n +2 "$PN_SESSION_FILE" > "$PN_TMP/messages.jsonl"
+	compact_reset
+	command -v goal_load >/dev/null 2>&1 && goal_load
+	command -v todos_load >/dev/null 2>&1 && todos_load
+	session_pid_register
+	pn_debug "session resume: $PN_SESSION_FILE ($(wc -l < "$PN_TMP/messages.jsonl") msgs)"
+	return 0
+}
+
+# session_delete ID — delete a session file by exact id, list index, prefix or
+# "latest". Prints the deleted session name. When the active session is
+# deleted, a fresh session is started so the UI stays consistent.
+session_delete() {
+	_sd_id=$1
+	if ! _sd_file=$(session_resolve_path "$_sd_id"); then
+		return 1
+	fi
+	_sd_name=$(basename "$_sd_file" .jsonl)
+	rm -f "$_sd_file" "$_sd_file.pid" || {
+		pn_warn "delete: cannot remove session: $_sd_name"
+		return 1
+	}
+	if [ -n "${PN_SESSION_FILE:-}" ] && [ "$_sd_file" = "$PN_SESSION_FILE" ]; then
+		session_new
+	fi
+	printf '%s' "$_sd_name"
+	return 0
+}
+
+session_latest() {
+	ls -1t "$PONY_SESSIONS_DIR"/*.jsonl 2>/dev/null | head -1
+}
+
+# session_list [cwd|all] — compact list, newest first:
+#   index | id | title(15) | created | updated | msg_count | dir
+# Index is global (same in both views; newest-first across all sessions).
+# The title column is fixed-width 15 characters (truncated/padded with spaces).
+# "cwd" keeps only sessions whose meta.cwd equals $PWD; "all" (default) lists
+# every session. created comes from meta.created, updated from file mtime
+# (both UTC "YYYY-MM-DD HH:MM"); dir is meta.cwd with $HOME shortened to ~.
+session_list() {
+	_sl_mode=${1:-all}
+	ls -1t "$PONY_SESSIONS_DIR"/*.jsonl 2>/dev/null | while IFS= read -r _f; do
+		_idx=$((${_idx:-0} + 1))
+		_n=$(wc -l < "$_f")
+		_meta=$(head -n 1 "$_f" 2>/dev/null)
+		_raw_cwd=$(printf '%s' "$_meta" | json_get cwd 2>/dev/null)
+		if [ "$_sl_mode" = cwd ] && [ "$_raw_cwd" != "$PWD" ]; then
+			continue
+		fi
+		_cwd=$_raw_cwd
+		if [ -n "${HOME:-}" ]; then
+			case "$_cwd" in
+				"$HOME") _cwd="~" ;;
+				"$HOME"/*) _cwd="~/${_cwd#"$HOME"/}" ;;
+			esac
+		fi
+		_cwd=$(printf '%s' "$_cwd" | tr '\t\n\r' '   ')
+		[ -n "$_cwd" ] || _cwd="-"
+		_d=$(sed -n '1s/.*"created":"\([^"]*\)".*/\1/p' "$_f")
+		_d=$(printf '%s' "$_d" | sed 's/T/ /; s/Z$//; s/\.[0-9][0-9]*$//; s/^\([0-9][0-9-]* [0-9][0-9]:[0-9][0-9]\).*/\1/')
+		_mt=$(pn_mtime "$_f")
+		[ -n "$_d" ] || _d=$(pn_fmt_utc "$_mt")
+		_upd=$(pn_fmt_utc "$_mt")
+		_prev=$(session_preview "$_f" 15 15)
+		printf '%d | %s | %s | %s | %s | %s | %s\n' \
+			"$_idx" "$(basename "$_f" .jsonl)" "$_prev" "$_d" "$_upd" "$(( _n - 1 ))" "$_cwd"
+	done
+}
+
+# session_clear — drop conversation history, keep the session header.
+session_clear() {
+	: > "$PN_TMP/messages.jsonl"
+	if [ -n "${PN_SESSION_FILE:-}" ] && [ -f "${PN_SESSION_FILE:-/nonexistent}" ]; then
+		head -1 "$PN_SESSION_FILE" > "$PN_TMP/session.rb" \
+			&& mv "$PN_TMP/session.rb" "$PN_SESSION_FILE"
+	fi
+	: > "$PN_TMP/todos.json" 2>/dev/null || :
+	if command -v session_meta_set >/dev/null 2>&1; then
+		session_meta_set todos "" 2>/dev/null || :
+	fi
+	compact_reset
+}
+
+# session_export [FILE] — export the current session as one JSON object to
+# stdout, or to FILE (atomically) when given. SANITIZE=1 redacts title/cwd.
+session_export() {
+	_es_out=${1:-}
+	if [ -z "${PN_SESSION_FILE:-}" ] || [ ! -s "$PN_SESSION_FILE" ]; then
+		pn_warn "export: no active session"
+		return 1
+	fi
+	if [ -z "$_es_out" ]; then
+		LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/session-export.awk" \
+			-v NAME="$PN_SESSION_NAME" -v SANITIZE="${PONY_SANITIZE:-0}" \
+			"$PN_SESSION_FILE"
+		return $?
+	fi
+	(
+		umask 077
+		LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/session-export.awk" \
+			-v NAME="$PN_SESSION_NAME" -v SANITIZE="${PONY_SANITIZE:-0}" \
+			"$PN_SESSION_FILE" > "$_es_out.tmp.$$" &&
+			mv "$_es_out.tmp.$$" "$_es_out"
+	) 2>/dev/null || {
+		rm -f "$_es_out.tmp.$$" 2>/dev/null
+		pn_warn "export: cannot write $_es_out"
+		return 1
+	}
+	return 0
+}
+
+# session_import FILE [CWD] — import an exported session (JSON object) or a
+# JSONL session file into a fresh session in PONY_SESSIONS_DIR. CWD, when
+# given, becomes meta.cwd. Sets PN_IMPORTED_NAME on success.
+session_import() {
+	_si_file=$1
+	_si_cwd=${2:-}
+	if [ -z "$_si_file" ] || [ ! -f "$_si_file" ]; then
+		pn_warn "import: file not found: ${_si_file:-<empty>}"
+		return 1
+	fi
+	session_init
+	_si_norm="$PN_TMP/import.jsonl"
+	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/session-import.awk" \
+		-v INFILE="$_si_file" -v NEWCWD="$_si_cwd" \
+		> "$_si_norm" 2> "$PN_TMP/import.err"
+	_si_rc=$?
+	if [ "$_si_rc" -ne 0 ] || [ ! -s "$_si_norm" ]; then
+		_si_err=$(cat "$PN_TMP/import.err" 2>/dev/null)
+		pn_warn "import: ${_si_err:-invalid session file: $_si_file}"
+		return 1
+	fi
+	_si_meta=$(head -n 1 "$_si_norm")
+	_si_src_cwd=$(printf '%s' "$_si_meta" | json_get cwd)
+	session_alloc_name
+	_si_name=$PN_SESSION_NAME
+	( umask 077 && cp "$_si_norm" "$PONY_SESSIONS_DIR/$_si_name.jsonl" ) 2>/dev/null || {
+		pn_warn "import: cannot write session: $_si_name"
+		return 1
+	}
+	PN_IMPORTED_NAME=$_si_name
+	PN_IMPORTED_FILE="$PONY_SESSIONS_DIR/$_si_name.jsonl"
+	return 0
+}
+
+# msg_append LINE — append one JSON message line to state + session.
+msg_append() {
+	printf '%s\n' "$1" >> "$PN_TMP/messages.jsonl"
+	if [ -n "${PN_SESSION_FILE:-}" ] && [ -f "${PN_SESSION_FILE:-/nonexistent}" ]; then
+		printf '%s\n' "$1" >> "$PN_SESSION_FILE"
+	fi
+}
+
+# msg_count
+msg_count() {
+	if [ -f "$PN_TMP/messages.jsonl" ]; then
+		wc -l < "$PN_TMP/messages.jsonl" | tr -d ' '
+	else
+		printf '0'
+	fi
+}

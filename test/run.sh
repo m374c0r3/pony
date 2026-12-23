@@ -1,0 +1,3155 @@
+#!/bin/sh
+# test/run.sh — pony test suite.
+#
+# Usage: test/run.sh [sh-interpreter]
+#   e.g. test/run.sh busybox sh   (runs the suite under busybox ash)
+#
+# Everything is hermetic: fake PONY_HOME, fake data dir, mock provider
+# (scripted SSE turns), isolated project dir.
+
+PN_TEST_SRC=$(cd "$(dirname "$0")/.." && pwd)
+PN_AWK="$PN_TEST_SRC/lib/awk"
+PN_SH="$*"
+[ -n "$PN_SH" ] || PN_SH=sh
+PASS=0
+FAIL=0
+T=$(mktemp -d "${TMPDIR:-/tmp}/pony-test.XXXXXX")
+
+cleanup() { rm -rf "$T"; }
+trap cleanup EXIT
+
+ok()   { PASS=$((PASS + 1)); printf '  \033[32mok\033[0m   %s\n' "$1"; }
+ko()   { FAIL=$((FAIL + 1)); printf '  \033[31mFAIL\033[0m %s\n' "$1"; }
+
+assert_eq() { # DESC EXPECTED ACTUAL
+	if [ "$2" = "$3" ]; then ok "$1"; else
+		ko "$1 (expected [$2] got [$3])"
+	fi
+}
+
+assert_contains() { # DESC FILE STRING (basic regex, like grep)
+	if grep -q "$3" "$2" 2>/dev/null; then ok "$1"; else ko "$1 (no [$3] in $2)"; fi
+}
+
+assert_contains_fixed() { # DESC FILE LITERAL STRING
+	if grep -Fq -- "$3" "$2" 2>/dev/null; then ok "$1"; else ko "$1 (no literal [$3] in $2)"; fi
+}
+
+section() { printf '\n== %s\n' "$1"; }
+
+# ---------------------------------------------------------------------------
+# fixture: project + mock turns + fake config home
+#
+mkdir -p "$T/proj" "$T/confhome/extensions" "$T/data" "$T/mock" "$T/mock2"
+
+printf '# Mock Project\n\nhello from readme\n' > "$T/proj/README.md"
+
+# scenario A: model calls read(README.md), then answers
+cat > "$T/mock/001.sse" <<'SSE'
+data: {"id":"1","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"Let me read it."},"finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"read","arguments":""}}]}}]}
+
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"path\": \"README.md\"}"}}]}}]}
+
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls","usage":{"prompt_tokens":11,"completion_tokens":7}}]}
+
+data: [DONE]
+SSE
+
+cat > "$T/mock/002.sse" <<'SSE'
+data: {"id":"2","choices":[{"index":0,"delta":{"role":"assistant","content":"The README says: hello from readme."},"finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop","usage":{"prompt_tokens":21,"completion_tokens":12}}]}
+
+data: [DONE]
+SSE
+
+# scenario B: custom tool `now` (from extension) + edit flow
+cat > "$T/mock2/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"checking clock"},"finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c_now","function":{"name":"now","arguments":"{}"}}]}}]}
+
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"c_edit","function":{"name":"edit","arguments":""}}]}}]}
+
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"function":{"arguments":"{\"path\": \"README.md\", \"old_text\": \"hello from readme\", \"new_text\": \"hello from pony\"}"}}]}}]}
+
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+
+data: [DONE]
+SSE
+
+cat > "$T/mock2/002.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"Done: clock checked, file edited."},"finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: [DONE]
+SSE
+
+# nested include chain: confhome/pony.conf -> sub/a.conf -> sub/b.conf,
+# then back to confhome for extra.conf (verifies directory stack restore)
+mkdir -p "$T/confhome/sub"
+cat > "$T/confhome/sub/b.conf" <<'EOF'
+# deepest included fragment
+NESTED_INCLUDE_MARKER=1
+EOF
+cat > "$T/confhome/sub/a.conf" <<'EOF'
+include "b.conf"
+EOF
+
+# fake global config: include-chain + extension
+cat > "$T/confhome/pony.conf" <<EOF
+# global config — sourced
+PONY_PROVIDER="mock"
+PONY_MODEL="from-global-conf"
+PONY_MAX_ITER="9"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+EOF
+
+cat > "$T/confhome/extra.conf" <<'EOF'
+# included fragment — sets the marker model name
+PONY_MODEL="from-include"
+
+# named provider/model registry entry (wire id differs from the alias)
+provider_register p_openai openai "http://example.invalid/v1" "K" 900
+model_register m_alias p_openai "wire-model-xyz" 400 32
+EOF
+
+# include it from the global config (after the nested include!)
+cat >> "$T/confhome/pony.conf" <<'EOF'
+include "sub/a.conf"
+include "extra.conf"
+EOF
+
+# extension with the `now` tool
+cat > "$T/confhome/extensions/t_now.sh" <<'EOF'
+tool_register now "Print the current date and time in UTC." \
+	'{"type":"object","properties":{},"required":[]}'
+tool_now() { date -u '+%Y-%m-%d %H:%M:%S UTC'; }
+hook_tool_post() {
+	printf '%s\t%s\t%s\n' "$(date +%s)" "$1" "$2" \
+		>> "$PONY_DATA_DIR/tool-calls.log"
+}
+EOF
+
+# ---------------------------------------------------------------------------
+# helpers: run the harness hermetically
+
+run_pony() { # args... (prompt via -p)
+	(
+		cd "$T/proj" || exit 1
+		PONY_HOME="$T/confhome" \
+		PONY_DATA_DIR="$T/data" \
+		PONY_SESSIONS_DIR="$T/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" \
+			--mock-dir "$T/mock" \
+			"$@"
+	)
+}
+
+# ---------------------------------------------------------------------------
+section "unit: json roundtrip"
+
+# shellcheck disable=SC1090
+. "$PN_TEST_SRC/lib/util.sh"
+# shellcheck disable=SC1090
+. "$PN_TEST_SRC/lib/json.sh"
+PN_TMP="$T/unit-tmp"
+mkdir -p "$PN_TMP"
+
+_in='a"b\c
+d	e'
+_rt=$(printf '%s' "$_in" | json_esc | json_unesc)
+assert_eq "esc/unesc roundtrip" "$_in" "$_rt"
+
+_n=$(printf '{"usage":{"prompt_tokens":42}}' | json_get_num prompt_tokens)
+assert_eq "json_get_num" "42" "$_n"
+
+_s=$(printf '{"a":{"x":1},"b":2}' | json_get_sub a)
+assert_eq "json_get_sub" '{"x":1}' "$_s"
+
+# paths with spaces and glob characters must survive -v OUT/INFILE passing
+mkdir -p "$T/unit-tmp/json space"
+printf '%s' '{"path":"a b/c"}' > "$T/unit-tmp/json space/args file.json"
+json_get path "$T/unit-tmp/json space/out file.json" "$T/unit-tmp/json space/args file.json"
+assert_eq "json: OUT/INFILE keep spaces" "a b/c" "$(cat "$T/unit-tmp/json space/out file.json")"
+
+# ---------------------------------------------------------------------------
+section "unit: utf-8 (cyrillic escapes, raw roundtrip, surrogate pairs)"
+
+cat > "$T/unit-tmp/ru.json" <<'EOF'
+{"content":"\u041f\u0440\u0438\u0432\u0435\u0442, \u043c\u0438\u0440 \ud83d\ude00"}
+EOF
+_ru=$(json_get content "" "$T/unit-tmp/ru.json")
+assert_eq "utf8: \\u escapes (a-f hex digits + surrogate)" "Привет, мир 😀" "$_ru"
+
+_rt_ru=$(printf 'Привет, мир!' | json_esc | json_unesc)
+assert_eq "utf8: raw cyrillic roundtrip" "Привет, мир!" "$_rt_ru"
+
+# ---------------------------------------------------------------------------
+section "unit: sse parser"
+
+_awk="$PN_TEST_SRC/lib/awk"
+LC_ALL=C awk -f "$_awk/jsonlib.awk" -f "$_awk/sse-openai.awk" \
+	-v OUT_CONTENT="$T/unit-tmp/content.txt" \
+	-v OUT_TOOLS="$T/unit-tmp/tools.jsonl" \
+	-v OUT_FINISH="$T/unit-tmp/finish.txt" \
+	-v LIVE=0 < "$T/mock/001.sse" > "$T/unit-tmp/live.txt"
+assert_eq "sse: content" "Let me read it." "$(cat "$T/unit-tmp/content.txt")"
+assert_eq "sse: finish" "tool_calls" "$(cat "$T/unit-tmp/finish.txt")"
+assert_eq "sse: tool count" "1" "$(wc -l < "$T/unit-tmp/tools.jsonl" | tr -d ' ')"
+_tpath=$(sed -n '1p' "$T/unit-tmp/tools.jsonl" | json_get arguments | json_get path)
+assert_eq "sse: tool args path" "README.md" "$_tpath"
+
+# cyrillic stream: both \u-escaped and raw UTF-8 deltas must survive intact
+cat > "$T/unit-tmp/ru.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"content":"\u041f\u0440\u0438\u0432\u0435\u0442 "},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{"content":"мир"},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+LC_ALL=C awk -f "$_awk/jsonlib.awk" -f "$_awk/sse-openai.awk" \
+	-v OUT_CONTENT="$T/unit-tmp/c-ru.txt" \
+	-v OUT_TOOLS="$T/unit-tmp/t-ru.jsonl" \
+	-v OUT_FINISH="$T/unit-tmp/f-ru.txt" \
+	-v LIVE=0 < "$T/unit-tmp/ru.sse"
+assert_eq "sse utf8: escaped+raw deltas" "Привет мир" "$(cat "$T/unit-tmp/c-ru.txt")"
+
+# [DONE] without finish_reason is a complete stream -> FINISH=stop
+cat > "$T/unit-tmp/done-only.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"content":"done"},"finish_reason":null}]}
+data: [DONE]
+SSE
+LC_ALL=C awk -f "$_awk/jsonlib.awk" -f "$_awk/sse-openai.awk" \
+	-v OUT_CONTENT="$T/unit-tmp/c-done.txt" \
+	-v OUT_TOOLS="$T/unit-tmp/t-done.jsonl" \
+	-v OUT_FINISH="$T/unit-tmp/f-done.txt" \
+	-v LIVE=0 < "$T/unit-tmp/done-only.sse"
+assert_eq "sse: [DONE] implies stop" "stop" "$(cat "$T/unit-tmp/f-done.txt")"
+
+# tool call id arriving in a later delta must not duplicate the call, and
+# interleaved indices must be emitted in index order
+cat > "$T/unit-tmp/lateid.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"exec"}}]},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_late","function":{"arguments":"{}"}}]},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_b","function":{"name":"ls","arguments":"{}"}}]},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":2,"id":"call_a","function":{"name":"exec","arguments":"{}"}}]},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+data: [DONE]
+SSE
+LC_ALL=C awk -f "$_awk/jsonlib.awk" -f "$_awk/sse-openai.awk" \
+	-v OUT_CONTENT="$T/unit-tmp/c-late.txt" \
+	-v OUT_TOOLS="$T/unit-tmp/t-late.jsonl" \
+	-v OUT_FINISH="$T/unit-tmp/f-late.txt" \
+	-v LIVE=0 < "$T/unit-tmp/lateid.sse"
+assert_eq "sse: late tool id not duplicated" "1" \
+	"$(grep -cF '"id":"call_late"' "$T/unit-tmp/t-late.jsonl" 2>/dev/null)"
+assert_eq "sse: tool calls kept in index order" "call_late,call_b,call_a" \
+	"$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' "$T/unit-tmp/t-late.jsonl" | paste -sd, -)"
+
+# non-SSE body (e.g. HTTP error JSON) is preserved in sse.raw for diagnostics
+printf '%s\n' '{"error":{"message":"bad request"}}' > "$T/unit-tmp/err-body.sse"
+LC_ALL=C awk -f "$_awk/jsonlib.awk" -f "$_awk/sse-openai.awk" \
+	-v OUT_CONTENT="$T/unit-tmp/c-errbody.txt" \
+	-v OUT_TOOLS="$T/unit-tmp/t-errbody.jsonl" \
+	-v OUT_FINISH="$T/unit-tmp/f-errbody.txt" \
+	-v OUT_RAW="$T/unit-tmp/raw-errbody.txt" \
+	-v LIVE=0 < "$T/unit-tmp/err-body.sse"
+if grep -qF 'bad request' "$T/unit-tmp/raw-errbody.txt" 2>/dev/null; then
+	ok "sse: non-SSE error body kept in raw"
+else
+	ko "sse: non-SSE error body kept in raw"
+fi
+
+# ---------------------------------------------------------------------------
+section "unit: thinking deltas (openai + anthropic)"
+
+cat > "$T/unit-tmp/think.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"step 1 "},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{"reasoning_content":"step 2"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{"content":"ANSWER"},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+LC_ALL=C awk -f "$_awk/jsonlib.awk" -f "$_awk/sse-openai.awk" \
+	-v OUT_CONTENT="$T/unit-tmp/th-c.txt" \
+	-v OUT_THINK="$T/unit-tmp/th-t.txt" \
+	-v OUT_TOOLS="$T/unit-tmp/th-tools.jsonl" \
+	-v OUT_FINISH="$T/unit-tmp/th-f.txt" \
+	-v LIVE=1 -v FLUSH=1 -v THINK_OPEN='<GR>' -v THINK_CLOSE='<R>' \
+	< "$T/unit-tmp/think.sse" > "$T/unit-tmp/th-live.txt" 2>&1
+assert_eq "thinking: openai reasoning_content accumulated" "step 1 step 2" "$(cat "$T/unit-tmp/th-t.txt")"
+assert_eq "thinking: content separate" "ANSWER" "$(cat "$T/unit-tmp/th-c.txt")"
+assert_contains_fixed "thinking: live gray label rendered" "$T/unit-tmp/th-live.txt" "<GR>[thinking] step 1 step 2<R>"
+assert_contains "thinking: live answer rendered" "$T/unit-tmp/th-live.txt" "ANSWER"
+
+cat > "$T/unit-tmp/think-a.sse" <<'SSE'
+event: content_block_start
+data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking"}}
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hmm"}}
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}
+event: message_stop
+data: {"type":"message_stop"}
+SSE
+LC_ALL=C awk -f "$_awk/jsonlib.awk" -f "$_awk/sse-anthropic.awk" \
+	-v OUT_CONTENT="$T/unit-tmp/tha-c.txt" \
+	-v OUT_THINK="$T/unit-tmp/tha-t.txt" \
+	-v OUT_TOOLS="$T/unit-tmp/tha-tools.jsonl" \
+	-v OUT_FINISH="$T/unit-tmp/tha-f.txt" \
+	-v LIVE=1 -v FLUSH=1 < "$T/unit-tmp/think-a.sse" > "$T/unit-tmp/tha-live.txt" 2>&1
+assert_eq "thinking: anthropic thinking_delta accumulated" "hmm" "$(cat "$T/unit-tmp/tha-t.txt")"
+assert_eq "thinking: anthropic text separate" "ok" "$(cat "$T/unit-tmp/tha-c.txt")"
+assert_contains "thinking: anthropic live label" "$T/unit-tmp/tha-live.txt" "\[thinking\] hmm"
+
+# ---------------------------------------------------------------------------
+section "unit: prompt text (build/plan/btw) and index selection"
+
+cat > "$T/unit-tmp/prompt-test.sh" <<EOF
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/tui.sh"
+PN_C_GREEN='<G>'; PN_C_YELLOW='<Y>'; PN_C_GRAY='<GR>'; PN_C_DIM='<D>'; PN_C_RESET='<R>'
+PN_MODE=build; printf 'build=[%s]\n' "\$(tui_prompt_text)"
+PN_MODE=plan;  printf 'plan=[%s]\n' "\$(tui_prompt_text)"
+PN_MODE=btw;   printf 'btw=[%s]\n' "\$(tui_prompt_text)"
+PONY_MODEL=m PN_MODEL_VARIANT=off PN_MODE=build
+printf 'prompt-var=[%s]\n' "\$(tui_prompt_text)"
+PN_VERSION=9.9.9 PONY_PROVIDER=openai PONY_MODEL=m PN_MODEL_VARIANT= PN_MODE=build
+PN_C_BLUE=""; PN_C_BOLD=""; PN_C_GREEN=""; PN_C_DIM=""; PN_C_YELLOW=""; PN_C_GRAY=""; PN_C_RESET=""
+tui_banner > "$T/unit-tmp/banner.out" 2>&1
+# color switches: never/off and PONY_NO_COLOR disable ANSI
+PONY_COLOR=never; PONY_NO_COLOR=0; tui_color_init
+printf 'never=[%s]\n' "\$PN_C_GREEN"
+PONY_COLOR=always; PONY_NO_COLOR=1; tui_color_init
+printf 'nocolor=[%s]\n' "\$PN_C_GREEN"
+PONY_NO_COLOR=0; PONY_COLOR=always; tui_color_init
+printf 'color=[%s]\n' "\$PN_C_GREEN"
+# /limit command and !! command output
+tui_dispatch_line "/limit" > "$T/unit-tmp/limit-show.out" 2>&1
+tui_dispatch_line "/limit max-iter 5" > "$T/unit-tmp/limit-set.out" 2>&1
+tui_dispatch_line "/limit max-tool-calls 3" > "$T/unit-tmp/limit-tools.out" 2>&1
+tui_dispatch_line "/limit max-tokens-in 11" > "$T/unit-tmp/limit-tin.out" 2>&1
+tui_dispatch_line "/limit max-tokens-out 7" > "$T/unit-tmp/limit-tokens.out" 2>&1
+tui_dispatch_line "/limit" > "$T/unit-tmp/limit-show5.out" 2>&1
+tui_dispatch_line "/limit off" > "$T/unit-tmp/limit-off.out" 2>&1
+# /stats shows limits with hyphenated labels
+PN_MODE=build; PONY_PROVIDER=mock; PN_PROVIDER_KIND=mock; PONY_MODEL=m
+PN_MODEL_WIRE=m; PN_SESSION_NAME=s; PN_COMPACT=auto
+compact_context_estimate() { printf '0'; }
+compact_ctx_limit() { printf '4096'; }
+tool_names() { printf 'read'; }
+llm_url() { printf 'url'; }
+msg_count() { printf '0'; }
+tui_dispatch_line /stats > "$T/unit-tmp/stats.out" 2>&1
+# !! captures command output for the prompt buffer
+out=\$(tui_capture_command 'printf hello')
+printf 'bang=[%s]\n' "\$out"
+_tui_draft=""
+tui_bang_command '!!printf bangok' > "$T/unit-tmp/bang-dispatch.out" 2>&1
+printf 'bang_draft=[%s]\n' "\$_draft"
+tui_help > "$T/unit-tmp/help.out" 2>&1
+session_list() { printf 'LIST:%s\n' "\$1"; }
+tui_dispatch_line /ls > "$T/unit-tmp/disp-ls.out" 2>&1
+tui_dispatch_line /lsa > "$T/unit-tmp/disp-lsa.out" 2>&1
+tui_dispatch_line /sessions > "$T/unit-tmp/disp-sessions.out" 2>&1
+session_delete() { printf 'DEL:%s\n' "\$1"; }
+tui_dispatch_line "/rm abc123" > "$T/unit-tmp/disp-rm.out" 2>&1
+tui_dispatch_line "/delete abc123" > "$T/unit-tmp/disp-del.out" 2>&1
+PONY_HISTORY_FILE="$T/unit-tmp/tui-hist" PONY_HISTORY_MAX=2
+tui_history_add hello
+tui_history_add hello
+tui_history_add world
+tui_history_add again
+EOF
+$PN_SH "$T/unit-tmp/prompt-test.sh" > "$T/unit-tmp/prompt-test.out" 2>&1
+assert_contains_fixed "prompt: build has unicorn mascot" "$T/unit-tmp/prompt-test.out" "build=[🦄 <G>build<R> > ]"
+assert_contains_fixed "prompt: plan has unicorn mascot" "$T/unit-tmp/prompt-test.out" "plan=[🦄 <Y>plan<R> > ]"
+assert_contains_fixed "prompt: btw has unicorn mascot" "$T/unit-tmp/prompt-test.out" "btw=[🦄 <GR>btw<R> > ]"
+assert_contains_fixed "colors: PONY_COLOR=never disables ANSI" "$T/unit-tmp/prompt-test.out" "never=[]"
+assert_contains_fixed "colors: PONY_NO_COLOR=1 disables ANSI" "$T/unit-tmp/prompt-test.out" "nocolor=[]"
+_esc_ch=$(printf '\033')
+if grep -qF "color=[${_esc_ch}" "$T/unit-tmp/prompt-test.out"; then
+	ok "colors: always enables ANSI"
+else
+	ko "colors: always enables ANSI"
+fi
+assert_contains_fixed "/limit: default shows max-tokens-in" "$T/unit-tmp/limit-show.out" "max-tokens-in: off"
+assert_contains_fixed "/limit: default shows max-tokens-out" "$T/unit-tmp/limit-show.out" "max-tokens-out: off"
+assert_contains_fixed "/limit: default shows max-tool-calls" "$T/unit-tmp/limit-show.out" "max-tool-calls: off"
+assert_contains_fixed "/limit: default shows max-iter" "$T/unit-tmp/limit-show.out" "max-iter: off"
+assert_contains_fixed "/limit sets max-iter" "$T/unit-tmp/limit-set.out" "max-iter: 5"
+assert_contains_fixed "/limit shows current max-iter" "$T/unit-tmp/limit-show5.out" "max-iter: 5"
+assert_contains_fixed "/limit sets max-tool-calls" "$T/unit-tmp/limit-tools.out" "max-tool-calls: 3"
+assert_contains_fixed "/limit sets max-tokens-in" "$T/unit-tmp/limit-tin.out" "max-tokens-in: 11"
+assert_contains_fixed "/limit sets max-tokens-out" "$T/unit-tmp/limit-tokens.out" "max-tokens-out: 7"
+assert_contains_fixed "/limit shows current max-tool-calls" "$T/unit-tmp/limit-show5.out" "max-tool-calls: 3"
+assert_contains_fixed "/limit shows current max-tokens-in" "$T/unit-tmp/limit-show5.out" "max-tokens-in: 11"
+assert_contains_fixed "/limit shows current max-tokens-out" "$T/unit-tmp/limit-show5.out" "max-tokens-out: 7"
+assert_contains_fixed "/limit off resets max-tokens-in" "$T/unit-tmp/limit-off.out" "max-tokens-in: off"
+assert_contains_fixed "/limit off resets max-tokens-out" "$T/unit-tmp/limit-off.out" "max-tokens-out: off"
+assert_contains_fixed "/limit off resets max-tool-calls" "$T/unit-tmp/limit-off.out" "max-tool-calls: off"
+assert_contains_fixed "/limit off resets max-iter" "$T/unit-tmp/limit-off.out" "max-iter: off"
+assert_contains "prompt: shows model#variant when set" "$T/unit-tmp/prompt-test.out" "prompt-var=.*\[m#off\]"
+assert_contains "banner: version on info line" "$T/unit-tmp/banner.out" "mode build.*pony 9.9.9"
+if grep -q '^+-- pony' "$T/unit-tmp/banner.out"; then
+	ko "banner: title line removed"
+else
+	ok "banner: title line removed"
+fi
+assert_contains_fixed "bang: !! captures command output" "$T/unit-tmp/prompt-test.out" "bang=[hello]"
+assert_contains_fixed "bang: !! fills draft" "$T/unit-tmp/prompt-test.out" "bang_draft=[bangok]"
+assert_contains_fixed "/stats: max-tokens-in shown" "$T/unit-tmp/stats.out" "max-tokens-in: off"
+assert_contains_fixed "/stats: max-tokens-out shown" "$T/unit-tmp/stats.out" "max-tokens-out: off"
+assert_contains_fixed "help: separate keys paragraph" "$T/unit-tmp/help.out" "keys"
+awk '
+	/keys/ { k = NR }
+	/commands/ { c = NR }
+	/Shift\+Tab/ { st = NR }
+	/Ctrl-C/ { cc = NR }
+	/Ctrl-D/ { cd = NR }
+	END { exit !(c && k && st > k && cc > k && cd > k) }
+' "$T/unit-tmp/help.out" && ok "help: hotkeys moved under keys paragraph at the end" || \
+	ko "help: hotkeys moved under keys paragraph at the end"
+assert_contains_fixed "/ls lists sessions in current directory" "$T/unit-tmp/disp-ls.out" "LIST:cwd"
+assert_contains_fixed "/lsa lists all sessions" "$T/unit-tmp/disp-lsa.out" "LIST:all"
+assert_contains_fixed "/sessions aliases full list" "$T/unit-tmp/disp-sessions.out" "LIST:all"
+assert_contains_fixed "/rm deletes a session" "$T/unit-tmp/disp-rm.out" "deleted: DEL:abc123"
+assert_contains_fixed "/delete deletes a session" "$T/unit-tmp/disp-del.out" "deleted: DEL:abc123"
+assert_eq "history: dedupes consecutive + caps to max" "$(printf 'world\nagain')" "$(cat "$T/unit-tmp/tui-hist")"
+
+cat > "$T/unit-tmp/idx-test.sh" <<EOF
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"
+PN_TMP="$T/unit-tmp"
+PONY_MODEL_CONTEXT=0 PONY_MODEL_OUTPUT=0 PONY_REQUEST_TIMEOUT=0
+export PN_AWK PN_TMP
+. "$PN_TEST_SRC/lib/registry.sh"
+provider_register p1 openai "http://one.invalid/v1" "K" 0
+provider_register p2 openai "http://two.invalid/v1" "K" 0
+model_register m_z p1 "wire-z" 100 10
+model_register m_a p2 "wire-a" 200 20
+config_list_models
+config_switch_model 1
+printf 'model1=%s wire=%s\n' "\$PONY_MODEL" "\$PN_MODEL_WIRE"
+config_switch_model 2
+printf 'model2=%s wire=%s provider=%s\n' "\$PONY_MODEL" "\$PN_MODEL_WIRE" "\$PONY_PROVIDER"
+config_switch_provider 1
+printf 'provider=%s kind=%s base=%s\n' "\$PONY_PROVIDER" "\$PN_PROVIDER_KIND" "\$PONY_API_BASE"
+EOF
+$PN_SH "$T/unit-tmp/idx-test.sh" > "$T/unit-tmp/idx-test.out" 2>&1
+assert_contains_fixed "index: models sorted by name (m_a before m_z)" "$T/unit-tmp/idx-test.out" "1 | m_a | p2 | 200 | 20 | wire-a"
+if awk '/^1 \| m_a /{a=NR} /^2 \| m_z /{b=NR} END{exit !(a && b && a < b)}' "$T/unit-tmp/idx-test.out"; then
+	ok "index: model list sorted alphabetically"
+else
+	ko "index: model list sorted alphabetically"
+fi
+assert_contains_fixed "index: /model 1 selects alphabetically first" "$T/unit-tmp/idx-test.out" "model1=m_a wire=wire-a"
+assert_contains_fixed "index: /model 2 selects alphabetically second" "$T/unit-tmp/idx-test.out" "model2=m_z wire=wire-z provider=p1"
+assert_contains_fixed "index: /provider 1 selects first provider" "$T/unit-tmp/idx-test.out" "provider=p1 kind=openai base=http://one.invalid/v1"
+
+# ---------------------------------------------------------------------------
+section "e2e: live output streaming (first chunk before EOF)"
+
+mkdir -p "$T/streambin" "$T/stream/conf" "$T/stream/data/sessions" "$T/stream/proj" "$T/stream/tmp"
+cat > "$T/stream/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="openai"
+PONY_API_BASE="http://stream.invalid/v1"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+EOF
+cat > "$T/streambin/curl" <<EOF
+#!/bin/sh
+printf 'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"FIRST-CHUNK"},"finish_reason":null}]}\n'
+_i=0
+while [ ! -f "$T/stream/go" ] && [ "\$_i" -lt 100 ]; do sleep 0.05; _i=\$((_i + 1)); done
+printf 'data: {"choices":[{"index":0,"delta":{"content":"-SECOND"},"finish_reason":null}]}\n'
+printf 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n'
+printf 'data: [DONE]\n'
+EOF
+chmod +x "$T/streambin/curl"
+(
+	cd "$T/stream/proj" || exit 1
+	PATH="$T/streambin:$PATH" PONY_HOME="$T/stream/conf" \
+		PONY_DATA_DIR="$T/stream/data" \
+		PONY_SESSIONS_DIR="$T/stream/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -p "stream test" \
+		> "$T/stream/out" 2>&1
+) &
+_stream_pid=$!
+_i=0
+while [ "$_i" -lt 100 ]; do
+	grep -q 'FIRST-CHUNK' "$T/stream/out" 2>/dev/null && break
+	sleep 0.05
+	_i=$((_i + 1))
+done
+if grep -q 'FIRST-CHUNK' "$T/stream/out" 2>/dev/null && \
+	! grep -q 'SECOND' "$T/stream/out" 2>/dev/null; then
+	ok "stream: first chunk delivered before curl finished"
+else
+	ko "stream: first chunk delivered before curl finished"
+fi
+: > "$T/stream/go"
+wait "$_stream_pid"
+assert_contains "stream: second chunk arrives" "$T/stream/out" "FIRST-CHUNK-SECOND"
+
+# ---------------------------------------------------------------------------
+section "unit: sse parser (llama.cpp tool_call fragment)"
+
+# llama.cpp puts "type":"function" in the first tool_call delta — a naive
+# key lookup for "function" matches the VALUE of "type" first and loses the
+# fragment's name + first argument piece.
+mkdir -p "$T/mock3"
+cat > "$T/mock3/001.sse" <<'SSE'
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"role":"assistant","content":null}}]}
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"tool_calls":[{"index":0,"id":"twX1","type":"function","function":{"name":"ls","arguments":"{"}}]}}]}
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"path\":"}}]}}]}
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"lib/awk\"}"}}]}}]}
+data: {"choices":[{"finish_reason":"tool_calls","index":0,"delta":{}}]}
+data: [DONE]
+SSE
+
+LC_ALL=C awk -f "$_awk/jsonlib.awk" -f "$_awk/sse-openai.awk" \
+	-v OUT_CONTENT="$T/unit-tmp/c3.txt" \
+	-v OUT_TOOLS="$T/unit-tmp/t3.jsonl" \
+	-v OUT_FINISH="$T/unit-tmp/f3.txt" \
+	-v LIVE=0 < "$T/mock3/001.sse"
+_a3=$(sed -n '1p' "$T/unit-tmp/t3.jsonl" | json_get name)
+assert_eq "sse3: name survives type:value" "ls" "$_a3"
+sed -n '1p' "$T/unit-tmp/t3.jsonl" | json_get arguments "$T/unit-tmp/a3.json"
+assert_eq "sse3: full args" '{"path":"lib/awk"}' "$(cat "$T/unit-tmp/a3.json")"
+
+# ---------------------------------------------------------------------------
+section "unit: openai request converts tool_calls"
+
+# stored assistant messages use the shorthand {"id","name","arguments"} —
+# the OpenAI wire format needs {"id","type":"function","function":{...}}
+printf '%s\n' \
+	'{"role":"user","content":"x"}' \
+	'{"role":"assistant","content":"","tool_calls":[{"id":"c1","name":"ls","arguments":"{\"path\":\"lib/awk\"}"}]}' \
+	'{"role":"tool","tool_call_id":"c1","content":"ok"}' > "$T/unit-tmp/msgs.jsonl"
+PN_SYS="" LC_ALL=C awk -f "$_awk/jsonlib.awk" -f "$_awk/build-request.awk" \
+	-v MODEL=m -v FORMAT=openai -v TOOLS_FILE="" \
+	"$T/unit-tmp/msgs.jsonl" > "$T/unit-tmp/req.json"
+if grep -qF '"tool_calls":[{"id":"c1","type":"function","function":{"name":"ls","arguments":"{\"path\":\"lib/awk\"}"}}]' "$T/unit-tmp/req.json"; then
+	ok "openai req: tool_calls canonical form"
+else
+	ko "openai req: tool_calls canonical form"
+fi
+
+# ---------------------------------------------------------------------------
+section "e2e: mock read-tool flow"
+
+run_pony -p "read the readme" > "$T/out-a.txt" 2> "$T/err-a.txt"
+_rc=$?
+assert_eq "e2e: exit 0" "0" "$_rc"
+assert_contains "e2e: live text streamed" "$T/out-a.txt" "Let me read it."
+assert_contains "e2e: final answer" "$T/out-a.txt" "hello from readme"
+assert_contains "e2e: tool call rendered" "$T/out-a.txt" "read"
+
+_sess=$(ls "$T/data/sessions"/*.jsonl 2>/dev/null | head -1)
+if [ -n "$_sess" ]; then
+	assert_contains "e2e: session header model (include chain)" "$_sess" '"model":"from-include"'
+	assert_contains "e2e: session user msg" "$_sess" '"role":"user","content":"read the readme"'
+	assert_contains "e2e: session assistant+tool_calls" "$_sess" '"tool_calls":\[{"id":"call_1"'
+	assert_contains "e2e: session tool result" "$_sess" '"role":"tool","tool_call_id":"call_1"'
+	assert_contains "e2e: session meta title" "$_sess" '"title":"read the readme"'
+	_nmsg=$(grep -c '"role"' "$_sess")
+	assert_eq "e2e: session msg count" "4" "$_nmsg"
+else
+	ko "e2e: session file exists"
+fi
+
+# session list shows a prompt preview for new sessions (meta title)
+(
+	cd "$T/proj" || exit 1
+	PONY_HOME="$T/confhome" PONY_DATA_DIR="$T/data" \
+		PONY_SESSIONS_DIR="$T/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --list-sessions
+) > "$T/list-new.txt" 2>&1
+assert_contains "session list: new session preview" "$T/list-new.txt" "read the readme"
+
+# old session without meta.title: preview derived from first user message,
+# file itself is not rewritten
+_old="$T/data/sessions/old-preview-session.jsonl"
+printf '%s\n' \
+	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z"}' \
+	'{"role":"user","content":"Привет\nмир — это старый запрос, который должен обрезаться по ширине"}' \
+	> "$_old"
+(
+	cd "$T/proj" || exit 1
+	PONY_SESSION_PREVIEW=20 PONY_HOME="$T/confhome" \
+		PONY_DATA_DIR="$T/data" PONY_SESSIONS_DIR="$T/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --list-sessions-all
+) > "$T/list-old.txt" 2>&1
+assert_contains "session list: old session derived preview" "$T/list-old.txt" "Привет мир — эт"
+if grep -q '"title"' "$_old"; then
+	ko "session list: old session file untouched"
+else
+	ok "session list: old session file untouched"
+fi
+
+assert_contains "e2e: usage stats" "$T/out-a.txt" "iter 2/9 | calls 1/off | in 21 (off) / out 12 (off)"
+
+# ---------------------------------------------------------------------------
+section "e2e: cyrillic prompt/answer through the real pipeline"
+
+mkdir -p "$T/mock4"
+cat > "$T/mock4/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"\u041f\u0440\u0438\u0432\u0435\u0442, "},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{"content":"мир!"},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+run_pony --mock-dir "$T/mock4" -p "скажи привет" \
+	> "$T/out-ru.txt" 2> "$T/err-ru.txt"
+assert_eq "e2e utf8: exit 0" "0" "$?"
+assert_contains "e2e utf8: streamed cyrillic" "$T/out-ru.txt" "Привет, мир!"
+_rusess=$(grep -l 'скажи привет' "$T"/data/sessions/*.jsonl | head -1)
+assert_contains "e2e utf8: session keeps cyrillic text" "$_rusess" '"content":"скажи привет"'
+assert_contains "e2e utf8: session keeps cyrillic answer" "$_rusess" '"content":"Привет, мир!"'
+
+# ---------------------------------------------------------------------------
+section "e2e: truncated stream is an error + rollback"
+
+mkdir -p "$T/mocktrunc"
+cat > "$T/mocktrunc/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"PARTIAL-ANSWER"},"finish_reason":null}]}
+SSE
+run_pony --mock-dir "$T/mocktrunc" -p "trunc test" \
+	> "$T/out-trunc.txt" 2> "$T/err-trunc.txt"
+_trunc_rc=$?
+if [ "$_trunc_rc" -ne 0 ]; then
+	ok "truncated stream: non-zero exit"
+else
+	ko "truncated stream: non-zero exit"
+fi
+assert_contains "truncated stream: reason reported" "$T/err-trunc.txt" "without finish_reason"
+_tsess=$(grep -l 'trunc test' "$T"/data/sessions/*.jsonl | head -1)
+if grep -q 'PARTIAL-ANSWER' "$_tsess" 2>/dev/null; then
+	ko "truncated stream: partial assistant rolled back"
+else
+	ok "truncated stream: partial assistant rolled back"
+fi
+
+# ---------------------------------------------------------------------------
+section "e2e: custom tool + edit + hook"
+
+run_pony -p "check clock and edit readme" --mock-dir "$T/mock2" \
+	> "$T/out-b.txt" 2> "$T/err-b.txt"
+_rc=$?
+assert_eq "e2e2: exit 0" "0" "$_rc"
+assert_contains "e2e2: tool now rendered" "$T/out-b.txt" "now"
+assert_contains "e2e2: tool edit rendered" "$T/out-b.txt" "edit"
+assert_contains "e2e2: edit applied" "$T/proj/README.md" "hello from pony"
+assert_contains "e2e2: hook log" "$T/data/tool-calls.log" "now"
+assert_contains "e2e2: hook log edit" "$T/data/tool-calls.log" "edit"
+
+# ---------------------------------------------------------------------------
+section "e2e: resume"
+
+run_pony -p "another question" > "$T/out-c.txt" 2>/dev/null
+_sid=$(grep -l 'check clock and edit readme' "$T"/data/sessions/*.jsonl | head -1)
+_sid=$(basename "$_sid" .jsonl)
+(
+	cd "$T/proj" || exit 1
+	PONY_HOME="$T/confhome" \
+	PONY_DATA_DIR="$T/data" \
+	PONY_SESSIONS_DIR="$T/data/sessions" \
+	$PN_SH "$PN_TEST_SRC/bin/pony" -s "$_sid" -p "continued" \
+		--mock-dir "$T/mock2" > "$T/out-d.txt" 2>&1
+)
+assert_eq "resume: exit 0" "0" "$?"
+assert_contains "resume: old msgs kept" "$T/data/sessions/$_sid.jsonl" "check clock and edit readme"
+assert_contains "resume: new msg appended" "$T/data/sessions/$_sid.jsonl" '"role":"user","content":"continued"'
+
+# session id validation: path traversal, missing, ambiguous prefix
+run_pony -s "../etc" -p "bad" > "$T/out-sbad.txt" 2> "$T/err-sbad.txt"
+if [ "$?" -ne 0 ]; then ok "resume invalid: non-zero exit"; else ko "resume invalid: non-zero exit"; fi
+assert_contains "resume invalid: reason" "$T/err-sbad.txt" "invalid session id"
+
+run_pony -s nosuchsess -p "bad" > "$T/out-smiss.txt" 2> "$T/err-smiss.txt"
+if [ "$?" -ne 0 ]; then ok "resume missing: non-zero exit"; else ko "resume missing: non-zero exit"; fi
+assert_contains "resume missing: reason" "$T/err-smiss.txt" "session not found"
+
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z"}' \
+	> "$T/data/sessions/dup-aaa.jsonl"
+cp "$T/data/sessions/dup-aaa.jsonl" "$T/data/sessions/dup-bbb.jsonl"
+run_pony -s dup -p "bad" > "$T/out-samb.txt" 2> "$T/err-samb.txt"
+if [ "$?" -ne 0 ]; then ok "resume ambiguous: non-zero exit"; else ko "resume ambiguous: non-zero exit"; fi
+assert_contains "resume ambiguous: reason" "$T/err-samb.txt" "ambiguous session id"
+
+# TUI resume confirmation message must be a valid printf format
+_tui_out=$(PN_C_DIM="" PN_C_RESET="" $PN_SH -c ". \"$PN_TEST_SRC/lib/tui.sh\"; session_resume() { PN_SESSION_NAME=abc; return 0; }; tui_resume foo" 2>&1)
+assert_eq "tui resume message" "resumed: abc" "$_tui_out"
+
+# ---------------------------------------------------------------------------
+section "e2e: busybox/portability shell check"
+
+if command -v busybox >/dev/null 2>&1 && [ "$PN_SH" != "busybox sh" ]; then
+	(
+		cd "$T/proj" || exit 1
+		PONY_HOME="$T/confhome" \
+		PONY_DATA_DIR="$T/data/bb" \
+		PONY_SESSIONS_DIR="$T/data/bb/sessions" \
+		busybox sh "$PN_TEST_SRC/bin/pony" -p "bb test" \
+			--mock-dir "$T/mock" > "$T/out-bb.txt" 2>&1
+	)
+	assert_eq "busybox: exit 0" "0" "$?"
+	assert_contains "busybox: streamed" "$T/out-bb.txt" "Let me read it."
+fi
+
+# ---------------------------------------------------------------------------
+section "unit+config: provider/model registry, wire id, AGENTS.md"
+
+(
+	cd "$T/proj" || exit 1
+	PONY_HOME="$T/confhome" PONY_DATA_DIR="$T/data" \
+		PONY_SESSIONS_DIR="$T/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --list-models
+) > "$T/lm.txt" 2>&1
+assert_contains "list-models: alias listed" "$T/lm.txt" "m_alias"
+assert_contains "list-models: wire id + ctx" "$T/lm.txt" "wire-model-xyz"
+assert_contains "list-models: provider" "$T/lm.txt" "| p_openai |"
+
+(
+	cd "$T/proj" || exit 1
+	PONY_HOME="$T/confhome" PONY_DATA_DIR="$T/data" \
+		PONY_SESSIONS_DIR="$T/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --list-providers
+) > "$T/lp.txt" 2>&1
+assert_contains "list-providers: profile listed" "$T/lp.txt" "p_openai"
+assert_contains "list-providers: base url" "$T/lp.txt" "example.invalid"
+
+printf 'AGENTS-MARKER-42: be brief\n' > "$T/proj/AGENTS.md"
+mkdir -p "$T/ktmp"
+(
+	cd "$T/proj" || exit 1
+	TMPDIR="$T/ktmp" PONY_KEEP_TMP=1 \
+		PONY_HOME="$T/confhome" PONY_DATA_DIR="$T/data" \
+		PONY_SESSIONS_DIR="$T/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --provider mock -m m_alias \
+		-p "read the readme" > "$T/out-reg.txt" 2>&1
+)
+_req=$(ls -t "$T"/ktmp/pony.*/req.json 2>/dev/null | head -1)
+if grep -qF '"model":"wire-model-xyz"' "$_req" 2>/dev/null; then
+	ok "model alias -> wire id in request"
+else
+	ko "model alias -> wire id in request"
+fi
+if grep -qF 'AGENTS-MARKER-42' "$_req" 2>/dev/null; then
+	ok "AGENTS.md injected into system prompt"
+else
+	ko "AGENTS.md injected into system prompt"
+fi
+_rsess=$(ls -t "$T/data/sessions"/*.jsonl 2>/dev/null | head -1)
+assert_contains "session keeps model alias" "$_rsess" '"model":"m_alias"'
+rm -f "$T/proj/AGENTS.md"
+
+# registry override via -c: last registration wins (no duplicate rows)
+cat > "$T/override.conf" <<'EOF'
+provider_register p_openai openai "http://override.invalid/v1" "K2" 900
+model_register m_alias p_openai "wire-override" 999 11
+EOF
+(
+	cd "$T/proj" || exit 1
+	PONY_HOME="$T/confhome" PONY_DATA_DIR="$T/data" \
+		PONY_SESSIONS_DIR="$T/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -c "$T/override.conf" --list-models
+) > "$T/lm-ov.txt" 2>&1
+assert_contains "registry override: new wire id" "$T/lm-ov.txt" "wire-override"
+if grep -q 'wire-model-xyz' "$T/lm-ov.txt"; then
+	ko "registry override: old row replaced"
+else
+	ok "registry override: old row replaced"
+fi
+_lm_count=$(grep -c 'm_alias' "$T/lm-ov.txt")
+assert_eq "registry override: single row" "1" "$_lm_count"
+
+# environment override wins over config file
+rm -rf "$T/ktmp2" "$T/data-env"
+mkdir -p "$T/ktmp2"
+(
+	cd "$T/proj" || exit 1
+	TMPDIR="$T/ktmp2" PONY_KEEP_TMP=1 \
+		PONY_HOME="$T/confhome" PONY_DATA_DIR="$T/data-env" \
+		PONY_SESSIONS_DIR="$T/data-env/sessions" \
+		PONY_MODEL="env-model" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/mock" \
+		-p "env override test" > "$T/out-env.txt" 2>&1
+)
+_esess=$(ls -t "$T/data-env/sessions"/*.jsonl 2>/dev/null | head -1)
+assert_contains "env override: model wins over config" "$_esess" '"model":"env-model"'
+_reqenv=$(ls -t "$T"/ktmp2/pony.*/req.json 2>/dev/null | head -1)
+if grep -qF '"model":"env-model"' "$_reqenv" 2>/dev/null; then
+	ok "env override: wire model uses env value"
+else
+	ko "env override: wire model uses env value"
+fi
+rm -rf "$T/ktmp" "$T/ktmp2"
+
+# extension overrides builtin tool schema: exactly one 'read' schema, new desc
+mkdir -p "$T/confhome_ov/extensions"
+cat > "$T/confhome_ov/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="ov-model"
+PONY_COLOR="never"
+EOF
+cat > "$T/confhome_ov/extensions/read_override.sh" <<'EOF'
+tool_register read 'OVERRIDE read "quoted" desc' '
+  { "type": "object",
+    "properties": { "path": { "type": "string" } },
+    "required": ["path"] }
+'
+EOF
+mkdir -p "$T/ktmp3"
+(
+	cd "$T/proj" || exit 1
+	TMPDIR="$T/ktmp3" PONY_KEEP_TMP=1 \
+		PONY_HOME="$T/confhome_ov" PONY_DATA_DIR="$T/data-ov" \
+		PONY_SESSIONS_DIR="$T/data-ov/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/mock4" \
+		-p "hmm" > "$T/out-ov.txt" 2>&1
+)
+_reqov=$(ls -t "$T"/ktmp3/pony.*/req.json 2>/dev/null | head -1)
+_read_n=$(grep -o '"name":"read"' "$_reqov" 2>/dev/null | wc -l | tr -d ' ')
+assert_eq "tool override: single read schema" "1" "$_read_n"
+if grep -qF '"description":"OVERRIDE read \"quoted\" desc"' "$_reqov" 2>/dev/null; then
+	ok "tool override: escaped description in schema"
+else
+	ko "tool override: escaped description in schema"
+fi
+if grep -qF '"required":["path"]' "$_reqov" 2>/dev/null; then
+	ok "tool override: multiline params compacted"
+else
+	ko "tool override: multiline params compacted"
+fi
+rm -rf "$T/ktmp3"
+
+# ---------------------------------------------------------------------------
+section "unit: grep respects PONY_IGNORE"
+
+mkdir -p "$T/proj/node_modules" "$T/proj/src"
+printf 'NEEDLE\n' > "$T/proj/node_modules/skip.txt"
+printf 'NEEDLE\n' > "$T/proj/src/hit.txt"
+printf '%s' '{"pattern":"NEEDLE","path":"."}' > "$T/unit-tmp/grep.args"
+cat > "$T/grep-test.sh" <<EOF
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+. "$PN_TEST_SRC/lib/tools.sh"
+PN_AWK="$_awk"
+export PN_AWK
+cd "$T/proj" || exit 1
+tool_grep "$T/unit-tmp/grep.args"
+EOF
+PONY_IGNORE='node_modules/**' PN_TMP="$T/unit-tmp" \
+	$PN_SH "$T/grep-test.sh" > "$T/unit-tmp/grep.out" 2>&1
+assert_contains "grep ignore: kept src/hit.txt" "$T/unit-tmp/grep.out" "src/hit.txt"
+if grep -q 'node_modules' "$T/unit-tmp/grep.out"; then
+	ko "grep ignore: node_modules excluded"
+else
+	ok "grep ignore: node_modules excluded"
+fi
+
+# ---------------------------------------------------------------------------
+section "unit: tool_exec output cap/rc, UTF-8-safe truncation"
+
+mkdir -p "$T/unit-tmp"
+printf '%s' '{"command":"printf abcdefghij"}' > "$T/unit-tmp/exec-args1.json"
+printf '%s' '{"command":"printf oops; exit 7"}' > "$T/unit-tmp/exec-args2.json"
+printf '%s' '{"command":"printf '"'"'Привет\nX'"'"'"}' > "$T/unit-tmp/exec-args4.json"
+printf '%s' '{"command":"printf '"'"'Привет'"'"'"}' > "$T/unit-tmp/exec-args3.json"
+cat > "$T/unit-tmp/tool-test.sh" <<EOF
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+. "$PN_TEST_SRC/lib/tools.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"
+export PN_AWK
+out=\$(PONY_EXEC_MAX=5 tool_exec "$T/unit-tmp/exec-args1.json")
+printf 'CAP=[%s]\n' "\$out"
+out=\$(PONY_EXEC_MAX=5 tool_exec "$T/unit-tmp/exec-args3.json")
+printf 'CAP2=[%s]\n' "\$out"
+out=\$(PONY_EXEC_MAX=5 tool_exec "$T/unit-tmp/exec-args4.json")
+printf 'CAP3=[%s]\n' "\$out"
+PONY_EXEC_MAX=100 tool_exec "$T/unit-tmp/exec-args2.json" > "$T/unit-tmp/exec2.out"
+printf 'RC=%s\n' "\$?"
+EOF
+PN_TMP="$T/unit-tmp" $PN_SH "$T/unit-tmp/tool-test.sh" > "$T/unit-tmp/tool-test.out" 2>&1
+assert_contains_fixed "exec: output capped to PONY_EXEC_MAX" "$T/unit-tmp/tool-test.out" "CAP=[abcde]"
+assert_contains_fixed "exec: UTF-8 cap ends on char boundary" "$T/unit-tmp/tool-test.out" "CAP2=[Пр]"
+assert_contains_fixed "exec: UTF-8 cap does not join next line" "$T/unit-tmp/tool-test.out" "CAP3=[Пр]"
+assert_contains_fixed "exec: exit code propagated" "$T/unit-tmp/tool-test.out" "RC=7"
+assert_contains_fixed "exec: exit code reported to model" "$T/unit-tmp/exec2.out" "[exit code 7]"
+
+printf 'Привет' > "$T/unit-tmp/ru-trunc.txt"
+pn_trunc "$T/unit-tmp/ru-trunc.txt" 3
+_tr_len=$(wc -c < "$T/unit-tmp/ru-trunc.txt" | tr -d ' ')
+assert_eq "utf8 trunc: size backs off to char boundary" "2" "$_tr_len"
+assert_eq "utf8 trunc: content valid" "П" "$(cat "$T/unit-tmp/ru-trunc.txt")"
+
+# ---------------------------------------------------------------------------
+section "unit: TUI line editor (arrows/backspace/UTF-8)"
+
+mkdir -p "$T/fakebin"
+_real_dd=$(command -v dd)
+cat > "$T/fakebin/dd" <<EOF
+#!/bin/sh
+pos=\$(cat "$T/le-pos" 2>/dev/null || echo 0)
+echo \$((pos + 1)) > "$T/le-pos"
+exec "$_real_dd" bs=1 skip="\$pos" count=1 2>/dev/null < "$T/le-in.bin"
+EOF
+chmod +x "$T/fakebin/dd"
+run_le() { # printf-escaped byte sequence
+	printf '%b' "$1" > "$T/le-in.bin"
+	rm -f "$T/le-pos"
+	PATH="$T/fakebin:$PATH" LC_ALL=C awk -f "$PN_TEST_SRC/lib/awk/lineedit.awk" \
+		-v PROMPT='> ' -v TTY="$T/le-ui.txt" 2>/dev/null
+}
+_le=$(run_le 'abc\033[DX\r')
+assert_eq "lineedit: left + insert" "abXc" "$_le"
+_le=$(run_le 'абв\033[DЖ\r')
+assert_eq "lineedit: UTF-8 left + insert" "абЖв" "$_le"
+_le=$(run_le 'abcd\177\177X\r')
+assert_eq "lineedit: backspace" "abX" "$_le"
+_le=$(run_le 'abc\033[H\033[3~X\r')
+assert_eq "lineedit: home + delete" "Xbc" "$_le"
+_le=$(run_le 'foo bar\027\025X\r')
+assert_eq "lineedit: ctrl-w + ctrl-u" "X" "$_le"
+_le=$(run_le 'abc\003'); _le_rc=$?
+assert_eq "lineedit: ctrl-c status" "130" "$_le_rc"
+_le=$(run_le '\004'); _le_rc=$?
+assert_eq "lineedit: ctrl-d eof status" "1" "$_le_rc"
+_le=$(run_le 'ab\tXY\r'); _le_rc=$?
+assert_eq "lineedit: tab inserts spaces" "ab  XY" "$_le"
+assert_eq "lineedit: tab does not toggle mode" "0" "$_le_rc"
+# INITIAL seeds the buffer (used to preserve typed text across Tab toggle)
+printf 'c\033[DZ\r' > "$T/le-in.bin"
+rm -f "$T/le-pos"
+_le=$(PATH="$T/fakebin:$PATH" LC_ALL=C awk -f "$PN_TEST_SRC/lib/awk/lineedit.awk" \
+	-v PROMPT='> ' -v INITIAL='ab' -v TTY="$T/le-ui.txt" 2>/dev/null)
+assert_eq "lineedit: INITIAL + edit" "abZc" "$_le"
+_le=$(run_le 'abXY\033[Z'); _le_rc=$?
+assert_eq "lineedit: shift+tab returns buffer" "abXY" "$_le"
+assert_eq "lineedit: shift+tab toggle status" "11" "$_le_rc"
+_le=$(run_le 'abXY\030e'); _le_rc=$?
+assert_eq "lineedit: ctrl-x e returns buffer" "abXY" "$_le"
+assert_eq "lineedit: ctrl-x e status" "12" "$_le_rc"
+_le=$(run_le 'abXY\022'); _le_rc=$?
+assert_eq "lineedit: ctrl-r returns buffer" "abXY" "$_le"
+assert_eq "lineedit: ctrl-r refresh status" "13" "$_le_rc"
+_le=$(run_le 'line1\033\rline2\r')
+assert_eq "lineedit: alt+enter inserts newline" "$(printf 'line1\nline2')" "$_le"
+_le=$(run_le 'a\033[13;2ub\r')
+assert_eq "lineedit: alt+enter CSI-u variant" "$(printf 'a\nb')" "$_le"
+_le=$(run_le 'ab\033\rcd\033[A\033[DX\r')
+assert_eq "lineedit: multiline up/left/insert" "$(printf 'aXb\ncd')" "$_le"
+printf 'first\nsecond\n' > "$T/le-hist"
+run_le_hist() {
+	printf '%b' "$1" > "$T/le-in.bin"
+	rm -f "$T/le-pos"
+	PATH="$T/fakebin:$PATH" LC_ALL=C awk -f "$PN_TEST_SRC/lib/awk/lineedit.awk" \
+		-v PROMPT='> ' -v TTY="$T/le-ui.txt" -v HISTORY="$T/le-hist" 2>/dev/null
+}
+_le=$(run_le_hist '\033[A\r')
+assert_eq "lineedit: up recalls last history entry" "second" "$_le"
+_le=$(run_le_hist '\033[A\033[A\r')
+assert_eq "lineedit: up twice recalls older entry" "first" "$_le"
+_le=$(run_le_hist '\033[A\033[A\033[B\r')
+assert_eq "lineedit: down returns newer entry" "second" "$_le"
+_le=$(run_le_hist 'draft\033[A\033[B\r')
+assert_eq "lineedit: down restores unsaved draft" "draft" "$_le"
+_le=$(run_le_hist 'ab\033\rcd\033[A\033[DX\r')
+assert_eq "lineedit: multiline arrows still move vertically" "$(printf 'aXb\ncd')" "$_le"
+
+# editor helper: buffer is written to the file and the saved text returned
+cat > "$T/fakebin/editor" <<'EOF'
+#!/bin/sh
+printf 'edited: %s' "$(cat "$1")" > "$1"
+EOF
+chmod +x "$T/fakebin/editor"
+cat > "$T/unit-tmp/editor-test.sh" <<EOF
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/tui.sh"
+PN_TMP="$T/unit-tmp"
+PONY_EDITOR="$T/fakebin/editor"
+export PONY_EDITOR PN_TMP
+out=\$(tui_edit_message "draft text")
+printf 'ED=[%s]\n' "\$out"
+EOF
+$PN_SH "$T/unit-tmp/editor-test.sh" > "$T/unit-tmp/editor.out" 2>&1
+assert_contains_fixed "editor: prefills buffer and returns saved text" \
+	"$T/unit-tmp/editor.out" "ED=[edited: draft text]"
+
+# ---------------------------------------------------------------------------
+section "unit: edit exact trailing newlines and UTF-8 transcript cap"
+
+mkdir -p "$T/ednl"
+printf 'abc' > "$T/ednl/f1"
+printf 'one\ntwo\n' > "$T/ednl/f2"
+cat > "$T/ednl/test.sh" <<EOF
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"
+PN_TMP="$T/ednl"
+export PN_AWK PN_TMP
+. "$PN_TEST_SRC/lib/tools.sh"
+printf '%s' '{"path":"$T/ednl/f1","old_text":"abc","new_text":"xyz\n"}' > "\$PN_TMP/a1.json"
+tool_edit "\$PN_TMP/a1.json" >/dev/null 2>&1
+printf 'f1=[%s] sz=%s\n' "\$(tr '\n' '|' < "$T/ednl/f1")" "\$(wc -c < "$T/ednl/f1" | tr -d ' ')"
+printf '%s' '{"path":"$T/ednl/f2","old_text":"one\n","new_text":"ONE\n"}' > "\$PN_TMP/a2.json"
+tool_edit "\$PN_TMP/a2.json" >/dev/null 2>&1
+printf 'f2=[%s] sz=%s\n' "\$(tr '\n' '|' < "$T/ednl/f2")" "\$(wc -c < "$T/ednl/f2" | tr -d ' ')"
+mkdir -p "$T/ednl/adir"
+printf '%s' '{"path":"$T/ednl/adir","content":"x"}' > "\$PN_TMP/a3.json"
+tool_write "\$PN_TMP/a3.json"; echo "dirrc=\$?"
+printf 'Привет мир' > "$T/ednl/pv.txt"
+printf 'PV=[%s]\n' "\$(LC_ALL=C pn_preview "$T/ednl/pv.txt" 4)"
+EOF
+$PN_SH "$T/ednl/test.sh" > "$T/ednl/out.txt" 2>&1
+assert_contains_fixed "edit: preserves new_text trailing newline" "$T/ednl/out.txt" "f1=[xyz|] sz=4"
+assert_contains_fixed "edit: old/new with trailing newline" "$T/ednl/out.txt" "f2=[ONE|two|] sz=8"
+assert_contains_fixed "write: rejects directory target" "$T/ednl/out.txt" "write: is a directory"
+assert_contains_fixed "preview: UTF-8-safe character truncation" "$T/ednl/out.txt" "PV=[Прив]"
+
+printf '%s\n' '{"role":"tool","tool_call_id":"t1","content":"Привет"}' > "$T/ednl/msgs.jsonl"
+LC_ALL=C awk -f "$_awk/jsonlib.awk" -f "$_awk/transcript.awk" \
+	-v MAXCHAR=0 -v MAXTOOL=3 "$T/ednl/msgs.jsonl" > "$T/ednl/tr.txt" 2>/dev/null
+assert_contains_fixed "transcript: UTF-8-safe tool truncation" "$T/ednl/tr.txt" "При"
+
+# ---------------------------------------------------------------------------
+section "e2e: plan / build modes"
+
+mkdir -p "$T/ktmp-mode"
+(
+	cd "$T/proj" || exit 1
+	TMPDIR="$T/ktmp-mode" PONY_KEEP_TMP=1 \
+		PONY_HOME="$T/confhome" PONY_DATA_DIR="$T/data-plan" \
+		PONY_SESSIONS_DIR="$T/data-plan/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mode plan --mock-dir "$T/mock4" \
+		-p "plan this" > "$T/out-plan.txt" 2>&1
+)
+assert_eq "plan mode: exit 0" "0" "$?"
+_reqplan=$(ls -t "$T"/ktmp-mode/pony.*/req.json 2>/dev/null | head -1)
+if grep -qF 'Current mode: PLAN (read-only)' "$_reqplan" 2>/dev/null; then
+	ok "plan mode: plan prompt injected"
+else
+	ko "plan mode: plan prompt injected"
+fi
+if grep -qF '"name":"write"' "$_reqplan" 2>/dev/null; then
+	ko "plan mode: write tool disabled"
+else
+	ok "plan mode: write tool disabled"
+fi
+if grep -qF '"name":"edit"' "$_reqplan" 2>/dev/null; then
+	ko "plan mode: edit tool disabled"
+else
+	ok "plan mode: edit tool disabled"
+fi
+if grep -qF '"name":"read"' "$_reqplan" 2>/dev/null; then
+	ok "plan mode: read tool kept"
+else
+	ko "plan mode: read tool kept"
+fi
+
+(
+	cd "$T/proj" || exit 1
+	TMPDIR="$T/ktmp-mode" PONY_KEEP_TMP=1 \
+		PONY_HOME="$T/confhome" PONY_DATA_DIR="$T/data-build" \
+		PONY_SESSIONS_DIR="$T/data-build/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mode build --mock-dir "$T/mock4" \
+		-p "build this" > "$T/out-build.txt" 2>&1
+)
+assert_eq "build mode: exit 0" "0" "$?"
+_reqbuild=$(ls -t "$T"/ktmp-mode/pony.*/req.json 2>/dev/null | head -1)
+if grep -qF 'Current mode: PLAN' "$_reqbuild" 2>/dev/null; then
+	ko "build mode: no plan prompt"
+else
+	ok "build mode: no plan prompt"
+fi
+if grep -qF '"name":"write"' "$_reqbuild" 2>/dev/null && grep -qF '"name":"edit"' "$_reqbuild" 2>/dev/null; then
+	ok "build mode: write/edit enabled"
+else
+	ko "build mode: write/edit enabled"
+fi
+# invalid mode is rejected
+(
+	cd "$T/proj" || exit 1
+	PONY_HOME="$T/confhome" PONY_DATA_DIR="$T/data-plan" \
+		PONY_SESSIONS_DIR="$T/data-plan/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mode nope --mock-dir "$T/mock4" \
+		-p "x" > "$T/out-badmode.txt" 2>&1
+)
+if [ "$?" -ne 0 ]; then ok "mode: invalid rejected"; else ko "mode: invalid rejected"; fi
+assert_contains "mode: invalid reason" "$T/out-badmode.txt" "unknown mode"
+rm -rf "$T/ktmp-mode"
+
+# ---------------------------------------------------------------------------
+section "e2e: auto-compaction"
+
+mkdir -p "$T/comp/conf" "$T/comp/data/sessions" "$T/comp/mock" "$T/comp/proj"
+cat > "$T/comp/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="tiny"
+PONY_COLOR="never"
+PONY_COMPACT="auto"
+PONY_COMPACT_RESERVE=500
+PONY_COMPACT_KEEP_TOKENS=50
+provider_register p_mock mock "" "" 0
+model_register tiny p_mock "wire-tiny" 2000 500
+EOF
+cat > "$T/comp/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"## Goal\nsummary-text-xyz"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+cat > "$T/comp/mock/002.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"FINAL-ANSWER"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+_csess="$T/comp/data/sessions/pre.jsonl"
+printf '%s\n' '{"type":"meta","version":1,"model":"tiny","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z"}' > "$_csess"
+_cbig=""
+_i=0
+while [ "$_i" -lt 160 ]; do _cbig="${_cbig}lorem ipsum dolor sit amet "; _i=$((_i + 1)); done
+for _i in 1 2 3; do
+	printf '{"role":"user","content":"OLD-U%s %s"}\n' "$_i" "$_cbig" >> "$_csess"
+	printf '{"role":"assistant","content":"OLD-A%s %s"}\n' "$_i" "$_cbig" >> "$_csess"
+done
+(
+	cd "$T/comp/proj" || exit 1
+	PONY_HOME="$T/comp/conf" PONY_DATA_DIR="$T/comp/data" \
+		PONY_SESSIONS_DIR="$T/comp/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -s pre \
+		--mock-dir "$T/comp/mock" -p "new question" > "$T/comp/out.txt" 2>&1
+)
+assert_eq "compact: exit 0" "0" "$?"
+assert_contains "compact: header rendered (opencode-style)" "$T/comp/out.txt" "Compaction"
+assert_contains "compact: status rendered" "$T/comp/out.txt" "compacting session"
+assert_contains "compact: summary result rendered" "$T/comp/out.txt" "summary-text-xyz"
+_csum_n=$(grep -o 'summary-text-xyz' "$T/comp/out.txt" 2>/dev/null | wc -l | tr -d ' ')
+assert_eq "compact: summary streamed once (no duplicate)" "1" "$_csum_n"
+assert_contains "compact: final answer" "$T/comp/out.txt" "FINAL-ANSWER"
+assert_contains "compact: summary in session" "$_csess" "summary-text-xyz"
+assert_contains "compact: user msg kept" "$_csess" '"role":"user","content":"new question"'
+assert_contains "compact: header preserved" "$_csess" '"type":"meta"'
+if grep -q 'OLD-U1' "$_csess"; then
+	ko "compact: old messages dropped"
+else
+	ok "compact: old messages dropped"
+fi
+# header + summary + kept tail (last assistant + new question) + final answer
+_cn=$(wc -l < "$_csess" | tr -d ' ')
+assert_eq "compact: session line count" "5" "$_cn"
+
+# ---------------------------------------------------------------------------
+section "e2e: /compact summary streams like a normal message"
+
+mkdir -p "$T/cstream/bin" "$T/cstream/conf" "$T/cstream/data/sessions" "$T/cstream/proj"
+cat > "$T/cstream/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="openai"
+PONY_API_BASE="http://cstream.invalid/v1"
+PONY_MODEL="cs"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+PONY_COMPACT="auto"
+PONY_COMPACT_RESERVE=500
+PONY_COMPACT_KEEP_TOKENS=50
+provider_register csp openai "http://cstream.invalid/v1" "K" 0
+model_register cs csp "wire-cs" 2000 500
+EOF
+cat > "$T/cstream/bin/curl" <<EOF
+#!/bin/sh
+_n=0
+[ -f "$T/cstream/count" ] && _n=\$(cat "$T/cstream/count")
+_n=\$((_n + 1))
+printf '%s' "\$_n" > "$T/cstream/count"
+if [ "\$_n" = 1 ]; then
+	printf 'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"SUMMARY-FIRST"},"finish_reason":null}]}\n'
+	_i=0
+	while [ ! -f "$T/cstream/go" ] && [ "\$_i" -lt 100 ]; do sleep 0.05; _i=\$((_i + 1)); done
+	printf 'data: {"choices":[{"index":0,"delta":{"content":"-SECOND"},"finish_reason":null}]}\n'
+	printf 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n'
+	printf 'data: [DONE]\n'
+else
+	printf 'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"FINAL-AFTER-SUMMARY"},"finish_reason":null}]}\n'
+	printf 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n'
+	printf 'data: [DONE]\n'
+fi
+EOF
+chmod +x "$T/cstream/bin/curl"
+_cssess="$T/cstream/data/sessions/pre.jsonl"
+printf '%s\n' '{"type":"meta","version":1,"model":"cs","provider":"csp","cwd":"/tmp","created":"2026-01-01T00:00:00Z"}' > "$_cssess"
+_csbig=""
+_i=0
+while [ "$_i" -lt 160 ]; do _csbig="${_csbig}lorem ipsum dolor sit amet "; _i=$((_i + 1)); done
+for _i in 1 2 3; do
+	printf '{"role":"user","content":"OLD-CU%s %s"}\n' "$_i" "$_csbig" >> "$_cssess"
+	printf '{"role":"assistant","content":"OLD-CA%s %s"}\n' "$_i" "$_csbig" >> "$_cssess"
+done
+(
+	cd "$T/cstream/proj" || exit 1
+	PATH="$T/cstream/bin:$PATH" PONY_HOME="$T/cstream/conf" \
+		PONY_DATA_DIR="$T/cstream/data" \
+		PONY_SESSIONS_DIR="$T/cstream/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -s pre -p "new question" \
+		> "$T/cstream/out.txt" 2>&1
+) &
+_cs_pid=$!
+_i=0
+while [ "$_i" -lt 100 ]; do
+	grep -q 'SUMMARY-FIRST' "$T/cstream/out.txt" 2>/dev/null && break
+	sleep 0.05
+	_i=$((_i + 1))
+done
+if grep -q 'SUMMARY-FIRST' "$T/cstream/out.txt" 2>/dev/null && \
+	! grep -q 'SUMMARY-SECOND' "$T/cstream/out.txt" 2>/dev/null; then
+	ok "compact stream: first summary chunk shown before stream EOF"
+else
+	ko "compact stream: first summary chunk shown before stream EOF"
+fi
+: > "$T/cstream/go"
+wait "$_cs_pid"
+assert_contains "compact stream: full summary displayed" "$T/cstream/out.txt" "SUMMARY-FIRST-SECOND"
+assert_contains "compact stream: final answer displayed" "$T/cstream/out.txt" "FINAL-AFTER-SUMMARY"
+assert_contains "compact stream: summary persisted" "$_cssess" "SUMMARY-FIRST-SECOND"
+
+# ---------------------------------------------------------------------------
+section "e2e: parallel tool calls"
+
+mkdir -p "$T/par/conf" "$T/par/data/sessions" "$T/par/mock" "$T/par/proj" "$T/par/ktmp"
+cat > "$T/par/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="pm"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+EOF
+cat > "$T/par/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"running in parallel"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"p1","function":{"name":"exec","arguments":"{\"command\":\"sleep 0.5; printf PAR-A\"}"}}]}}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"p2","function":{"name":"exec","arguments":"{\"command\":\"sleep 0.5; printf PAR-B\"}"}}]}}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":2,"id":"p3","function":{"name":"write","arguments":"{\"path\":\"par1.txt\",\"content\":\"ONE-PAR\"}"}}]}}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":3,"id":"p4","function":{"name":"write","arguments":"{\"path\":\"par2.txt\",\"content\":\"TWO-PAR\"}"}}]}}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+data: [DONE]
+SSE
+cat > "$T/par/mock/002.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"PAR-DONE"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+_pt0=$(date +%s%3N)
+(
+	cd "$T/par/proj" || exit 1
+	TMPDIR="$T/par/ktmp" PONY_KEEP_TMP=1 PONY_HOME="$T/par/conf" \
+		PONY_DATA_DIR="$T/par/data" PONY_SESSIONS_DIR="$T/par/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/par/mock" \
+		-p "parallel" > "$T/par/out.txt" 2>&1
+)
+_pt_rc=$?
+_pt1=$(date +%s%3N)
+_pt_ms=$((_pt1 - _pt0))
+assert_eq "parallel: exit 0" "0" "$_pt_rc"
+assert_contains "parallel: final answer" "$T/par/out.txt" "PAR-DONE"
+_psess=$(ls "$T"/par/data/sessions/*.jsonl 2>/dev/null | head -1)
+assert_contains_fixed "parallel: first tool result" "$_psess" '"tool_call_id":"p1","content":"PAR-A"'
+assert_contains_fixed "parallel: second tool result" "$_psess" '"tool_call_id":"p2","content":"PAR-B"'
+_p1ln=$(grep -n '"tool_call_id":"p1"' "$_psess" 2>/dev/null | head -1 | cut -d: -f1)
+_p2ln=$(grep -n '"tool_call_id":"p2"' "$_psess" 2>/dev/null | head -1 | cut -d: -f1)
+if [ -n "$_p1ln" ] && [ -n "$_p2ln" ] && [ "$_p1ln" -lt "$_p2ln" ]; then
+	ok "parallel: results keep tool_calls order"
+else
+	ko "parallel: results keep tool_calls order"
+fi
+if [ "$_pt_ms" -lt 900 ]; then
+	ok "parallel: commands ran concurrently (${_pt_ms} ms for 2x500 ms)"
+else
+	ko "parallel: commands ran concurrently (${_pt_ms} ms for 2x500 ms)"
+fi
+assert_eq "parallel: write 1 content isolated" "ONE-PAR" "$(cat "$T/par/proj/par1.txt" 2>/dev/null)"
+assert_eq "parallel: write 2 content isolated" "TWO-PAR" "$(cat "$T/par/proj/par2.txt" 2>/dev/null)"
+
+# ---------------------------------------------------------------------------
+section "e2e: internal commands during a turn + deferred compact"
+
+mkdir -p "$T/int/conf" "$T/int/data/sessions" "$T/int/mock" "$T/int/proj" "$T/int/ktmp"
+cat > "$T/int/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m1"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+provider_register mp mock "" "" 0
+model_register m1 mp "wire1" 10000 100
+model_register m2 mp "wire2" 10000 100
+model_variant m1 low '{"reasoningEffort":"low"}'
+model_variant m1 high '{"reasoningEffort":"high"}'
+model_variant m2 low '{"reasoningEffort":"low"}'
+model_variant m2 high '{"reasoningEffort":"high"}'
+EOF
+cat > "$T/int/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"applying"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"i1","function":{"name":"pony","arguments":"{\"action\":\"variant\",\"value\":\"high\"}"}}]}}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"i2","function":{"name":"pony","arguments":"{\"action\":\"reload\"}"}}]}}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":2,"id":"i3","function":{"name":"pony","arguments":"{\"action\":\"model\",\"value\":\"m2\"}"}}]}}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":3,"id":"i4","function":{"name":"pony","arguments":"{\"action\":\"variant\",\"value\":\"high\"}"}}]}}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":4,"id":"i5","function":{"name":"pony","arguments":"{\"action\":\"mode\",\"value\":\"plan\"}"}}]}}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":5,"id":"i6","function":{"name":"pony","arguments":"{\"action\":\"command\",\"value\":\"/title Internal Title\"}"}}]}}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+data: [DONE]
+SSE
+cat > "$T/int/mock/002.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"INTERNAL-OK"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+(
+	cd "$T/int/proj" || exit 1
+	TMPDIR="$T/int/ktmp" PONY_KEEP_TMP=1 PONY_HOME="$T/int/conf" \
+		PONY_DATA_DIR="$T/int/data" PONY_SESSIONS_DIR="$T/int/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/int/mock" \
+		-p "switch internal" > "$T/int/out.txt" 2>&1
+)
+assert_eq "internal: exit 0" "0" "$?"
+assert_contains "internal: turn continues after commands" "$T/int/out.txt" "INTERNAL-OK"
+_isess=$(ls "$T"/int/data/sessions/*.jsonl 2>/dev/null | head -1)
+assert_contains_fixed "internal: variant applied in main shell" "$_isess" '"tool_call_id":"i1","content":"variant: high"'
+assert_contains "internal: reload result" "$_isess" '"tool_call_id":"i2","content":"reloaded: models=2'
+assert_contains_fixed "internal: model switch persisted" "$_isess" '"tool_call_id":"i3","content":"model: m2 (wire wire2, provider mp)"'
+assert_contains_fixed "internal: mode switch persisted" "$_isess" '"tool_call_id":"i5","content":"mode: plan"'
+assert_contains_fixed "internal: slash command title" "$_isess" '"tool_call_id":"i6","content":"title: Internal Title"'
+assert_contains_fixed "internal: title stored in meta" "$_isess" '"title":"Internal Title"'
+_ireq=$(ls -t "$T"/int/ktmp/pony.*/req.json 2>/dev/null | head -1)
+assert_contains "internal: next request uses switched model wire" "$_ireq" '"model":"wire2"'
+assert_contains "internal: next request uses variant params" "$_ireq" '"reasoning_effort":"high"'
+assert_contains "internal: next request uses plan mode" "$_ireq" 'Current mode: PLAN'
+
+mkdir -p "$T/ic/conf" "$T/ic/data/sessions" "$T/ic/mock" "$T/ic/proj"
+cat > "$T/ic/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+PONY_COMPACT="off"
+EOF
+cat > "$T/ic/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"compacting"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"cc","function":{"name":"pony","arguments":"{\"action\":\"compact\"}"}}]}}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+data: [DONE]
+SSE
+cat > "$T/ic/mock/002.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"DEFERRED-SUMMARY"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+cat > "$T/ic/mock/003.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"AFTER-COMPACT"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+(
+	cd "$T/ic/proj" || exit 1
+	PONY_HOME="$T/ic/conf" PONY_DATA_DIR="$T/ic/data" \
+		PONY_SESSIONS_DIR="$T/ic/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/ic/mock" \
+		-p "need compact" > "$T/ic/out.txt" 2>&1
+)
+assert_eq "internal compact: exit 0" "0" "$?"
+assert_contains "internal compact: header rendered" "$T/ic/out.txt" "Compaction"
+assert_contains "internal compact: summary displayed" "$T/ic/out.txt" "DEFERRED-SUMMARY"
+_icsum_n=$(grep -o 'DEFERRED-SUMMARY' "$T/ic/out.txt" 2>/dev/null | wc -l | tr -d ' ')
+assert_eq "internal compact: summary streamed once" "1" "$_icsum_n"
+assert_contains "internal compact: turn continues" "$T/ic/out.txt" "AFTER-COMPACT"
+_icsess=$(ls "$T"/ic/data/sessions/*.jsonl 2>/dev/null | head -1)
+assert_contains_fixed "internal compact: queued result" "$_icsess" '"tool_call_id":"cc","content":"compaction queued"'
+assert_contains "internal compact: summary stored" "$_icsess" "DEFERRED-SUMMARY"
+assert_contains "internal compact: final stored" "$_icsess" "AFTER-COMPACT"
+if grep -Fq '"role":"user","content":"need compact"' "$_icsess"; then
+	ko "internal compact: old messages dropped"
+else
+	ok "internal compact: old messages dropped"
+fi
+
+# ---------------------------------------------------------------------------
+section "e2e: rename, export/import sessions"
+
+mkdir -p "$T/ft/conf" "$T/ft/data/sessions" "$T/ft/mock" "$T/ft/proj"
+cat > "$T/ft/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+EOF
+cat > "$T/ft/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"FT-ANSWER"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+ft_run() {
+	(
+		cd "$T/ft/proj" || exit 1
+		PONY_HOME="$T/ft/conf" PONY_DATA_DIR="$T/ft/data" \
+			PONY_SESSIONS_DIR="$T/ft/data/sessions" \
+			$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/ft/mock" "$@"
+	)
+}
+ft_run -p "original prompt" > "$T/ft/out-orig.txt" 2>&1
+assert_eq "ft: initial session" "0" "$?"
+ft_run --list-sessions > "$T/ft/list1.txt" 2>&1
+assert_contains "ft: preview from first prompt" "$T/ft/list1.txt" "original prompt"
+_ftname=$(ls -1t "$T/ft/data/sessions"/*.jsonl | head -1 | sed 's#.*/##; s/\.jsonl$//')
+
+ft_run -s "$_ftname" --rename "Custom Title" < /dev/null > "$T/ft/out-ren.txt" 2>&1
+assert_eq "ft: rename exit 0" "0" "$?"
+ft_run --list-sessions > "$T/ft/list-ren.txt" 2>&1
+assert_contains "ft: renamed title in list" "$T/ft/list-ren.txt" "Custom Title"
+# empty title resets to automatic (first prompt) preview
+ft_run -s "$_ftname" --rename "" < /dev/null > "$T/ft/out-ren2.txt" 2>&1
+ft_run --list-sessions > "$T/ft/list-ren2.txt" 2>&1
+assert_contains "ft: reset title falls back to first prompt" "$T/ft/list-ren2.txt" "original prompt"
+
+# old session without title: explicit rename adds meta.title
+_oldsess="$T/ft/data/sessions/old-norename.jsonl"
+printf '%s\n' \
+	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z"}' \
+	'{"role":"user","content":"old session question"}' > "$_oldsess"
+ft_run -s old-norename --rename "Old Renamed" < /dev/null > "$T/ft/out-oldren.txt" 2>&1
+assert_contains "ft: rename adds title to old session" "$_oldsess" '"title":"Old Renamed"'
+
+# export to JSON, then import into a new directory (cwd override)
+ft_run --export "$_ftname" > "$T/ft/export.json" 2> "$T/ft/export.err"
+assert_eq "ft: export exit 0" "0" "$?"
+assert_contains_fixed "ft: export is a pony-session object" "$T/ft/export.json" '"type":"pony-session"'
+assert_contains_fixed "ft: export contains messages" "$T/ft/export.json" '"role":"assistant","content":"FT-ANSWER"'
+ft_run --sanitize --export "$_ftname" > "$T/ft/export-s.json" 2>&1
+assert_contains_fixed "ft: sanitized export redacts title" "$T/ft/export-s.json" '"title":"[redacted]"'
+assert_contains_fixed "ft: sanitized export redacts cwd" "$T/ft/export-s.json" '"cwd":"[redacted]"'
+
+ft_run --import "$T/ft/export.json" --directory "$T/ft/imported-dir" > "$T/ft/import.out" 2>&1
+assert_eq "ft: import exit 0" "0" "$?"
+assert_contains "ft: import reports session name" "$T/ft/import.out" "imported session:"
+if grep -qF '"cwd":"'"$T/ft/imported-dir"'"' "$T"/ft/data/sessions/*.jsonl 2>/dev/null; then
+	ok "ft: import applies --directory as cwd"
+else
+	ko "ft: import applies --directory as cwd"
+fi
+_impn=$(sed -n 's/^imported session: //p' "$T/ft/import.out" | head -1)
+if [ -n "$_impn" ] && [ -f "$T/ft/data/sessions/$_impn.jsonl" ]; then
+	case "$_impn" in
+		[0-9a-z][0-9a-z][0-9a-z][0-9a-z][0-9a-z][0-9a-z]) ok "ft: imported session name is 6 chars a-z0-9" ;;
+		*) ko "ft: imported session name is 6 chars a-z0-9 ($_impn)" ;;
+	esac
+	_msgs=$(grep -c '"role"' "$T/ft/data/sessions/$_impn.jsonl")
+	assert_eq "ft: imported session keeps messages" "2" "$_msgs"
+	ft_run --list-sessions > "$T/ft/list-imp.txt" 2>&1
+	assert_contains "ft: imported session preview" "$T/ft/list-imp.txt" "original prompt"
+else
+	ko "ft: imported session file exists"
+fi
+
+# JSONL import (plain saved session file) is accepted too
+printf '%s\n' \
+	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z","title":"jsonl-import-title"}' \
+	'{"role":"user","content":"jsonl-import-body"}' > "$T/ft/raw.jsonl"
+ft_run --import "$T/ft/raw.jsonl" > "$T/ft/import2.out" 2>&1
+assert_contains "ft: JSONL import accepted" "$T/ft/import2.out" "imported session:"
+ft_run --list-sessions > "$T/ft/list-jsonl.txt" 2>&1
+assert_contains "ft: JSONL imported preview" "$T/ft/list-jsonl.txt" "jsonl-import-ti"
+
+# invalid import fails cleanly
+ft_run --import "$T/ft/no-such-file.json" > "$T/ft/import-bad.out" 2>&1
+if [ "$?" -ne 0 ]; then ok "ft: missing import file rejected"; else ko "ft: missing import file rejected"; fi
+printf '%s\n' \
+	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z","title":"bad"}' \
+	'{"role":"bogus","content":"x"}' > "$T/ft/bad-role.jsonl"
+ft_run --import "$T/ft/bad-role.jsonl" > "$T/ft/import-role.out" 2>&1
+if [ "$?" -ne 0 ] && grep -q 'invalid role' "$T/ft/import-role.out"; then
+	ok "ft: import rejects invalid message role"
+else
+	ko "ft: import rejects invalid message role"
+fi
+
+# ---------------------------------------------------------------------------
+section "e2e: goal mode (reviewer loop)"
+
+mkdir -p "$T/goal/conf" "$T/goal/data/sessions" "$T/goal/mock" "$T/goal/proj"
+cat > "$T/goal/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_GOAL_MAX_ROUNDS=5
+EOF
+mk_turn() { # FILE CONTENT (may be multi-line)
+	_body=$(printf '%s' "$2" | LC_ALL=C awk '{ printf "%s%s", (NR > 1 ? sprintf("%c", 92) "n" : ""), $0 }')
+	printf 'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"%s"},"finish_reason":null}]}\ndata: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\ndata: [DONE]\n' \
+		"$_body" > "$1"
+}
+mk_turn "$T/goal/mock/001.sse" "working round 1"
+mk_turn "$T/goal/mock/002.sse" "VERDICT: continue
+REASON: tests not run yet
+NEXT: run the tests"
+mk_turn "$T/goal/mock/003.sse" "ran tests, all green"
+mk_turn "$T/goal/mock/004.sse" "VERDICT: done
+REASON: tests pass and goal is satisfied
+NEXT:"
+(
+	cd "$T/goal/proj" || exit 1
+	PONY_HOME="$T/goal/conf" PONY_DATA_DIR="$T/goal/data" \
+		PONY_SESSIONS_DIR="$T/goal/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/goal/mock" \
+		--goal "fix all tests" > "$T/goal/out.txt" 2>&1
+)
+assert_eq "goal: exit 0" "0" "$?"
+assert_contains "goal: rounds rendered" "$T/goal/out.txt" "goal round 2/5"
+assert_contains "goal: achieved note" "$T/goal/out.txt" "goal achieved"
+_gsess=$(ls "$T"/goal/data/sessions/*.jsonl 2>/dev/null | head -1)
+assert_contains "goal: status achieved in meta" "$_gsess" '"goal_status":"achieved"'
+assert_contains "goal: rounds persisted" "$_gsess" '"goal_rounds":2'
+assert_contains "goal: objective persisted" "$_gsess" '"goal":"fix all tests"'
+assert_contains "goal: title from objective" "$_gsess" '"title":"fix all tests"'
+assert_contains "goal: reviewer next step passed to agent" "$_gsess" "Next step: run the tests"
+_gmsgs=$(grep -c '"role"' "$_gsess")
+assert_eq "goal: two agent rounds persisted" "4" "$_gmsgs"
+
+# max rounds pauses the goal (reviewer keeps saying continue)
+mkdir -p "$T/goalmax/conf" "$T/goalmax/data/sessions" "$T/goalmax/mock" "$T/goalmax/proj"
+cat > "$T/goalmax/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_GOAL_MAX_ROUNDS=1
+EOF
+mk_turn "$T/goalmax/mock/001.sse" "round work"
+mk_turn "$T/goalmax/mock/002.sse" "VERDICT: continue
+REASON: still not done
+NEXT: more"
+(
+	cd "$T/goalmax/proj" || exit 1
+	PONY_HOME="$T/goalmax/conf" PONY_DATA_DIR="$T/goalmax/data" \
+		PONY_SESSIONS_DIR="$T/goalmax/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/goalmax/mock" \
+		--goal "endless goal" > "$T/goalmax/out.txt" 2>&1
+)
+_maxsess=$(ls "$T"/goalmax/data/sessions/*.jsonl 2>/dev/null | head -1)
+assert_contains "goal: max rounds pauses" "$_maxsess" '"goal_status":"paused"'
+assert_contains_fixed "goal: max rounds reason" "$_maxsess" 'max rounds (1) reached'
+
+# ---------------------------------------------------------------------------
+section "e2e: btw side question (not persisted)"
+
+mkdir -p "$T/btw/conf" "$T/btw/data/sessions" "$T/btw/mock" "$T/btw/proj"
+cat > "$T/btw/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+EOF
+cat > "$T/btw/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"SIDE-ANSWER"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+btw_run() {
+	(
+		cd "$T/btw/proj" || exit 1
+		PONY_HOME="$T/btw/conf" PONY_DATA_DIR="$T/btw/data" \
+			PONY_SESSIONS_DIR="$T/btw/data/sessions" \
+			$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/btw/mock" "$@"
+	)
+}
+btw_run -p "context question" > "$T/btw/out0.txt" 2>&1
+_bsess=$(ls "$T"/btw/data/sessions/*.jsonl 2>/dev/null | head -1)
+_bbefore=$(sha256sum "$_bsess" 2>/dev/null)
+btw_run -s latest --btw "what is this?" > "$T/btw/out.txt" 2>&1
+assert_eq "btw: exit 0" "0" "$?"
+assert_contains "btw: answer streamed" "$T/btw/out.txt" "SIDE-ANSWER"
+assert_contains "btw: note shown" "$T/btw/out.txt" "not saved"
+_bafter=$(sha256sum "$_bsess" 2>/dev/null)
+if [ "$_bbefore" = "$_bafter" ]; then
+	ok "btw: session file untouched"
+else
+	ko "btw: session file untouched"
+fi
+_bn=$(grep -c '"role"' "$_bsess")
+assert_eq "btw: session message count unchanged" "2" "$_bn"
+
+# ---------------------------------------------------------------------------
+section "unit: goal pause/clear"
+
+cat > "$T/unit-tmp/goal-test.sh" <<EOF
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"
+PN_TMP="$T/unit-tmp"
+export PN_AWK PN_TMP
+. "$PN_TEST_SRC/lib/session.sh"
+. "$PN_TEST_SRC/lib/goal.sh"
+tui_note() { :; }
+PONY_SESSIONS_DIR="$T/unit-tmp/gsessions"
+mkdir -p "\$PONY_SESSIONS_DIR"
+PN_SESSION_NAME=gt
+PN_SESSION_FILE="\$PONY_SESSIONS_DIR/gt.jsonl"
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z","title":""}' > "\$PN_SESSION_FILE"
+goal_load
+goal_set "test objective"
+goal_pause
+goal_show
+cp "\$PN_SESSION_FILE" "$T/unit-tmp/goal-paused.jsonl"
+goal_clear
+goal_show
+EOF
+$PN_SH "$T/unit-tmp/goal-test.sh" > "$T/unit-tmp/goal-test.out" 2>&1
+assert_contains_fixed "goal api: goal persisted while paused" "$T/unit-tmp/goal-paused.jsonl" '"goal":"test objective"'
+assert_contains_fixed "goal api: pause persisted in meta" "$T/unit-tmp/goal-paused.jsonl" '"goal_status":"paused"'
+assert_contains "goal api: pause status shown" "$T/unit-tmp/goal-test.out" "status: paused"
+assert_contains_fixed "goal api: clear empties meta goal" "$T/unit-tmp/gsessions/gt.jsonl" '"goal":""'
+assert_contains "goal api: clear shows none" "$T/unit-tmp/goal-test.out" "goal: none"
+
+# ---------------------------------------------------------------------------
+section "e2e: quiet mode + random 6-char session names"
+
+mkdir -p "$T/quiet/conf" "$T/quiet/data/sessions" "$T/quiet/mock" "$T/quiet/proj"
+cat > "$T/quiet/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="always"
+PONY_SKILLS="off"
+EOF
+cat > "$T/quiet/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"SECRET-THINK"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{"content":"INTERMEDIATE-TEXT"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"cq","function":{"name":"ls","arguments":"{\"path\":\".\"}"}}]}}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+data: [DONE]
+SSE
+cat > "$T/quiet/mock/002.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"FINAL-ONLY"},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+quiet_run() {
+	(
+		cd "$T/quiet/proj" || exit 1
+		PONY_HOME="$T/quiet/conf" PONY_DATA_DIR="$T/quiet/data" \
+			PONY_SESSIONS_DIR="$T/quiet/data/sessions" \
+			$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/quiet/mock" "$@"
+	)
+}
+quiet_run -q -p "quiet test" > "$T/quiet/out.txt" 2> "$T/quiet/err.txt"
+assert_eq "quiet: exit 0" "0" "$?"
+assert_eq "quiet: stdout is only final answer" "FINAL-ONLY" "$(cat "$T/quiet/out.txt")"
+if grep -qE 'SECRET-THINK|INTERMEDIATE-TEXT|thinking|iter | ls ' "$T/quiet/out.txt"; then
+	ko "quiet: no thinking/tools/intermediate output"
+else
+	ok "quiet: no thinking/tools/intermediate output"
+fi
+_esc_ch=$(printf '\033')
+if grep -qF "$_esc_ch" "$T/quiet/out.txt"; then
+	ko "quiet: no ANSI colors"
+else
+	ok "quiet: no ANSI colors"
+fi
+(
+	cd "$T/quiet/proj" || exit 1
+	PONY_QUIET=1 PONY_HOME="$T/quiet/conf" \
+		PONY_DATA_DIR="$T/quiet/data" \
+		PONY_SESSIONS_DIR="$T/quiet/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/quiet/mock" \
+		-p "quiet env" > "$T/quiet/out-env.txt" 2>&1
+)
+assert_eq "quiet: PONY_QUIET=1 works" "FINAL-ONLY" "$(cat "$T/quiet/out-env.txt")"
+_qnames=$(ls "$T/quiet/data/sessions"/*.jsonl 2>/dev/null | sed 's#.*/##; s/\.jsonl$//')
+assert_eq "session name: number of sessions" "2" "$(printf '%s\n' "$_qnames" | grep -c .)"
+_qbad=0
+for _qn in $_qnames; do
+	case "$_qn" in
+		[0-9a-z][0-9a-z][0-9a-z][0-9a-z][0-9a-z][0-9a-z]) ;;
+		*) _qbad=1 ;;
+	esac
+done
+if [ "$_qbad" = 0 ]; then ok "session name: all are 6-char a-z0-9 random ids"; else ko "session name: all are 6-char a-z0-9 random ids ($_qnames)"; fi
+
+# ---------------------------------------------------------------------------
+section "e2e: resume recent history, --exec, --no-session"
+
+mkdir -p "$T/res/conf" "$T/res/data/sessions" "$T/res/mock" "$T/res/proj"
+cat > "$T/res/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+EOF
+cat > "$T/res/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"NEXT-ANSWER"},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+printf '%s\n' \
+	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z","title":"recent test"}' \
+	'{"role":"user","content":"OLDEST-MESSAGE"}' \
+	'{"role":"assistant","content":"SECOND-MESSAGE"}' \
+	'{"role":"user","content":"THIRD-MESSAGE"}' \
+	'{"role":"assistant","content":"LATEST-MESSAGE"}' > "$T/res/data/sessions/123456.jsonl"
+(
+	cd "$T/res/proj" || exit 1
+	PONY_RESUME_TAIL=2 PONY_HOME="$T/res/conf" \
+		PONY_DATA_DIR="$T/res/data" \
+		PONY_SESSIONS_DIR="$T/res/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -s 123456 \
+		--mock-dir "$T/res/mock" -p "continue" > "$T/res/out.txt" 2>&1
+)
+assert_eq "resume history: exit 0" "0" "$?"
+assert_contains "resume history: header shown" "$T/res/out.txt" "last 2 of 4 messages"
+assert_contains "resume history: recent message shown" "$T/res/out.txt" "THIRD-MESSAGE"
+assert_contains "resume history: latest message shown" "$T/res/out.txt" "LATEST-MESSAGE"
+if grep -q 'OLDEST-MESSAGE' "$T/res/out.txt"; then
+	ko "resume history: only last N messages"
+else
+	ok "resume history: only last N messages"
+fi
+assert_contains "resume history: final answer still shown" "$T/res/out.txt" "NEXT-ANSWER"
+(
+	cd "$T/res/proj" || exit 1
+	PONY_RESUME_TAIL=2 PONY_HOME="$T/res/conf" \
+		PONY_DATA_DIR="$T/res/data" \
+		PONY_SESSIONS_DIR="$T/res/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -q -s 123456 \
+		--mock-dir "$T/res/mock" -p "continue" > "$T/res/out-q.txt" 2>&1
+)
+assert_eq "resume history: quiet gives only final answer" "NEXT-ANSWER" "$(cat "$T/res/out-q.txt")"
+
+# --exec runs a shell command and does not create a session
+mkdir -p "$T/execbench/proj"
+(
+	cd "$T/execbench/proj" || exit 1
+	PONY_HOME="$T/res/conf" PONY_DATA_DIR="$T/execbench/data" \
+		PONY_SESSIONS_DIR="$T/execbench/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --exec 'printf EXEC-OK; exit 7' \
+		> "$T/execbench/out.txt" 2>&1
+)
+_ex_rc=$?
+assert_eq "--exec: exit code propagated" "7" "$_ex_rc"
+assert_eq "--exec: command output printed" "EXEC-OK" "$(cat "$T/execbench/out.txt")"
+if [ -e "$T/execbench/data/sessions" ] && [ -n "$(ls "$T/execbench/data/sessions"/*.jsonl 2>/dev/null)" ]; then
+	ko "--exec: no session created"
+else
+	ok "--exec: no session created"
+fi
+
+# --no-session runs the agent without creating or modifying a session file
+mkdir -p "$T/nosession/proj"
+(
+	cd "$T/nosession/proj" || exit 1
+	PONY_HOME="$T/res/conf" PONY_DATA_DIR="$T/nosession/data" \
+		PONY_SESSIONS_DIR="$T/nosession/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --no-session \
+		--mock-dir "$T/res/mock" -p "ephemeral prompt" \
+		> "$T/nosession/out.txt" 2>&1
+)
+assert_eq "--no-session: exit 0" "0" "$?"
+assert_contains "--no-session: answer printed" "$T/nosession/out.txt" "NEXT-ANSWER"
+if [ -e "$T/nosession/data/sessions" ] && [ -n "$(ls "$T/nosession/data/sessions"/*.jsonl 2>/dev/null)" ]; then
+	ko "--no-session: no session file created"
+else
+	ok "--no-session: no session file created"
+fi
+_before_ns=$(sha256sum "$T/res/data/sessions/123456.jsonl" | awk '{print $1}')
+(
+	cd "$T/res/proj" || exit 1
+	PONY_HOME="$T/res/conf" PONY_DATA_DIR="$T/res/data" \
+		PONY_SESSIONS_DIR="$T/res/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -n -s 123456 \
+		--mock-dir "$T/res/mock" -p "ephemeral resume" \
+		> "$T/nosession/out-s.txt" 2>&1
+)
+_after_ns=$(sha256sum "$T/res/data/sessions/123456.jsonl" | awk '{print $1}')
+if [ "$_before_ns" = "$_after_ns" ]; then
+	ok "--no-session -s: existing session unchanged"
+else
+	ko "--no-session -s: existing session unchanged"
+fi
+
+# ---------------------------------------------------------------------------
+section "unit+e2e: /refresh and --follow"
+
+mkdir -p "$T/unit-tmp/rfsess"
+cat > "$T/unit-tmp/refresh-test.sh" <<EOF
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"
+PN_TMP="$T/unit-tmp"
+export PN_AWK PN_TMP
+. "$PN_TEST_SRC/lib/session.sh"
+compact_reset() { :; }
+PONY_SESSIONS_DIR="$T/unit-tmp/rfsess"
+PN_SESSION_NAME=777777
+PN_SESSION_FILE="\$PONY_SESSIONS_DIR/777777.jsonl"
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z","title":"rf"}' > "\$PN_SESSION_FILE"
+tail -n +2 "\$PN_SESSION_FILE" > "\$PN_TMP/messages.jsonl"
+printf '%s\n' '{"role":"user","content":"REMOTE-NEW-MSG"}' >> "\$PN_SESSION_FILE"
+session_refresh
+printf 'N=%s\n' "\$(msg_count)"
+EOF
+$PN_SH "$T/unit-tmp/refresh-test.sh" > "$T/unit-tmp/refresh-test.out" 2>&1
+assert_contains "refresh: shows new message from disk" "$T/unit-tmp/refresh-test.out" "REMOTE-NEW-MSG"
+assert_contains "refresh: reports added count" "$T/unit-tmp/refresh-test.out" "refreshed: 777777"
+assert_contains "refresh: local state updated" "$T/unit-tmp/refresh-test.out" "N=1"
+
+mkdir -p "$T/follow/conf" "$T/follow/data/sessions" "$T/follow/proj"
+cat > "$T/follow/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+EOF
+printf '%s\n' \
+	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z","title":"follow"}' \
+	'{"role":"user","content":"INITIAL-FOLLOW"}' > "$T/follow/data/sessions/555555.jsonl"
+(
+	cd "$T/follow/proj" || exit 1
+	PONY_FOLLOW_INTERVAL=0.05 PONY_HOME="$T/follow/conf" \
+		PONY_DATA_DIR="$T/follow/data" \
+		PONY_SESSIONS_DIR="$T/follow/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --follow 555555 \
+		> "$T/follow/out.txt" 2>&1
+) &
+_follow_pid=$!
+_i=0
+while [ "$_i" -lt 100 ]; do
+	grep -q 'INITIAL-FOLLOW' "$T/follow/out.txt" 2>/dev/null && break
+	sleep 0.05
+	_i=$((_i + 1))
+done
+if grep -q 'INITIAL-FOLLOW' "$T/follow/out.txt" 2>/dev/null; then
+	ok "follow: initial recent history shown"
+else
+	ko "follow: initial recent history shown"
+fi
+printf '%s\n' '{"role":"assistant","content":"REMOTE-FOLLOW-MSG"}' >> "$T/follow/data/sessions/555555.jsonl"
+_i=0
+while [ "$_i" -lt 100 ]; do
+	grep -q 'REMOTE-FOLLOW-MSG' "$T/follow/out.txt" 2>/dev/null && break
+	sleep 0.05
+	_i=$((_i + 1))
+done
+if grep -q 'REMOTE-FOLLOW-MSG' "$T/follow/out.txt" 2>/dev/null; then
+	ok "follow: appended message printed"
+else
+	ko "follow: appended message printed"
+fi
+kill "$_follow_pid" 2>/dev/null
+wait "$_follow_pid" 2>/dev/null
+# -f latest (short flag + latest alias, like -s latest)
+(
+	cd "$T/follow/proj" || exit 1
+	PONY_FOLLOW_INTERVAL=0.05 PONY_HOME="$T/follow/conf" \
+		PONY_DATA_DIR="$T/follow/data" \
+		PONY_SESSIONS_DIR="$T/follow/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -f latest \
+		> "$T/follow/out-latest.txt" 2>&1
+) &
+_follow_latest_pid=$!
+_i=0
+while [ "$_i" -lt 100 ]; do
+	grep -q 'REMOTE-FOLLOW-MSG' "$T/follow/out-latest.txt" 2>/dev/null && break
+	sleep 0.05
+	_i=$((_i + 1))
+done
+if grep -q 'REMOTE-FOLLOW-MSG' "$T/follow/out-latest.txt" 2>/dev/null; then
+	ok "follow: -f latest shows latest session"
+else
+	ko "follow: -f latest shows latest session"
+fi
+kill "$_follow_latest_pid" 2>/dev/null
+wait "$_follow_latest_pid" 2>/dev/null
+
+# ---------------------------------------------------------------------------
+section "e2e: compact session list with launch directory"
+
+mkdir -p "$T/slist/conf" "$T/slist/data/sessions" "$T/slist/proj" "$T/slist/fakehome"
+cat > "$T/slist/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+EOF
+printf '%s\n' \
+	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/slist/fakehome/proj"'","created":"2026-01-02T03:04:05Z","title":"second"}' \
+	'{"role":"user","content":"q1"}' \
+	'{"role":"assistant","content":"a1"}' > "$T/slist/data/sessions/aaa111.jsonl"
+printf '%s\n' \
+	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z","title":"first"}' \
+	'{"role":"user","content":"q0"}' > "$T/slist/data/sessions/bbb222.jsonl"
+TZ=UTC touch -t 202601010000 "$T/slist/data/sessions/bbb222.jsonl"
+TZ=UTC touch -t 202601020000 "$T/slist/data/sessions/aaa111.jsonl"
+(
+	cd "$T/slist/proj" || exit 1
+	HOME="$T/slist/fakehome" PONY_HOME="$T/slist/conf" \
+		PONY_DATA_DIR="$T/slist/data" \
+		PONY_SESSIONS_DIR="$T/slist/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --list-sessions-all
+) > "$T/slist/list.txt" 2>&1
+assert_contains_fixed "session list: index | id | title(15) | created | updated | msg_count | dir" \
+	"$T/slist/list.txt" "1 | aaa111 | $(printf '%-15s' second) | 2026-01-02 03:04 | 2026-01-02 00:00 | 2 | ~/proj"
+assert_contains_fixed "session list: second line with updated timestamp" \
+	"$T/slist/list.txt" "2 | bbb222 | $(printf '%-15s' first) | 2026-01-01 00:00 | 2026-01-01 00:00 | 1 | /tmp"
+if grep -q 'msgs' "$T/slist/list.txt"; then
+	ko "session list: no insignificant 'msgs' suffix"
+else
+	ok "session list: no insignificant 'msgs' suffix"
+fi
+(
+	cd "$T/slist/proj" || exit 1
+	HOME="$T/slist/fakehome" PONY_HOME="$T/slist/conf" \
+		PONY_DATA_DIR="$T/slist/data" \
+		PONY_SESSIONS_DIR="$T/slist/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -s 2 --rename "By Index" < /dev/null \
+		> "$T/slist/rename.txt" 2>&1
+)
+assert_contains "session list: -s 2 targets second (oldest) session" \
+	"$T/slist/data/sessions/bbb222.jsonl" '"title":"By Index"'
+# resume switches to the launch directory from meta.cwd
+mkdir -p "$T/slist/launch" "$T/slist/run" "$T/slist/mock"
+cat > "$T/slist/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"","tool_calls":[{"index":0,"id":"cp","function":{"name":"exec","arguments":"{\"command\":\"pwd\"}"}}]},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+data: [DONE]
+SSE
+cat > "$T/slist/mock/002.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"PWD-DONE"},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+printf '%s\n' \
+	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/slist/launch"'","created":"2026-01-03T00:00:00Z","title":"launch dir"}' \
+	'{"role":"user","content":"old"}' > "$T/slist/data/sessions/ccc333.jsonl"
+(
+	cd "$T/slist/run" || exit 1
+	HOME="$T/slist/fakehome" PONY_HOME="$T/slist/conf" \
+		PONY_DATA_DIR="$T/slist/data" \
+		PONY_SESSIONS_DIR="$T/slist/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -s ccc333 \
+		--mock-dir "$T/slist/mock" -p "where am i" \
+		> "$T/slist/chdir.txt" 2>&1
+)
+assert_contains_fixed "resume: switches to session launch directory" \
+	"$T/slist/data/sessions/ccc333.jsonl" "\"content\":\"$T/slist/launch"
+TZ=UTC touch -t 202601010000 "$T/slist/data/sessions/bbb222.jsonl"
+TZ=UTC touch -t 202601020000 "$T/slist/data/sessions/aaa111.jsonl"
+TZ=UTC touch -t 202601030000 "$T/slist/data/sessions/ccc333.jsonl"
+
+# /ls / --list-sessions show only sessions started in the current directory;
+# /lsa / --list-sessions-all show every session (same global indices)
+printf '%s\n' \
+	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/slist/proj"'","created":"2026-01-04T00:00:00Z","title":"here"}' \
+	'{"role":"user","content":"current dir"}' > "$T/slist/data/sessions/ddd444.jsonl"
+TZ=UTC touch -t 202601040000 "$T/slist/data/sessions/ddd444.jsonl"
+(
+	cd "$T/slist/proj" || exit 1
+	HOME="$T/slist/fakehome" PONY_HOME="$T/slist/conf" \
+		PONY_DATA_DIR="$T/slist/data" \
+		PONY_SESSIONS_DIR="$T/slist/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --list-sessions
+) > "$T/slist/list-cwd.txt" 2>&1
+assert_contains_fixed "list-sessions: only current-directory sessions" \
+	"$T/slist/list-cwd.txt" "1 | ddd444 | $(printf '%-15s' here) | 2026-01-04 00:00 | 2026-01-04 00:00 | 1 | $T/slist/proj"
+if grep -qE 'aaa111|bbb222|ccc333' "$T/slist/list-cwd.txt"; then
+	ko "list-sessions: hides other directories"
+else
+	ok "list-sessions: hides other directories"
+fi
+(
+	cd "$T/slist/proj" || exit 1
+	HOME="$T/slist/fakehome" PONY_HOME="$T/slist/conf" \
+		PONY_DATA_DIR="$T/slist/data" \
+		PONY_SESSIONS_DIR="$T/slist/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --list-sessions-all
+) > "$T/slist/list-all.txt" 2>&1
+assert_contains_fixed "list-sessions-all: keeps global index for current-dir session" \
+	"$T/slist/list-all.txt" "1 | ddd444 | $(printf '%-15s' here) | 2026-01-04 00:00 | 2026-01-04 00:00 | 1 | $T/slist/proj"
+assert_contains_fixed "list-sessions-all: includes sessions from other dirs" \
+	"$T/slist/list-all.txt" "3 | aaa111 | $(printf '%-15s' second) | 2026-01-02 03:04 | 2026-01-02 00:00 | 2 | ~/proj"
+
+# ---------------------------------------------------------------------------
+section "e2e: raw provider stream (--raw)"
+
+mkdir -p "$T/raw/conf" "$T/raw/data/sessions" "$T/raw/mock" "$T/raw/proj"
+cat > "$T/raw/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="always"
+PONY_SKILLS="off"
+EOF
+cat > "$T/raw/mock/001.sse" <<'SSE'
+data: {"id":"raw-1","choices":[{"index":0,"delta":{"role":"assistant","content":"RAW-ANSWER"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+raw_run() {
+	(
+		cd "$T/raw/proj" || exit 1
+		PONY_HOME="$T/raw/conf" PONY_DATA_DIR="$T/raw/data" \
+			PONY_SESSIONS_DIR="$T/raw/data/sessions" \
+			$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/raw/mock" "$@"
+	)
+}
+raw_run --raw -p "raw test" > "$T/raw/out.txt" 2> "$T/raw/err.txt"
+assert_eq "raw: exit 0" "0" "$?"
+if cmp -s "$T/raw/mock/001.sse" "$T/raw/out.txt"; then
+	ok "raw: stdout is verbatim provider stream"
+else
+	ko "raw: stdout is verbatim provider stream"
+fi
+if grep -qE 'iter |— .* ms|[0-9]+ ms' "$T/raw/out.txt"; then
+	ko "raw: no parsed stats/notes in output"
+else
+	ok "raw: no parsed stats/notes in output"
+fi
+_raw_esc=$(printf '\033')
+if grep -qF "$_raw_esc" "$T/raw/out.txt"; then
+	ko "raw: no ANSI colors"
+else
+	ok "raw: no ANSI colors"
+fi
+rm -rf "$T/raw/data/sessions"/*
+PONY_RAW=1 raw_run -p "raw env" > "$T/raw/out-env.txt" 2>&1
+if cmp -s "$T/raw/mock/001.sse" "$T/raw/out-env.txt"; then
+	ok "raw: PONY_RAW=1 enables raw output"
+else
+	ko "raw: PONY_RAW=1 enables raw output"
+fi
+
+# ---------------------------------------------------------------------------
+section "unit+e2e: model parameters and variants (opencode-style)"
+
+mkdir -p "$T/vunit"
+cat > "$T/vunit/variant-unit.sh" <<EOF
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"
+PN_TMP="$T/vunit"
+PONY_MODEL_CONTEXT=0 PONY_MODEL_OUTPUT=0 PONY_REQUEST_TIMEOUT=0
+PONY_MODEL=m PONY_PROVIDER=p
+export PN_AWK PN_TMP
+. "$PN_TEST_SRC/lib/llm.sh"
+. "$PN_TEST_SRC/lib/registry.sh"
+provider_register p openai "http://x.invalid/v1" "K" 0
+model_register m p "wire-m" 1000 100
+model_settings m '{"temperature":0.2,"reasoningEffort":"medium"}'
+model_body m '{"store":false}'
+model_variant m deep '{"reasoningEffort":"high","temperature":0.5}'
+model_variant m fast '{"reasoningEffort":"low","thinking":{"type":"enabled","budgetTokens":2048}}'
+model_variant_body m deep '{"extra":true}'
+model_register n p "wire-n" 1000 100
+model_settings n '{"temperature":0.7,"topP":0.9,"minP":0.1,"seed":42,"maxTokens":2048,"maxCompletionTokens":4096,"textVerbosity":"low"}'
+model_register a p "wire-a" 1000 100
+model_settings a '{"maxCompletionTokens":1234,"top_p":0.8}'
+model_register e p "wire-e" 1000 100
+model_variant_effort e
+printf 'ids=%s\n' "\$(model_variant_ids m | tr '\n' ',')"
+printf 'eids=%s\n' "\$(model_variant_ids e | tr '\n' ',')"
+PN_MODEL_VARIANT=""
+model_params_write "\$PN_TMP/p0.json"
+printf 'default=%s\n' "\$(cat "\$PN_TMP/p0.json")"
+PN_MODEL_VARIANT=deep
+model_params_write "\$PN_TMP/p1.json"
+printf 'deep=%s\n' "\$(cat "\$PN_TMP/p1.json")"
+PN_MODEL_VARIANT=fast
+model_params_write "\$PN_TMP/p2.json"
+printf 'fast=%s\n' "\$(cat "\$PN_TMP/p2.json")"
+config_switch_variant 1; printf 'idx1=%s\n' "\$PN_MODEL_VARIANT"
+config_switch_variant 2; printf 'idx2=%s\n' "\$PN_MODEL_VARIANT"
+config_switch_variant off; printf 'off=[%s]\n' "\$PN_MODEL_VARIANT"
+config_cycle_variant; printf 'cyc1=%s\n' "\$PN_MODEL_VARIANT"
+config_cycle_variant; printf 'cyc2=%s\n' "\$PN_MODEL_VARIANT"
+config_cycle_variant; printf 'cyc3=%s\n' "\$PN_MODEL_VARIANT"
+PONY_MODEL=n
+model_params_write "\$PN_TMP/n.json"
+printf 'n=%s\n' "\$(cat "\$PN_TMP/n.json")"
+PONY_MODEL=a
+PN_PROVIDER_KIND=anthropic
+model_params_write "\$PN_TMP/a.json"
+printf 'a=%s\n' "\$(cat "\$PN_TMP/a.json")"
+PONY_MODEL=e
+PN_PROVIDER_KIND=openai
+PN_MODEL_VARIANT=xhigh
+model_params_write "\$PN_TMP/e.json"
+printf 'e=%s\n' "\$(cat "\$PN_TMP/e.json")"
+EOF
+$PN_SH "$T/vunit/variant-unit.sh" > "$T/vunit/variant-unit.out" 2>&1
+assert_contains_fixed "variant: ids sorted" "$T/vunit/variant-unit.out" "ids=deep,fast,"
+assert_contains_fixed "variant: model settings mapped (reasoningEffort -> reasoning_effort)" \
+	"$T/vunit/variant-unit.out" '"temperature":0.2,"reasoning_effort":"medium","store":false'
+assert_contains_fixed "variant: variant overrides model and merges body" \
+	"$T/vunit/variant-unit.out" '"temperature":0.5,"reasoning_effort":"high","store":false,"extra":true'
+assert_contains_fixed "variant: thinking.budgetTokens -> budget_tokens" \
+	"$T/vunit/variant-unit.out" '"thinking":{"type":"enabled","budget_tokens":2048}'
+assert_contains_fixed "variant: switch by index 1" "$T/vunit/variant-unit.out" "idx1=deep"
+assert_contains_fixed "variant: switch by index 2" "$T/vunit/variant-unit.out" "idx2=fast"
+assert_contains_fixed "variant: off resets" "$T/vunit/variant-unit.out" "off=[]"
+assert_contains_fixed "variant: cycle wraps 1" "$T/vunit/variant-unit.out" "cyc1=deep"
+assert_contains_fixed "variant: cycle wraps 2" "$T/vunit/variant-unit.out" "cyc2=fast"
+assert_contains_fixed "variant: cycle wraps 3" "$T/vunit/variant-unit.out" "cyc3=deep"
+assert_contains_fixed "params: temperature/top_p/min_p/seed/textVerbosity mapped" \
+	"$T/vunit/variant-unit.out" '"temperature":0.7,"top_p":0.9,"min_p":0.1,"seed":42,"max_tokens":2048,"max_completion_tokens":4096,"verbosity":"low"'
+assert_contains_fixed "params: anthropic max_completion_tokens -> max_tokens" \
+	"$T/vunit/variant-unit.out" 'a={"max_tokens":1234,"top_p":0.8}' 
+assert_contains_fixed "variant: effort variants ordered low..off" \
+	"$T/vunit/variant-unit.out" "eids=low,medium,high,xhigh,off,"
+assert_contains_fixed "variant: xhigh maps to reasoning_effort xhigh" \
+	"$T/vunit/variant-unit.out" 'e={"reasoning_effort":"xhigh"}' 
+
+mkdir -p "$T/vt/conf" "$T/vt/data/sessions" "$T/vt/mock" "$T/vt/proj" "$T/vt/tmp"
+cat > "$T/vt/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="m"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+provider_register mp mock "http://127.0.0.1:9/v1/chat/completions" "" 5
+model_register m mp "wire-m" 1000 100
+model_settings m '{"temperature":0.2,"reasoningEffort":"medium"}'
+model_body m '{"store":false}'
+model_variant m deep '{"reasoningEffort":"high","temperature":0.5}'
+model_variant m fast '{"reasoningEffort":"low"}'
+model_variant_body m deep '{"extra":true}'
+EOF
+cat > "$T/vt/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"VOK"},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+vt_run() {
+	(
+		cd "$T/vt/proj" || exit 1
+		PONY_HOME="$T/vt/conf" PONY_DATA_DIR="$T/vt/data" \
+			PONY_SESSIONS_DIR="$T/vt/data/sessions" \
+			TMPDIR="$T/vt/tmp" PONY_KEEP_TMP=1 \
+			$PN_SH "$PN_TEST_SRC/bin/pony" "$@"
+	)
+}
+vt_run --list-variants > "$T/vt/lv.txt" 2>&1
+assert_contains_fixed "variant: --list-variants shows sorted variants" "$T/vt/lv.txt" "1 | deep"
+assert_contains_fixed "variant: --list-variants second entry" "$T/vt/lv.txt" "2 | fast"
+rm -rf "${T:?}"/vt/tmp/pony.*
+vt_run -m 'm#deep' --mock-dir "$T/vt/mock" -p hi > "$T/vt/deep.txt" 2>&1
+_reqv=$(ls -t "$T"/vt/tmp/pony.*/req.json 2>/dev/null | head -1)
+assert_contains_fixed "variant: model#variant sends merged params" "$_reqv" \
+	'"temperature":0.5,"reasoning_effort":"high","store":false,"extra":true'
+assert_contains_fixed "variant: model#variant wire id preserved" "$_reqv" '"model":"wire-m"'
+rm -rf "${T:?}"/vt/tmp/pony.*
+PONY_VARIANT=fast vt_run --mock-dir "$T/vt/mock" -p hi > "$T/vt/env.txt" 2>&1 || true
+_reqenv=$(ls -t "$T"/vt/tmp/pony.*/req.json 2>/dev/null | head -1)
+if [ -n "$_reqenv" ]; then
+	assert_contains_fixed "variant: PONY_VARIANT env selects variant" "$_reqenv" '"reasoning_effort":"low"'
+else
+	ko "variant: PONY_VARIANT env selects variant"
+fi
+rm -rf "${T:?}"/vt/tmp/pony.*
+vt_run --variant nope --mock-dir "$T/vt/mock" -p hi > "$T/vt/bad.txt" 2>&1
+assert_contains_fixed "variant: unknown variant is rejected" "$T/vt/bad.txt" "unknown variant: nope"
+rm -rf "${T:?}"/vt/tmp/pony.*
+
+# ---------------------------------------------------------------------------
+section "e2e: session deletion (--delete-session, /delete, /rm)"
+
+mkdir -p "$T/del/conf" "$T/del/data/sessions" "$T/del/proj"
+cat > "$T/del/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+EOF
+for _dn in aaa111 bbb222 ccc333; do
+	printf '%s\n' \
+		'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/del/proj"'","created":"2026-01-01T00:00:00Z","title":"'"$_dn"'"}' \
+		'{"role":"user","content":"hi"}' > "$T/del/data/sessions/$_dn.jsonl"
+done
+TZ=UTC touch -t 202601010000 "$T/del/data/sessions/aaa111.jsonl"
+TZ=UTC touch -t 202601020000 "$T/del/data/sessions/bbb222.jsonl"
+TZ=UTC touch -t 202601030000 "$T/del/data/sessions/ccc333.jsonl"
+del_run() {
+	(
+		cd "$T/del/proj" || exit 1
+		PONY_HOME="$T/del/conf" PONY_DATA_DIR="$T/del/data" \
+			PONY_SESSIONS_DIR="$T/del/data/sessions" \
+			$PN_SH "$PN_TEST_SRC/bin/pony" "$@"
+	)
+}
+del_run --delete-session bbb222 > "$T/del/out1.txt" 2>&1
+assert_eq "delete: exit 0" "0" "$?"
+assert_contains_fixed "delete: reports deleted session" "$T/del/out1.txt" "deleted session: bbb222"
+if [ ! -e "$T/del/data/sessions/bbb222.jsonl" ]; then
+	ok "delete: exact id file removed"
+else
+	ko "delete: exact id file removed"
+fi
+if [ -f "$T/del/data/sessions/aaa111.jsonl" ] && [ -f "$T/del/data/sessions/ccc333.jsonl" ]; then
+	ok "delete: other sessions kept"
+else
+	ko "delete: other sessions kept"
+fi
+del_run --delete-session 1 > "$T/del/out2.txt" 2>&1
+assert_contains_fixed "delete: index selects newest session" "$T/del/out2.txt" "deleted session: ccc333"
+del_run --delete-session aaa > "$T/del/out3.txt" 2>&1
+assert_contains_fixed "delete: unambiguous prefix works" "$T/del/out3.txt" "deleted session: aaa111"
+del_run --delete-session nope > "$T/del/out4.txt" 2>&1
+if [ "$?" -ne 0 ] && grep -q 'session not found: nope' "$T/del/out4.txt"; then
+	ok "delete: missing session fails cleanly"
+else
+	ko "delete: missing session fails cleanly"
+fi
+printf '%s\n' \
+	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/del/proj"'","created":"2026-01-04T00:00:00Z","title":"latest"}' \
+	'{"role":"user","content":"hi"}' > "$T/del/data/sessions/ddd444.jsonl"
+del_run --delete-session latest > "$T/del/out5.txt" 2>&1
+assert_contains_fixed "delete: latest works" "$T/del/out5.txt" "deleted session: ddd444"
+
+# ---------------------------------------------------------------------------
+section "unit: CLI argument validation (missing values)"
+
+_cli_bin="$PN_TEST_SRC/bin/pony"
+_cli_bad=0
+for _opt in -m --model --provider --api-base -k --key -p --prompt -s --session \
+	-c --conf --mock-dir --max-iter --limit --max-tool-calls --max-tokens --max-tokens-in --max-tokens-out --mode --rename --goal --btw \
+	--directory --delete-session --rm-session --delete --import --variant \
+	-e --exec; do
+	_out=$(PONY_HOME="$T/confhome" $PN_SH "$_cli_bin" "$_opt" 2>&1)
+	_rc=$?
+	if [ "$_rc" -ne 2 ] || ! printf '%s' "$_out" | grep -q "option requires an argument: $_opt"; then
+		_cli_bad=1
+		ko "cli: missing argument for $_opt (rc=$_rc, out=$_out)"
+	fi
+done
+[ "$_cli_bad" = 0 ] && ok "cli: all value options reject missing arguments cleanly"
+_out=$(PONY_HOME="$T/confhome" $PN_SH "$_cli_bin" --delete-session 2>&1)
+if printf '%s' "$_out" | grep -q 'shift'; then
+	ko "cli: --delete-session without id does not crash on shift"
+else
+	ok "cli: --delete-session without id does not crash on shift"
+fi
+
+# ---------------------------------------------------------------------------
+section "unit: glob, patch, todowrite, secrets, session search/read"
+
+mkdir -p "$T/newt/conf" "$T/newt/data/sessions" "$T/newt/tmp" "$T/newt/proj/src/x" "$T/newt/proj/docs" "$T/newt/proj/.hidden"
+printf 'ts-a\n' > "$T/newt/proj/src/x/b.ts"
+printf 'tsx\n' > "$T/newt/proj/src/x/c.tsx"
+printf 'py\n' > "$T/newt/proj/src/a.py"
+printf 'ts2\n' > "$T/newt/proj/src/a.ts"
+printf 'MD\n' > "$T/newt/proj/docs/readme.md"
+printf 'secret-txt\n' > "$T/newt/proj/.secret.txt"
+printf 'visible-txt\n' > "$T/newt/proj/visible.txt"
+printf 'alpha\nbeta\ngamma\n' > "$T/newt/proj/pfile.txt"
+printf 'del\n' > "$T/newt/proj/del.txt"
+printf 'old\n' > "$T/newt/proj/move.txt"
+cat > "$T/newt/unit.sh" <<'EOF'
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"
+PN_TMP="$T/newt/tmp"
+PONY_HOME="$T/newt/conf"
+PONY_DATA_DIR="$T/newt/data"
+PONY_SESSIONS_DIR="$T/newt/data/sessions"
+export PN_AWK PN_TMP PONY_HOME PONY_DATA_DIR PONY_SESSIONS_DIR
+. "$PN_TEST_SRC/lib/tools.sh"
+. "$PN_TEST_SRC/lib/skills.sh"
+. "$PN_TEST_SRC/lib/session.sh"
+. "$PN_TEST_SRC/lib/compact.sh"
+. "$PN_TEST_SRC/lib/llm.sh"
+PN_SESSION_NAME=cur
+PN_SESSION_FILE="$PONY_SESSIONS_DIR/cur.jsonl"
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/newt/proj"'","created":"2026-01-01T00:00:00Z","title":"cur"}' > "$PN_SESSION_FILE"
+cd "$T/newt/proj" || exit 1
+run() { _n=$1; _j=$2; printf '%s' "$_j" > "$PN_TMP/args.json"; "$_n" "$PN_TMP/args.json"; }
+
+echo '=== glob'
+run tool_glob '{"pattern":"**/*.ts"}'
+echo '=== glob-hidden-false'
+run tool_glob '{"pattern":"**/*.txt"}'
+echo '=== glob-hidden-true'
+run tool_glob '{"pattern":"**/*.txt","hidden":true}'
+echo '=== glob-limit'
+run tool_glob '{"pattern":"**/*.ts","limit":1}'
+echo '=== glob-badpath'
+run tool_glob '{"pattern":"*","path":"missing-dir"}'; echo "rc=$?"
+
+echo '=== patch'
+_pe=$(json_esc < "$T/newt/p.patch")
+printf '{"patchText":"%s"}' "$_pe" > "$PN_TMP/args.json"
+tool_patch "$PN_TMP/args.json"; echo "rc=$?"
+tail -n +1 pfile.txt sub/added.txt moved.txt 2>&1
+if [ -f del.txt ] || [ -f move.txt ]; then echo 'PATCH-LEFTOVER'; else echo 'PATCH-DELETED-OK'; fi
+echo '=== patch-bad'
+_bp=$(printf '%s\n' '*** Begin Patch' '*** Update File: pfile.txt' '@@' '-not-there' '+x' '*** End Patch')
+_be=$(printf '%s' "$_bp" | json_esc)
+printf '{"patchText":"%s"}' "$_be" > "$PN_TMP/args.json"
+tool_patch "$PN_TMP/args.json"; echo "rc=$?"
+echo '=== patch-too-large'
+_pe2=$(json_esc < "$T/newt/p.patch")
+printf '{"patchText":"%s"}' "$_pe2" > "$PN_TMP/args.json"
+PONY_PATCH_MAX=10 tool_patch "$PN_TMP/args.json"; echo "rc=$?"
+
+echo '=== todos'
+run tool_todowrite '{"todos":[{"content":"first","status":"completed"},{"content":"second","status":"in_progress"}]}'
+printf 'meta-todos='; head -n 1 "$PN_SESSION_FILE" | json_get todos; printf '\n'
+todos_prompt
+: > "$PN_TMP/todos.json"
+todos_load
+echo '=== todos-after-load'
+todos_prompt
+echo '=== todos-bad'
+run tool_todowrite '{"todos":[{"content":"x","status":"bogus"}]}'; echo "rc=$?"
+run tool_todowrite '{"todos":[]}'
+
+echo '=== secrets'
+MY_ENV_SECRET=envval
+export MY_ENV_SECRET
+run tool_request_secret '{"name":"MY_ENV_SECRET"}'
+unset MY_ENV_SECRET
+printf 'proj-secret-123\n' > "$PN_TMP/sec.in"
+PONY_SECRET_INPUT="$PN_TMP/sec.in" run tool_request_secret '{"name":"NEW_SECRET","scope":"project"}'
+printf 'NZ='; secrets_find NEW_SECRET; printf '\n'
+run tool_exec '{"command":"[ \"$NEW_SECRET\" = \"proj-secret-123\" ] && printf INJECTED"}'
+printf '\n'
+run tool_exec '{"command":"printf \"%s\" \"$NEW_SECRET\""}'
+printf '\n'
+run tool_request_secret '{"name":"bad-name"}'; echo "rc=$?"
+printf '%s\n' 'WEIRD=***' 'LONG=ABCDEF' > "$(secrets_global_file)"
+printf '%s\n' 'x***y ABCDEF' > "$PN_TMP/scrub.txt"
+secrets_scrub_file "$PN_TMP/scrub.txt"
+printf 'SCRUB=[%s]\n' "$(cat "$PN_TMP/scrub.txt")"
+printf '%s\n' 'SHARED=global-val' 'SECRET_ENV=stale' >> "$(secrets_global_file)"
+printf '%s\n' 'SHARED=proj-val' >> "$(secrets_file_for_scope project)"
+printf 'FIND_SHARED=[%s]\n' "$(secrets_find SHARED | tr '\t' ':')"
+SECRET_ENV=current; export SECRET_ENV; unset SHARED
+secrets_export_all
+printf 'EXP_SHARED=%s EXP_ENV=%s\n' "$SHARED" "$SECRET_ENV"
+echo '=== pony-stats'
+run tool_pony '{"action":"stats"}'
+
+echo '=== session-search-read'
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/newt/proj"'","created":"2026-01-01T00:00:00Z","title":"Searchable"}' '{"role":"user","content":"alpha NEEDLE-WORD"}' '{"role":"assistant","content":"beta NEEDLE-WORD twice"}' > "$PONY_SESSIONS_DIR/s1.jsonl"
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/other","created":"2026-01-01T00:00:00Z","title":"Other"}' '{"role":"user","content":"NEEDLE-WORD other"}' > "$PONY_SESSIONS_DIR/s2.jsonl"
+run tool_session_search '{"query":"NEEDLE-WORD","scope":"project"}'
+echo '--all--'
+run tool_session_search '{"query":"NEEDLE-WORD","scope":"all"}'
+echo '--list--'
+run tool_session_search '{"scope":"all","limit":5}'
+echo '--read-around--'
+run tool_session_read '{"sessionID":"s1","messageID":2,"direction":"around","limit":3}'
+echo '--read-before--'
+run tool_session_read '{"sessionID":"s1","messageID":2,"direction":"before","limit":1}'
+echo '--read-bad--'
+run tool_session_read '{"sessionID":"s1","messageID":99}'; echo "rc=$?"
+echo '--read-truncated--'
+PONY_SESSION_READ_MAX=12 run tool_session_read '{"sessionID":"s1"}'
+
+echo '--interrupt--'
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/other","created":"2026-01-01T00:00:00Z","title":"Other"}' > "$PONY_SESSIONS_DIR/other.jsonl"
+sleep 5 &
+_spid=$!
+printf '%s\n' "$_spid" > "$PONY_SESSIONS_DIR/other.jsonl.pid"
+run tool_session_interrupt '{"sessionID":"other"}'
+kill "$_spid" 2>/dev/null || :
+run tool_session_interrupt '{"sessionID":"cur"}'; echo "rc=$?"
+echo '=== session-meta-todos'
+grep -o '"todos":"[^"]*"' "$PN_SESSION_FILE" | head -1
+EOF
+# patch fixture plus timeout max test
+cat > "$T/newt/p.patch" <<'EOF'
+*** Begin Patch
+*** Update File: pfile.txt
+@@
+-beta
++BETA
+*** Add File: sub/added.txt
++added-content
+*** Delete File: del.txt
+*** Update File: move.txt
+*** Move to: moved.txt
+@@
+-old
++new
+*** End Patch
+EOF
+T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/newt/unit.sh" > "$T/newt/out.txt" 2>&1
+assert_contains_fixed "glob: matches **/*.ts" "$T/newt/out.txt" "src/x/b.ts"
+if grep -q 'src/a.py\|c.tsx' "$T/newt/out.txt"; then ko "glob: non-matching excluded"; else ok "glob: non-matching excluded"; fi
+_gh=$(sed -n '/=== glob-hidden-false/,/=== glob-hidden-true/p' "$T/newt/out.txt")
+if printf '%s' "$_gh" | grep -q '.secret.txt'; then ko "glob: hidden excluded by default"; else ok "glob: hidden excluded by default"; fi
+_ght=$(sed -n '/=== glob-hidden-true/,/=== glob-limit/p' "$T/newt/out.txt")
+if printf '%s' "$_ght" | grep -q '.secret.txt'; then ok "glob: hidden=true includes dotfiles"; else ko "glob: hidden=true includes dotfiles"; fi
+assert_contains "glob: limit truncation note" "$T/newt/out.txt" "truncated"
+assert_contains "glob: missing dir error" "$T/newt/out.txt" "not a directory"
+assert_contains_fixed "patch: update applied" "$T/newt/proj/pfile.txt" "BETA"
+assert_contains_fixed "patch: add applied" "$T/newt/proj/sub/added.txt" "added-content"
+assert_contains_fixed "patch: move applied" "$T/newt/proj/moved.txt" "new"
+assert_contains_fixed "patch: delete applied" "$T/newt/out.txt" "PATCH-DELETED-OK"
+assert_contains "patch: summary reported" "$T/newt/out.txt" "Updated: pfile.txt"
+assert_contains "patch: bad hunk rejected" "$T/newt/out.txt" "hunk does not match"
+assert_contains "patch: oversize patch rejected" "$T/newt/out.txt" "patchText too large"
+assert_contains "session read: output cap applied" "$T/newt/out.txt" "truncated:"
+assert_contains "todos: summary reported" "$T/newt/out.txt" "1 completed, 1 in progress"
+assert_contains_fixed "todos: prompt includes completed item" "$T/newt/out.txt" "- [x] first"
+assert_contains_fixed "todos: prompt includes in-progress item" "$T/newt/out.txt" "- [~] second"
+assert_contains_fixed "todos: persisted in session meta" "$T/newt/out.txt" 'meta-todos=[{"content":"first","status":"completed"}'
+assert_contains_fixed "todos: restored from session meta" "$T/newt/out.txt" "- [~] second"
+assert_contains "todos: invalid status rejected" "$T/newt/out.txt" "invalid status"
+assert_contains "todos: clear reported" "$T/newt/out.txt" "Todos cleared"
+assert_contains "secret: env already set" "$T/newt/out.txt" "MY_ENV_SECRET is already set (env scope)"
+assert_contains "secret: saved project scope" "$T/newt/out.txt" "NEW_SECRET is now set (project scope)"
+assert_contains_fixed "secret: stored in secret file" "$(ls "$T/newt/data/secrets"/project-*.env 2>/dev/null | head -1)" "NEW_SECRET=proj-secret-123"
+assert_contains "secret: injected into shell" "$T/newt/out.txt" "INJECTED"
+assert_contains "secret: scrubbed from output" "$T/newt/out.txt" "***"
+assert_contains "secret: invalid name rejected" "$T/newt/out.txt" "invalid environment variable name"
+assert_contains_fixed "secret: scrub handles *** secret without looping" "$T/newt/out.txt" "SCRUB=[x***y ***]"
+assert_contains_fixed "secret: project overrides global in lookup" "$T/newt/out.txt" "FIND_SHARED=[project:proj-val]"
+assert_contains_fixed "secret: export project-over-global, env-over-files" "$T/newt/out.txt" "EXP_SHARED=proj-val EXP_ENV=current"
+assert_contains_fixed "pony stats: max-tokens-in shown" "$T/newt/out.txt" "max-tokens-in: off"
+assert_contains_fixed "pony stats: max-tokens-out shown" "$T/newt/out.txt" "max-tokens-out: off"
+assert_contains "session search: finds matching session" "$T/newt/out.txt" "session s1 | Searchable"
+if sed -n '/=== session-search-read/,/--all--/p' "$T/newt/out.txt" | grep -q 'session s2'; then ko "session search: project scope filters cwd"; else ok "session search: project scope filters cwd"; fi
+if sed -n '/--all--/,/--list--/p' "$T/newt/out.txt" | grep -q 'session s2'; then ok "session search: all scope includes other cwd"; else ko "session search: all scope includes other cwd"; fi
+assert_contains "session search: lists sessions without query" "$T/newt/out.txt" "session s2 | Other"
+assert_contains_fixed "session read: around anchor" "$T/newt/out.txt" "[2] assistant"
+assert_contains_fixed "session read: before direction" "$T/newt/out.txt" "[1] user"
+assert_contains "session read: invalid anchor rejected" "$T/newt/out.txt" "invalid messageID"
+assert_contains "session interrupt: signals other session" "$T/newt/out.txt" "Interrupted session other"
+assert_contains "session interrupt: rejects current session" "$T/newt/out.txt" "cannot interrupt the current session"
+
+# ---------------------------------------------------------------------------
+section "unit: webfetch/websearch with fake curl"
+
+mkdir -p "$T/web/bin" "$T/web/data/sessions" "$T/web/tmp" "$T/web/proj" "$T/web/conf"
+cat > "$T/web/bin/curl" <<'EOF'
+#!/bin/sh
+out=""; url=""; prev=""
+for a in "$@"; do
+	if [ "$prev" = "-o" ]; then out=$a; prev=""; continue; fi
+	case "$a" in
+		-o) prev=-o ;;
+		http://* | https://*) url=$a ;;
+	esac
+done
+[ -n "$FAKE_CURL_LOG" ] && printf '%s\n' "$url" >> "$FAKE_CURL_LOG"
+case "$url" in
+	*search.test*)
+		printf '%s' '<div><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fex.com%2Fa&rut=1">Ex <b>A</b></a><a class="result__snippet">Snippet &amp; one</a></div><div><a class="result__a" href="https://ex.com/b">Ex B</a><a class="result__snippet">Snip B</a></div>' > "$out" ;;
+	*none.test*)
+		printf '%s' '<html><body>no results here</body></html>' > "$out" ;;
+	*fail.test*)
+		printf 'curl: (7) failed\n' >&2; exit 7 ;;
+	*)
+		printf '%s' '<html><body><h1>Title</h1><p>Hello &amp; world</p></body></html>' > "$out" ;;
+esac
+exit 0
+EOF
+chmod +x "$T/web/bin/curl"
+cat > "$T/web/unit.sh" <<'EOF'
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"; PN_TMP="$T/web/tmp"
+PONY_DATA_DIR="$T/web/data"; PONY_SESSIONS_DIR="$T/web/data/sessions"; PONY_HOME="$T/web/conf"
+export PN_AWK PN_TMP PONY_DATA_DIR PONY_SESSIONS_DIR PONY_HOME
+PATH="$T/web/bin:$PATH"
+export PATH
+. "$PN_TEST_SRC/lib/tools.sh"
+cd "$T/web/proj" || exit 1
+run() { _n=$1; _j=$2; printf '%s' "$_j" > "$PN_TMP/args.json"; "$_n" "$PN_TMP/args.json"; }
+echo '=== wf-md'
+run tool_webfetch '{"url":"http://x.test/page"}'
+echo '=== wf-html'
+run tool_webfetch '{"url":"http://x.test/page","format":"html"}' | head -2
+echo '=== wf-bad'
+run tool_webfetch '{"url":"ftp://x.test/a"}'; echo "rc=$?"
+run tool_webfetch '{"url":"http://user:pass@x.test/a"}'; echo "rc=$?"
+echo '=== wf-fail'
+run tool_webfetch '{"url":"http://fail.test/a"}'; echo "rc=$?"
+echo '=== ws'
+FAKE_CURL_LOG="$PN_TMP/ws.log" PONY_WEBSEARCH_URL='http://search.test/?q={query}' run tool_websearch '{"query":"hello world"}'
+echo '=== ws-none'
+PONY_WEBSEARCH_URL='http://none.test/?q={query}' run tool_websearch '{"query":"zzz"}'
+EOF
+T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/web/unit.sh" > "$T/web/out.txt" 2>&1
+assert_contains "webfetch: HTML converted to text" "$T/web/out.txt" "Hello & world"
+assert_contains "webfetch: html format preserved" "$T/web/out.txt" "<html><body>"
+assert_contains "webfetch: rejects non-http URL" "$T/web/out.txt" "URL must use http:// or https://"
+assert_contains "webfetch: rejects credentials" "$T/web/out.txt" "must not include credentials"
+assert_contains "webfetch: reports network error" "$T/web/out.txt" "webfetch failed"
+assert_contains "websearch: parses titles and urls" "$T/web/out.txt" "Ex A"
+assert_contains "websearch: decodes uddg url" "$T/web/out.txt" "https://ex.com/a"
+assert_contains "websearch: includes snippets" "$T/web/out.txt" "Snippet & one"
+assert_contains_fixed "websearch: query is url-encoded" "$T/web/tmp/ws.log" "hello+world"
+assert_contains "websearch: empty result message" "$T/web/out.txt" "No search results found"
+
+# ---------------------------------------------------------------------------
+section "unit+e2e: background jobs, cancel, deferred results"
+
+mkdir -p "$T/bg/data/sessions" "$T/bg/tmp" "$T/bg/conf" "$T/bg/proj" "$T/bg/mock"
+cat > "$T/bg/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+EOF
+cat > "$T/bg/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"start bg"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"b1","function":{"name":"exec","arguments":"{\"command\":\"sleep 0.2; printf BGDONE\",\"background\":true}"}}]}}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"b2","function":{"name":"exec","arguments":"{\"command\":\"sleep 0.5; printf WAITDONE\"}"}}]}}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+data: [DONE]
+SSE
+cat > "$T/bg/mock/002.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"AFTER-BG"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+(
+	cd "$T/bg/proj" || exit 1
+	PONY_HOME="$T/bg/conf" PONY_DATA_DIR="$T/bg/data" PONY_SESSIONS_DIR="$T/bg/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/bg/mock" -p "go bg" > "$T/bg/out.txt" 2>&1
+)
+assert_eq "bg e2e: exit 0" "0" "$?"
+_bgsess=$(ls "$T"/bg/data/sessions/*.jsonl 2>/dev/null | head -1)
+assert_contains "bg e2e: background started message" "$_bgsess" "started in the background: id=bg_"
+assert_contains_fixed "bg e2e: deferred result delivered in-turn" "$_bgsess" "<background-result kind="
+assert_contains "bg e2e: deferred output present" "$_bgsess" "BGDONE"
+assert_contains "bg e2e: model continued after result" "$T/bg/out.txt" "AFTER-BG"
+
+cat > "$T/bg/unit.sh" <<'EOF'
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"; PN_TMP="$T/bg/tmp"
+PONY_DATA_DIR="$T/bg/data"; PONY_SESSIONS_DIR="$T/bg/data/sessions"; PONY_HOME="$T/bg/conf"
+export PN_AWK PN_TMP PONY_DATA_DIR PONY_SESSIONS_DIR PONY_HOME
+. "$PN_TEST_SRC/lib/tools.sh"
+. "$PN_TEST_SRC/lib/session.sh"
+. "$PN_TEST_SRC/lib/compact.sh"
+PN_SESSION_NAME=bgtest
+PN_SESSION_FILE="$PONY_SESSIONS_DIR/bgtest.jsonl"
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z"}' > "$PN_SESSION_FILE"
+: > "$PN_TMP/messages.jsonl"
+cd "$T/bg/proj" || exit 1
+run() { _n=$1; _j=$2; printf '%s' "$_j" > "$PN_TMP/args.json"; "$_n" "$PN_TMP/args.json"; }
+echo '=== fg'
+run tool_exec '{"command":"printf FG"}'; echo " rc=$?"
+echo '=== bg-start'
+_bgo=$(run tool_exec '{"command":"printf BGDONE","background":true}')
+printf '%s\n' "$_bgo" | head -1
+_id=$(printf '%s\n' "$_bgo" | sed -n 's/.*id=\(bg_[a-z0-9]*\).*/\1/p' | head -1)
+_i=0; while [ ! -f "$PONY_DATA_DIR/bg/$_id/rc" ] && [ "$_i" -lt 50 ]; do sleep 0.05; _i=$((_i + 1)); done
+bg_collect; echo "collected=$PN_BG_COLLECTED"
+grep -o '<background-result[^"]*' "$PN_TMP/messages.jsonl" | head -1
+bg_collect; echo "collected2=$PN_BG_COLLECTED"
+echo '=== cancel'
+_cout=$(run tool_exec '{"command":"sleep 5; printf NEVER","background":true}')
+_cid=$(printf '%s\n' "$_cout" | sed -n 's/.*id=\(bg_[a-z0-9]*\).*/\1/p' | head -1)
+_cpid=$(cat "$PONY_DATA_DIR/bg/$_cid/pid" 2>/dev/null)
+run tool_cancel "{\"ids\":[\"$_cid\"]}"
+_i=0
+while kill -0 "$_cpid" 2>/dev/null && [ "$_i" -lt 20 ]; do sleep 0.05; _i=$((_i + 1)); done
+if kill -0 "$_cpid" 2>/dev/null; then echo "CANCEL-CHILD-ALIVE"; else echo "CANCEL-CHILD-DEAD"; fi
+bg_collect; echo "cancel-collected=$PN_BG_COLLECTED"
+echo '=== cancel-missing'
+run tool_cancel '{"ids":["bg_nope"]}'
+echo '=== cancel-finished'
+_fout=$(run tool_exec '{"command":"printf FAST","background":true}')
+_fid=$(printf '%s\n' "$_fout" | sed -n 's/.*id=\(bg_[a-z0-9]*\).*/\1/p' | head -1)
+_i=0; while [ ! -f "$PONY_DATA_DIR/bg/$_fid/rc" ] && [ "$_i" -lt 50 ]; do sleep 0.05; _i=$((_i + 1)); done
+run tool_cancel "{\"ids\":[\"$_fid\"]}"
+echo '=== bg-output-cap'
+_bco=$(PONY_EXEC_MAX=5 run tool_exec '{"command":"printf 0123456789","background":true}')
+_bcid=$(printf '%s\n' "$_bco" | sed -n 's/.*id=\(bg_[a-z0-9]*\).*/\1/p' | head -1)
+_i=0; while [ ! -f "$PONY_DATA_DIR/bg/$_bcid/rc" ] && [ "$_i" -lt 50 ]; do sleep 0.05; _i=$((_i + 1)); done
+printf 'bgcap-size=%s\n' "$(wc -c < "$PONY_DATA_DIR/bg/$_bcid/out" | tr -d ' ')"
+bg_collect || :
+echo '=== timeout-move'
+_tout=$(run tool_exec '{"command":"sleep 1.3; printf LATE","timeout":1}')
+printf '%s\n' "$_tout"
+_tid=$(printf '%s\n' "$_tout" | sed -n 's/.*id=\(bg_[a-z0-9]*\).*/\1/p' | head -1)
+_i=0; while [ ! -f "$PONY_DATA_DIR/bg/$_tid/rc" ] && [ "$_i" -lt 60 ]; do sleep 0.05; _i=$((_i + 1)); done
+bg_collect; echo "timeout-collected=$PN_BG_COLLECTED"
+grep -o 'LATE' "$PN_TMP/messages.jsonl" | head -1
+EOF
+T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/bg/unit.sh" > "$T/bg/unit.out" 2>&1
+assert_contains "bg: foreground command still works" "$T/bg/unit.out" "FG"
+assert_contains "bg: background start reports id" "$T/bg/unit.out" "started in the background: id=bg_"
+assert_contains "bg: collect delivers result once" "$T/bg/unit.out" "collected=1"
+assert_contains "bg: second collect has nothing" "$T/bg/unit.out" "collected2=0"
+assert_contains "bg: cancel reports cancelled" "$T/bg/unit.out" "Cancelled bg_"
+assert_contains "bg: cancel kills child process" "$T/bg/unit.out" "CANCEL-CHILD-DEAD"
+assert_contains "bg: cancelled job sends no notification" "$T/bg/unit.out" "cancel-collected=0"
+assert_contains "bg: missing job reported" "$T/bg/unit.out" "No running background work with id bg_nope"
+assert_contains "bg: finished job reported" "$T/bg/unit.out" "had already finished"
+assert_contains "bg: background output capped while writing" "$T/bg/unit.out" "bgcap-size=5"
+assert_contains "bg: timeout moves foreground command to background" "$T/bg/unit.out" "moved to the background: id=bg_"
+assert_contains "bg: timeout result delivered later" "$T/bg/unit.out" "timeout-collected=1"
+
+# ---------------------------------------------------------------------------
+section "e2e: iteration limit stops after complete batches"
+
+mkdir -p "$T/lim/conf" "$T/lim/data/sessions" "$T/lim/mock" "$T/lim/proj"
+cat > "$T/lim/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+PONY_MAX_ITER="off"
+EOF
+for _li in 1 2 3 4; do
+	cat > "$T/lim/mock/00${_li}.sse" <<SSE
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"LIMSTEP${_li}"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"lc${_li}","function":{"name":"exec","arguments":"{\"command\":\"printf LTOOL${_li}\"}"}}]}}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+data: [DONE]
+SSE
+done
+(
+	cd "$T/lim/proj" || exit 1
+	PONY_HOME="$T/lim/conf" PONY_DATA_DIR="$T/lim/data" \
+		PONY_SESSIONS_DIR="$T/lim/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --limit 2 --mock-dir "$T/lim/mock" \
+		-p "limit test" > "$T/lim/out.txt" 2>&1
+)
+assert_eq "limit: exit 0" "0" "$?"
+assert_contains "limit: stop note shown" "$T/lim/out.txt" "max iterations (2)"
+if grep -q 'LIMSTEP3' "$T/lim/out.txt"; then
+	ko "limit: third LLM iteration not called"
+else
+	ok "limit: third LLM iteration not called"
+fi
+_limsess=$(ls "$T"/lim/data/sessions/*.jsonl 2>/dev/null | head -1)
+_limt1=$(grep -c '"tool_call_id":"lc1"' "$_limsess" 2>/dev/null)
+_limt2=$(grep -c '"tool_call_id":"lc2"' "$_limsess" 2>/dev/null)
+_limt3=$(grep -c '"tool_call_id":"lc3"' "$_limsess" 2>/dev/null)
+assert_eq "limit: first batch executed" "1" "$_limt1"
+assert_eq "limit: second batch executed" "1" "$_limt2"
+assert_eq "limit: no dangling third tool result" "0" "$_limt3"
+if grep -q '"tool_calls":\[{"id":"lc2"' "$_limsess" && grep -q '"tool_call_id":"lc2"' "$_limsess"; then
+	ok "limit: second tool_call has matching result"
+else
+	ko "limit: second tool_call has matching result"
+fi
+
+# ---------------------------------------------------------------------------
+section "e2e: max-tool-calls stops after reaching the limit"
+
+mkdir -p "$T/tclim/conf" "$T/tclim/data/sessions" "$T/tclim/mock" "$T/tclim/proj"
+cat > "$T/tclim/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+PONY_MAX_TOOL_CALLS="off"
+EOF
+for _ti in 1 2 3; do
+	cat > "$T/tclim/mock/00${_ti}.sse" <<SSE
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"TSTEP${_ti}"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"tc${_ti}","function":{"name":"exec","arguments":"{\"command\":\"printf TTOOL${_ti}\"}"}}]}}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+data: [DONE]
+SSE
+done
+(
+	cd "$T/tclim/proj" || exit 1
+	PONY_HOME="$T/tclim/conf" PONY_DATA_DIR="$T/tclim/data" \
+		PONY_SESSIONS_DIR="$T/tclim/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --max-tool-calls 1 --mock-dir "$T/tclim/mock" \
+		-p "tool-call limit test" > "$T/tclim/out.txt" 2>&1
+)
+assert_eq "max-tool-calls: exit 0" "0" "$?"
+assert_contains "max-tool-calls: stop note shown" "$T/tclim/out.txt" "max tool calls (1)"
+if grep -q 'TSTEP2' "$T/tclim/out.txt"; then
+	ko "max-tool-calls: second LLM iteration not called"
+else
+	ok "max-tool-calls: second LLM iteration not called"
+fi
+
+# ---------------------------------------------------------------------------
+section "e2e: max-tokens limit and priority"
+
+mkdir -p "$T/toklim/conf" "$T/toklim/data/sessions" "$T/toklim/mock" "$T/toklim/proj" "$T/toklim/tmp"
+cat > "$T/toklim/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+PONY_MAX_ITER="off"
+PONY_MAX_TOOL_CALLS="off"
+PONY_MAX_TOKENS="off"
+EOF
+cat > "$T/toklim/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"CAP"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"tk1","function":{"name":"exec","arguments":"{\"command\":\"printf TTOOL\"}"}}]}}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"length","usage":{"prompt_tokens":5,"completion_tokens":1}}]}
+data: [DONE]
+SSE
+cat > "$T/toklim/mock/002.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"SHOULD-NOT-APPEAR"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+(
+	cd "$T/toklim/proj" || exit 1
+	TMPDIR="$T/toklim/tmp" PONY_KEEP_TMP=1 \
+		PONY_HOME="$T/toklim/conf" PONY_DATA_DIR="$T/toklim/data" \
+		PONY_SESSIONS_DIR="$T/toklim/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --max-tokens-out 1 --max-tool-calls 1 \
+		--max-iter 1 --mock-dir "$T/toklim/mock" \
+		-p "token limit test" > "$T/toklim/out.txt" 2>&1
+)
+assert_eq "max-tokens-out: exit 0" "0" "$?"
+assert_contains "max-tokens-out: stop note shown" "$T/toklim/out.txt" "max tokens out (1)"
+assert_contains "max-tokens-out: priority over tool calls/iter" "$T/toklim/out.txt" "max tokens out (1)"
+if grep -q 'max tool calls\|max iterations\|SHOULD-NOT-APPEAR' "$T/toklim/out.txt"; then
+	ko "max-tokens-out: higher priority than other limits"
+else
+	ok "max-tokens-out: higher priority than other limits"
+fi
+_tokreq=$(ls -t "$T"/toklim/tmp/pony.*/req.json 2>/dev/null | head -1)
+assert_contains "max-tokens-out: max_tokens sent in request" "$_tokreq" '"max_tokens":1'
+
+# finish_reason=length alone stops generation and an explicit limit overrides
+# model maxTokens/max_completion_tokens parameters
+mkdir -p "$T/tokfin/conf" "$T/tokfin/data/sessions" "$T/tokfin/mock" "$T/tokfin/proj" "$T/tokfin/tmp"
+cat > "$T/tokfin/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+model_settings "m" '{"maxTokens":99,"maxCompletionTokens":77}'
+EOF
+cat > "$T/tokfin/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"FINISH-LENGTH"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"length","usage":{"prompt_tokens":5,"completion_tokens":2}}]}
+data: [DONE]
+SSE
+(
+	cd "$T/tokfin/proj" || exit 1
+	TMPDIR="$T/tokfin/tmp" PONY_KEEP_TMP=1 \
+		PONY_HOME="$T/tokfin/conf" PONY_DATA_DIR="$T/tokfin/data" \
+		PONY_SESSIONS_DIR="$T/tokfin/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --max-tokens-out 100 \
+		--mock-dir "$T/tokfin/mock" -p "finish length test" \
+		> "$T/tokfin/out.txt" 2>&1
+)
+assert_contains "max-tokens-out: finish_reason=length stops" "$T/tokfin/out.txt" "max tokens out (100)"
+_tokfinreq=$(ls -t "$T"/tokfin/tmp/pony.*/req.json 2>/dev/null | head -1)
+assert_contains "max-tokens-out: limit overrides model maxTokens" "$_tokfinreq" '"max_tokens":100'
+if grep -q '"max_tokens":99\|"max_completion_tokens":77' "$_tokfinreq"; then
+	ko "max-tokens-out: model token params dropped for explicit limit"
+else
+	ok "max-tokens-out: model token params dropped for explicit limit"
+fi
+
+# ---------------------------------------------------------------------------
+section "e2e: max-tokens-in limit and priority"
+
+mkdir -p "$T/tinlim/conf" "$T/tinlim/data/sessions" "$T/tinlim/mock" "$T/tinlim/proj"
+cat > "$T/tinlim/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+PONY_MAX_TOKENS_IN="off"
+PONY_MAX_TOKENS_OUT="off"
+PONY_MAX_TOOL_CALLS="off"
+PONY_MAX_ITER="off"
+EOF
+cat > "$T/tinlim/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"IN-STEP"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+(
+	cd "$T/tinlim/proj" || exit 1
+	PONY_HOME="$T/tinlim/conf" PONY_DATA_DIR="$T/tinlim/data" \
+		PONY_SESSIONS_DIR="$T/tinlim/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --max-tokens-in 1 --max-tokens-out 1 \
+		--max-tool-calls 1 --max-iter 1 --mock-dir "$T/tinlim/mock" \
+		-p "input token limit test" > "$T/tinlim/out.txt" 2>&1
+)
+assert_eq "max-tokens-in: exit 0" "0" "$?"
+assert_contains "max-tokens-in: stop note shown" "$T/tinlim/out.txt" "max tokens in (1)"
+if grep -q 'IN-STEP\|max tokens out\|max tool calls\|max iterations' "$T/tinlim/out.txt"; then
+	ko "max-tokens-in: stops before generation with highest priority"
+else
+	ok "max-tokens-in: stops before generation with highest priority"
+fi
+_tinsess=$(ls "$T"/tinlim/data/sessions/*.jsonl 2>/dev/null | head -1)
+_incount=$(grep -c '"role":"assistant"' "$_tinsess" 2>/dev/null)
+assert_eq "max-tokens-in: no assistant message generated" "0" "$_incount"
+
+# provider usage (prompt_tokens) is checked after generation too
+mkdir -p "$T/tinpost/conf" "$T/tinpost/data/sessions" "$T/tinpost/mock" "$T/tinpost/proj"
+cat > "$T/tinpost/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+PONY_MAX_TOKENS_IN="off"
+PONY_MAX_TOKENS_OUT="off"
+PONY_MAX_TOOL_CALLS="off"
+PONY_MAX_ITER="off"
+EOF
+cat > "$T/tinpost/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"USED-IN"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop","usage":{"prompt_tokens":200000,"completion_tokens":5}}]}
+data: [DONE]
+SSE
+(
+	cd "$T/tinpost/proj" || exit 1
+	PONY_HOME="$T/tinpost/conf" PONY_DATA_DIR="$T/tinpost/data" \
+		PONY_SESSIONS_DIR="$T/tinpost/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --max-tokens-in 100000 --max-tokens-out 1 \
+		--max-tool-calls 1 --max-iter 1 --mock-dir "$T/tinpost/mock" \
+		-p "input token usage test" > "$T/tinpost/out.txt" 2>&1
+)
+assert_contains "max-tokens-in: provider usage stops after response" "$T/tinpost/out.txt" "max tokens in (100000)"
+if grep -q 'max tokens out\|max tool calls\|max iterations' "$T/tinpost/out.txt"; then
+	ko "max-tokens-in: provider usage has highest priority"
+else
+	ok "max-tokens-in: provider usage has highest priority"
+fi
+_tinpostsess=$(ls "$T"/tinpost/data/sessions/*.jsonl 2>/dev/null | head -1)
+assert_eq "max-tokens-in: post-usage assistant message persisted" "1" \
+	"$(grep -c '"role":"assistant"' "$_tinpostsess" 2>/dev/null)"
+
+# ---------------------------------------------------------------------------
+section "unit: limits request scope and btw submit routing"
+
+mkdir -p "$T/limunit/tmp" "$T/limunit/mock"
+cat > "$T/limunit/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"ONE"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+cp "$T/limunit/mock/001.sse" "$T/limunit/mock/002.sse"
+cat > "$T/limunit/test.sh" <<EOF
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+. "$PN_TEST_SRC/lib/mode.sh"
+. "$PN_TEST_SRC/lib/llm.sh"
+. "$PN_TEST_SRC/lib/tui.sh"
+. "$PN_TEST_SRC/lib/agent.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"
+PN_TMP="$T/limunit/tmp"
+PN_PROVIDER_KIND=mock
+PONY_PROVIDER=mock
+PONY_MODEL=m
+PONY_SYSTEM_PROMPT=sys
+PONY_AGENTS=off
+PONY_SKILLS=off
+PONY_COMPACT=off
+PONY_MOCK_DIR="$T/limunit/mock"
+PONY_MAX_TOKENS_IN=off
+PONY_MAX_TOKENS_OUT=off
+PONY_MAX_TOOL_CALLS=off
+PONY_MAX_ITER=off
+export PN_AWK PN_TMP PN_PROVIDER_KIND PONY_PROVIDER PONY_MODEL \
+	PONY_SYSTEM_PROMPT PONY_AGENTS PONY_SKILLS PONY_COMPACT PONY_MOCK_DIR \
+	PONY_MAX_TOKENS_IN PONY_MAX_TOKENS_OUT PONY_MAX_TOOL_CALLS PONY_MAX_ITER
+model_params_write() { printf '{}\n' > "\$1"; }
+compact_maybe() { return 1; }
+bg_collect() { PN_BG_COLLECTED=0; return 0; }
+compact_record_usage() { :; }
+compact_reset() { :; }
+tui_note() { :; }
+tui_turn_stats() { :; }
+tui_stream_error() { :; }
+msg_count() { wc -l < "\$PN_TMP/messages.jsonl" | tr -d ' '; }
+msg_append() { printf '%s\n' "\$1" >> "\$PN_TMP/messages.jsonl"; }
+agent_run_tools() { :; }
+: > "\$PN_TMP/messages.jsonl"
+: > "\$PN_TMP/tools.schemas.jsonl"
+printf '%s\n' '{"role":"user","content":"hi"}' > "\$PN_TMP/messages.jsonl"
+PONY_MAX_TOKENS_OUT=5
+agent_turn
+printf 'MAX1=%s\n' "\$(grep -o '"max_tokens":[0-9]*' "\$PN_TMP/req.json")"
+PONY_MAX_TOKENS_OUT=off
+agent_turn
+if grep -q '"max_tokens"' "\$PN_TMP/req.json"; then echo 'STALE_MAX=yes'; else echo 'STALE_MAX=no'; fi
+printf '0\n' > "\$PN_TMP/mock_turn"
+PN_REQ_MAX_TOKENS=7
+tui_btw "side question" >/dev/null 2>&1
+if grep -q '"max_tokens"' "\$PN_TMP/req.json"; then echo 'BTW_STALE=yes'; else echo 'BTW_STALE=no'; fi
+EOF
+$PN_SH "$T/limunit/test.sh" > "$T/limunit/out.txt" 2>&1
+assert_contains_fixed "limits: agent request carries max_tokens" "$T/limunit/out.txt" 'MAX1="max_tokens":5'
+assert_contains_fixed "limits: no stale max_tokens after limit off" "$T/limunit/out.txt" "STALE_MAX=no"
+assert_contains_fixed "limits: btw ignores stale max_tokens override" "$T/limunit/out.txt" "BTW_STALE=no"
+
+cat > "$T/unit-tmp/submit-test.sh" <<EOF
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/tui.sh"
+agent_user_message() { printf 'AGENT_USER:%s\n' "\$1"; }
+agent_turn() { printf 'AGENT_TURN\n'; }
+tui_btw() { printf 'BTW:%s\n' "\$1"; }
+PN_MODE=btw
+tui_submit_line "hello"
+PN_MODE=build
+tui_submit_line "world"
+PN_MODE=btw
+tui_edit_message() { printf 'edited'; }
+printf 'cmd:'
+tui_cmd_editor "/editor"
+EOF
+$PN_SH "$T/unit-tmp/submit-test.sh" > "$T/unit-tmp/submit-test.out" 2>&1
+assert_contains_fixed "tui: btw mode submit uses side question" "$T/unit-tmp/submit-test.out" "BTW:hello"
+assert_contains_fixed "tui: build mode submit starts agent turn" "$T/unit-tmp/submit-test.out" "AGENT_USER:world"
+assert_contains_fixed "tui: /editor in btw mode uses side question" "$T/unit-tmp/submit-test.out" "cmd:BTW:edited"
+
+# ---------------------------------------------------------------------------
+section "unit: prompts match builtin tools"
+
+mkdir -p "$T/prompt-tools"
+cat > "$T/prompt-tools/check.sh" <<'EOF'
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+. "$PN_TEST_SRC/lib/tools.sh"
+. "$PN_TEST_SRC/lib/mode.sh"
+. "$PN_TEST_SRC/lib/llm.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"
+PN_TMP="$T/prompt-tools"
+PN_HOME="$PN_TEST_SRC"
+export PN_AWK PN_TMP PN_HOME
+PONY_SYSTEM_PROMPT=""
+PONY_SYSTEM_PROMPT_FILE="$PN_TEST_SRC/prompts/system.md"
+PONY_AGENTS=off
+PONY_SKILLS=off
+PN_MODE=build
+export PONY_SYSTEM_PROMPT PONY_SYSTEM_PROMPT_FILE PONY_AGENTS PONY_SKILLS PN_MODE
+tools_register_builtins
+tools_finalize >/dev/null 2>&1
+llm_system_prompt > "$PN_TMP/effective-build.txt"
+PN_TOOLS_ENABLED="read ls grep glob"
+llm_system_prompt > "$PN_TMP/effective-notools-disabled.txt"
+PN_TOOLS_ENABLED=""
+llm_system_prompt > "$PN_TMP/effective-notools.txt"
+PN_TOOLS_ENABLED="read write"
+PONY_SYSTEM_PROMPT="CUSTOM BASE"
+PONY_APPEND_SYSTEM_PROMPT="EXTRA RULE"
+llm_system_prompt > "$PN_TMP/effective-custom.txt"
+EOF
+T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/prompt-tools/check.sh" >/dev/null 2>&1
+_tools_section=$(sed -n '/^<tools>$/,/^<\/tools>$/p' "$T/prompt-tools/effective-build.txt" | sed '1d;$d')
+_missing_tools=""
+for _ptool in $(cut -f1 "$T/prompt-tools/toolreg" 2>/dev/null); do
+	if ! printf '%s\n' "$_tools_section" | grep -qw -- "$_ptool"; then
+		_missing_tools="$_missing_tools $_ptool"
+	fi
+done
+if [ -z "$_missing_tools" ]; then
+	ok "prompts: active tool list includes every builtin tool"
+else
+	ko "prompts: active tool list missing tools:$_missing_tools"
+fi
+_eff_sz=$(wc -c < "$T/prompt-tools/effective-build.txt" | tr -d ' ')
+_schema_sz=$(wc -c < "$T/prompt-tools/tools.schemas.jsonl" 2>/dev/null | tr -d ' ')
+_plan_sz=$(wc -c < "$PN_TEST_SRC/prompts/plan.md" | tr -d ' ')
+if [ "${_eff_sz:-0}" -gt 0 ] && [ "$_eff_sz" -le 1400 ] && [ "${_plan_sz:-0}" -le 700 ]; then
+	ok "prompts: effective system/plan prompts stay compact"
+else
+	ko "prompts: effective system/plan prompts too large ($_eff_sz/$_plan_sz bytes)"
+fi
+if [ "${_schema_sz:-0}" -gt 0 ] && [ "$_schema_sz" -le 7800 ]; then
+	ok "prompts: tool schemas stay compact (<= 7800 bytes)"
+else
+	ko "prompts: tool schemas too large ($_schema_sz bytes)"
+fi
+if ! grep -qw -e edit -e write -e patch "$T/prompt-tools/effective-notools-disabled.txt" && \
+	grep -q '^(none)$' "$T/prompt-tools/effective-notools.txt"; then
+	ok "prompts: active tool list omits disabled/empty tools"
+else
+	ko "prompts: active tool list leaks disabled tools"
+fi
+if ! grep -q '<tools>' "$T/prompt-tools/effective-custom.txt" && \
+	grep -q 'CUSTOM BASE' "$T/prompt-tools/effective-custom.txt" && \
+	grep -q 'EXTRA RULE' "$T/prompt-tools/effective-custom.txt"; then
+	ok "prompts: custom base replaces default sections; append still works"
+else
+	ko "prompts: custom/append prompt handling broken"
+fi
+if grep -q 'write.*edit.*patch' "$PN_TEST_SRC/prompts/plan.md" && \
+	grep -q 'No tools are available' "$PN_TEST_SRC/prompts/btw.md"; then
+	ok "prompts: plan/btw prompts match disabled tools"
+else
+	ko "prompts: plan/btw prompts match disabled tools"
+fi
+
+# ---------------------------------------------------------------------------
+section "unit: /reload and /title"
+
+mkdir -p "$T/reload/conf/extensions" "$T/reload/data/sessions" "$T/reload/tmp" "$T/reload/proj"
+cat > "$T/reload/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m1"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+provider_register mp mock "http://127.0.0.1:9/v1/chat/completions" "SECRET-KEY-XYZ" 5 "fast local mock"
+model_register m1 mp "wire1" 1000 100 "compact model"
+model_variant m1 low '{"reasoningEffort":"low"}'
+EOF
+cat > "$T/reload/conf/extensions/ext1.sh" <<'EOF'
+tool_register foo "foo tool" '{"type":"object","properties":{},"required":[]}'
+tool_foo() { printf 'foo\n'; }
+EOF
+cat > "$T/reload/pony.conf.new" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m2"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+provider_register mp mock "http://127.0.0.1:9/v1/chat/completions" "SECRET-KEY-XYZ" 5 "fast local mock"
+model_register m1 mp "wire1" 1000 100 "compact model"
+model_register m2 mp "wire2" 1000 100 "second model"
+model_variant m1 low '{"reasoningEffort":"low"}'
+model_variant m1 high '{"reasoningEffort":"high"}'
+model_variant m2 off '{"reasoningEffort":"none"}'
+EOF
+cat > "$T/reload/ext2.sh" <<'EOF'
+tool_register bar "bar tool" '{"type":"object","properties":{},"required":[]}'
+tool_bar() { printf 'bar\n'; }
+EOF
+cat > "$T/reload/reload-test.sh" <<'EOF'
+#!/bin/sh
+T=${T:?}
+PN_HOME=${PN_TEST_SRC:?}
+PN_LIB="$PN_HOME/lib"
+PN_AWK="$PN_LIB/awk"
+PN_TMP="$T/reload/tmp"
+mkdir -p "$PN_TMP"
+PONY_HOME="$T/reload/conf"
+PONY_DATA_DIR="$T/reload/data"
+PONY_SESSIONS_DIR="$T/reload/data/sessions"
+export PN_HOME PN_LIB PN_AWK PN_TMP PONY_HOME PONY_DATA_DIR PONY_SESSIONS_DIR
+for _f in util json config registry tools skills mode llm session compact goal tui agent; do
+	. "$PN_LIB/$_f.sh"
+done
+config_load
+tool_enabled pony && printf 'has_pony=yes\n'
+printf 'initial=%s tools0=%s\n' "$PONY_MODEL" "$(tool_names)"
+config_switch_model 1
+config_switch_variant low
+mode_set plan >/dev/null
+limit_set 7
+printf 'runtime=%s variant=%s mode=%s limit=%s\n' "$PONY_MODEL" "$PN_MODEL_VARIANT" "$PN_MODE" "$PONY_MAX_ITER"
+config_list_providers > "$T/reload/list-providers.out" 2>&1
+config_list_models > "$T/reload/list-models.out" 2>&1
+printf '%s' '{"action":"providers"}' > "$T/reload/tool-args.json"
+tool_pony "$T/reload/tool-args.json" > "$T/reload/tool-providers.out" 2>&1
+printf '%s' '{"action":"models"}' > "$T/reload/tool-args.json"
+tool_pony "$T/reload/tool-args.json" > "$T/reload/tool-models.out" 2>&1
+printf '%s' '{"action":"params"}' > "$T/reload/tool-args.json"
+tool_pony "$T/reload/tool-args.json" > "$T/reload/tool-params.out" 2>&1
+cp "$T/reload/pony.conf.new" "$T/reload/conf/pony.conf"
+rm -f "$T/reload/conf/extensions/ext1.sh"
+cp "$T/reload/ext2.sh" "$T/reload/conf/extensions/ext2.sh"
+if config_reload; then
+	printf 'reload_ok=1\n'
+else
+	printf 'reload_ok=0\n'
+fi
+printf 'after_model=%s variant=%s mode=%s limit=%s tools=%s\n' \
+	"$PONY_MODEL" "$PN_MODEL_VARIANT" "$PN_MODE" "$PONY_MAX_ITER" "$(tool_names)"
+model_has_variant m2 off && printf 'm2_off=yes\n'
+model_has_variant m1 high && printf 'm1_high=yes\n'
+printf '%s' '{"action":"status"}' > "$T/reload/tool-args.json"
+tool_pony "$T/reload/tool-args.json" > "$T/reload/tool-status.out" 2>&1
+printf '%s' '{"action":"variant","value":"high"}' > "$T/reload/tool-args.json"
+tool_pony "$T/reload/tool-args.json" > "$T/reload/tool-variant.out" 2>&1
+printf 'tool_var=%s\n' "$PN_MODEL_VARIANT"
+printf '%s' '{"action":"mode","value":"build"}' > "$T/reload/tool-args.json"
+tool_pony "$T/reload/tool-args.json" > "$T/reload/tool-mode.out" 2>&1
+printf 'tool_mode=%s\n' "$PN_MODE"
+printf '%s' '{"action":"model","value":"m2"}' > "$T/reload/tool-args.json"
+tool_pony "$T/reload/tool-args.json" > "$T/reload/tool-model.out" 2>&1
+printf 'tool_model=%s\n' "$PONY_MODEL"
+printf '%s' '{"action":"reload"}' > "$T/reload/tool-args.json"
+tool_pony "$T/reload/tool-args.json" > "$T/reload/tool-reload.out" 2>&1
+printf 'tool_reload_ok=%s\n' "$?"
+printf '%s' '{"action":"bogus"}' > "$T/reload/tool-args.json"
+tool_pony "$T/reload/tool-args.json" > "$T/reload/tool-bogus.out" 2>&1
+printf 'tool_bogus_rc=%s\n' "$?"
+tui_dispatch_line "/reload" > "$T/reload/dispatch-reload.out" 2>&1
+PN_SESSION_FILE="$T/reload/sess.jsonl"
+PN_SESSION_NAME=sess
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z","title":""}' > "$PN_SESSION_FILE"
+printf '%s' '{"action":"title","value":"Tool Title"}' > "$T/reload/tool-args.json"
+tool_pony "$T/reload/tool-args.json" > "$T/reload/tool-title.out" 2>&1
+tui_dispatch_line "/title New Title" > "$T/reload/title-set.out" 2>&1
+tui_dispatch_line "/title" > "$T/reload/title-show.out" 2>&1
+# syntax error aborts reload and keeps current state
+cp "$T/reload/conf/pony.conf" "$T/reload/pony.conf.good"
+printf 'if then\n' > "$T/reload/conf/pony.conf"
+config_reload > "$T/reload/bad.out" 2>&1
+printf 'bad_rc=%s bad_model=%s\n' "$?" "$PONY_MODEL"
+cp "$T/reload/pony.conf.good" "$T/reload/conf/pony.conf"
+EOF
+T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/reload/reload-test.sh" > "$T/reload/out.txt" 2>&1
+assert_contains "reload: initial config loaded" "$T/reload/out.txt" "initial=m1"
+assert_contains_fixed "reload: runtime model/variant/mode captured" "$T/reload/out.txt" "runtime=m1 variant=low mode=plan limit=7"
+assert_contains_fixed "reload: reload succeeds" "$T/reload/out.txt" "reload_ok=1"
+assert_contains_fixed "reload: preserves runtime model/variant/mode/limit" "$T/reload/out.txt" "after_model=m1 variant=low mode=plan limit=7"
+_after_tools=$(sed -n 's/^after_model=.* tools=//p' "$T/reload/out.txt")
+case " $_after_tools " in
+	*" bar "*) _has_bar=1 ;;
+	*) _has_bar=0 ;;
+esac
+case " $_after_tools " in
+	*" foo "*) _has_foo=1 ;;
+	*) _has_foo=0 ;;
+esac
+if [ "$_has_bar" = 1 ] && [ "$_has_foo" = 0 ]; then
+	ok "reload: tools reloaded (new bar present, removed foo gone)"
+else
+	ko "reload: tools reloaded (new bar present, removed foo gone)"
+fi
+assert_contains_fixed "reload: new model variants registered" "$T/reload/out.txt" "m2_off=yes"
+assert_contains_fixed "reload: changed model variants registered" "$T/reload/out.txt" "m1_high=yes"
+assert_contains_fixed "/reload command reports reload" "$T/reload/dispatch-reload.out" "reloaded:"
+assert_contains "/title sets session title" "$T/reload/sess.jsonl" '"title":"New Title"'
+assert_contains_fixed "/title with no args shows current title" "$T/reload/title-show.out" "title: New Title"
+assert_contains_fixed "tool: pony registered as builtin tool" "$T/reload/out.txt" "has_pony=yes"
+assert_contains_fixed "lists: provider comment exposed" "$T/reload/list-providers.out" "fast local mock"
+assert_contains_fixed "lists: model comment exposed" "$T/reload/list-models.out" "compact model"
+if grep -qF 'SECRET-KEY-XYZ' "$T/reload/list-providers.out" "$T/reload/list-models.out" "$T/reload/tool-providers.out" "$T/reload/tool-models.out" "$T/reload/tool-params.out" 2>/dev/null; then
+	ko "lists: API key is not leaked"
+else
+	ok "lists: API key is not leaked"
+fi
+assert_contains_fixed "tool: provider list includes comment" "$T/reload/tool-providers.out" "fast local mock"
+assert_contains_fixed "tool: model list includes comment" "$T/reload/tool-models.out" "compact model"
+assert_contains_fixed "tool: params returns effective model parameters" "$T/reload/tool-params.out" '"reasoning_effort":"low"'
+assert_contains_fixed "tool: status reports runtime state" "$T/reload/tool-status.out" "model: m1"
+assert_contains_fixed "tool: status reports variant" "$T/reload/tool-status.out" "variant: low"
+assert_contains_fixed "tool: switches variant" "$T/reload/out.txt" "tool_var=high"
+assert_contains_fixed "tool: switches mode" "$T/reload/out.txt" "tool_mode=build"
+assert_contains_fixed "tool: switches model" "$T/reload/out.txt" "tool_model=m2"
+assert_contains_fixed "tool: reload succeeds" "$T/reload/out.txt" "tool_reload_ok=0"
+assert_contains_fixed "tool: reload output reports counts" "$T/reload/tool-reload.out" "reloaded: models="
+assert_contains_fixed "tool: unknown action fails" "$T/reload/out.txt" "tool_bogus_rc=1"
+assert_contains_fixed "tool: title changes session title" "$T/reload/tool-title.out" "title: Tool Title"
+assert_contains_fixed "reload: syntax error aborts cleanly" "$T/reload/out.txt" "bad_rc=1 bad_model=m2"
+assert_contains "reload: syntax error reported" "$T/reload/bad.out" "syntax error"
+
+# ---------------------------------------------------------------------------
+printf '\n----------------------------\n'
+printf 'passed: %d   failed: %d\n' "$PASS" "$FAIL"
+[ "$FAIL" -eq 0 ]

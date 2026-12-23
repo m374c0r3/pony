@@ -1,0 +1,33 @@
+# OS / editor noise
+.DS_Store
+._*
+Thumbs.db
+*.swp
+*.swo
+*~
+.\#*
+
+# Python cache (tools/bench.py)
+__pycache__/
+*.py[cod]
+
+# Local environment / secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Pony runtime artifacts when data/config dirs point into the repo
+/data/
+/sessions/
+/secrets/
+/exports/
+/tmp/
+*.tmp
+*.tmp.*
+*.meta.*
+*.hrtrunc
+.pony-write.*
+
+# Logs
+*.log

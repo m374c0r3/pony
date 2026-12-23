@@ -1,0 +1,298 @@
+# util.sh — portable helpers (POSIX sh, no bashisms).
+
+PN_TAB=$(printf '\t')
+PN_NL='
+'
+
+# pn_have CMD — is CMD on PATH?
+pn_have() { command -v -- "$1" >/dev/null 2>&1; }
+
+# pn_warn MSG / pn_die MSG
+pn_warn() { printf 'pony: %s\n' "$1" >&2; }
+pn_die()  { printf 'pony: %s\n' "$1" >&2; exit 1; }
+
+# pn_now_ms — monotonic milliseconds since boot when /proc/uptime is readable
+# (read builtin + arithmetic, no fork), otherwise epoch milliseconds via date.
+PN_DATE_MS=""
+pn_now_ms() {
+	if [ -r /proc/uptime ]; then
+		IFS=' .' read -r _pn_s _pn_f _pn_r < /proc/uptime 2>/dev/null
+		case "${_pn_s:-}" in
+			'' | *[!0-9]*) ;;
+			*)
+				case "${_pn_f:-0}" in
+					'' | *[!0-9]*) _pn_f=0 ;;
+					0*) _pn_f=${_pn_f#0} ;;
+				esac
+				[ -n "$_pn_f" ] || _pn_f=0
+				if [ "${#_pn_f}" -eq 1 ]; then _pn_f="${_pn_f}0"; fi
+				printf '%s' "$((_pn_s * 1000 + _pn_f * 10))"
+				return 0
+				;;
+		esac
+	fi
+	if [ -z "$PN_DATE_MS" ]; then
+		_t=$(date +%s%3N 2>/dev/null)
+		case "$_t" in
+			"" | *[!0-9]*) PN_DATE_MS=0 ;;
+			*)             PN_DATE_MS=1 ;;
+		esac
+	fi
+	if [ "$PN_DATE_MS" = 1 ]; then
+		date +%s%3N
+	else
+		printf '%s000' "$(date +%s)"
+	fi
+}
+
+# pn_ends_nl FILE — does FILE end with a newline? (0 = yes)
+pn_ends_nl() {
+	[ -s "$1" ] || return 1
+	[ "$(tail -c 1 "$1" | wc -l)" -eq 1 ]
+}
+
+# pn_trunc FILE MAX — truncate FILE in place to MAX bytes. Never cuts inside
+# a UTF-8 sequence: inspect the last up-to-4 kept bytes, locate the lead byte
+# of the final character and, if its sequence is incomplete, drop those bytes.
+pn_trunc() {
+	_pn_file=$1
+	_sz=$(wc -c < "$_pn_file" 2>/dev/null)
+	if [ "${_sz:-0}" -gt "$2" ]; then
+		_n=$2
+		if [ "$_n" -gt 0 ]; then
+			# decimal byte values of the tail of the kept prefix
+			set -- $(head -c "$_n" "$_pn_file" | tail -c 4 | LC_ALL=C od -An -tu1 2>/dev/null)
+			_cnt=$#
+			_pos=$_cnt
+			while [ "$_pos" -ge 1 ]; do
+				eval "_b=\${$_pos}"
+				case "$_b" in
+					12[89] | 1[3-8][0-9] | 19[01]) _pos=$((_pos - 1)) ;; # continuation
+					*) break ;;
+				esac
+			done
+			if [ "$_pos" -ge 1 ]; then
+				eval "_b=\${$_pos}"
+				case "$_b" in
+					19[2-9] | 2[01][0-9] | 22[0-3]) _need=2 ;;
+					22[4-9] | 2[3-8][0-9]) _need=3 ;;
+					24[0-7]) _need=4 ;;
+					*) _need=1 ;;
+				esac
+				_avail=$((_cnt - _pos + 1))
+				if [ "$_avail" -lt "$_need" ]; then
+					_n=$((_n - _avail))
+				fi
+			fi
+		fi
+		head -c "$_n" "$_pn_file" > "$_pn_file.hrtrunc" && mv "$_pn_file.hrtrunc" "$_pn_file"
+	fi
+}
+
+# pn_cap FILE MAX — head -c MAX of FILE to stdout (no marker).
+pn_cap() { head -c "$2" "$1"; }
+
+# pn_reg_remove FILE KEY — drop the TSV row whose first field == KEY.
+# Used to upsert entries in tool/provider/model registries (last wins).
+pn_reg_remove() {
+	[ -f "$1" ] || return 0
+	LC_ALL=C awk -F "$PN_TAB" -v n="$2" '$1 != n' "$1" > "$1.tmp" 2>/dev/null \
+		&& mv "$1.tmp" "$1"
+}
+
+# pn_reg_get FILE KEY COL — last TSV row's COL where first field == KEY.
+# Returns 1 when no such row exists (an empty column still counts as found).
+pn_reg_get() {
+	[ -f "$1" ] || return 1
+	LC_ALL=C awk -F "$PN_TAB" -v k="$2" -v c="$3" '
+		$1 == k { v = $c; found = 1 }
+		END { if (!found) exit 1; printf "%s", v }
+	' "$1"
+}
+
+# limit_set_field FIELD VALUE — set a per-turn limit. Fields: max-tokens-in,
+# max-tokens-out, max-tool-calls, max-iter. VALUE is a non-negative integer or
+# off/none/unlimited (0 is also normalized to off). Runtime overrides are
+# remembered so /reload can restore them.
+limit_set_field() {
+	_lf_field=$1
+	_lf_val=$2
+	case "$_lf_field" in
+		max-iter | max_iter | iter | iterations) _lf_kind=max_iter ;;
+		max-tool-calls | max_tool_calls | tool-calls | tools | calls) _lf_kind=max_tool_calls ;;
+		max-tokens-in | max_tokens_in | tokens-in) _lf_kind=max_tokens_in ;;
+		max-tokens-out | max_tokens_out | tokens-out | max-tokens) _lf_kind=max_tokens_out ;;
+		*) pn_warn "limit: unknown field: $_lf_field (expected max-tokens-in, max-tokens-out, max-tool-calls or max-iter)"; return 1 ;;
+	esac
+	case "$_lf_val" in
+		'' | off | none | unlimited | 0) _lf_val=off ;;
+		*[!0-9]*) pn_warn "limit: invalid value: $_lf_val (expected non-negative integer or off)"; return 1 ;;
+	esac
+	case "$_lf_kind" in
+		max_iter)
+			PONY_MAX_ITER=$_lf_val
+			PN_RT_LIMIT_SET=1
+			PN_RT_LIMIT=$_lf_val
+			;;
+		max_tool_calls)
+			PONY_MAX_TOOL_CALLS=$_lf_val
+			PN_RT_TOOL_CALLS_SET=1
+			PN_RT_TOOL_CALLS=$_lf_val
+			;;
+		max_tokens_in)
+			PONY_MAX_TOKENS_IN=$_lf_val
+			PN_RT_TOKENS_IN_SET=1
+			PN_RT_TOKENS_IN=$_lf_val
+			;;
+		max_tokens_out)
+			PONY_MAX_TOKENS_OUT=$_lf_val
+			PN_RT_TOKENS_OUT_SET=1
+			PN_RT_TOKENS_OUT=$_lf_val
+			;;
+	esac
+	return 0
+}
+
+# limit_set VALUE — compatibility wrapper: sets max-iter.
+limit_set() {
+	limit_set_field max-iter "$1"
+}
+
+# limit_value_show VALUE — print off or the integer value.
+limit_value_show() {
+	case "${1:-off}" in
+		'' | off | none | unlimited | 0) printf 'off' ;;
+		*[!0-9]*) printf 'off' ;;
+		*) printf '%s' "$1" ;;
+	esac
+}
+
+# pn_limit_num VALUE — numeric per-turn limit (0 for off/none/unlimited/invalid).
+pn_limit_num() {
+	case "${1:-off}" in
+		'' | off | none | unlimited | *[!0-9]*) printf '0' ;;
+		*) printf '%s' "$1" ;;
+	esac
+}
+
+# max_tokens_in_show / max_tokens_out_show / tool_calls_show / limit_show.
+max_tokens_in_show() { limit_value_show "${PONY_MAX_TOKENS_IN:-off}"; }
+max_tokens_out_show() { limit_value_show "${PONY_MAX_TOKENS_OUT:-off}"; }
+tool_calls_show() { limit_value_show "${PONY_MAX_TOOL_CALLS:-off}"; }
+limit_show() { limit_value_show "${PONY_MAX_ITER:-off}"; }
+
+# limits_show — print all four limit fields (machine-friendly label: value).
+limits_show() {
+	printf 'max-tokens-in: %s\n' "$(max_tokens_in_show)"
+	printf 'max-tokens-out: %s\n' "$(max_tokens_out_show)"
+	printf 'max-tool-calls: %s\n' "$(tool_calls_show)"
+	printf 'max-iter: %s\n' "$(limit_show)"
+}
+
+# pn_is_quiet — true when PONY_QUIET is enabled (1/true/yes/on).
+pn_is_quiet() {
+	case "${PONY_QUIET:-0}" in
+		1 | true | yes | on) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+# pn_is_raw — true when raw response output is enabled (--raw / PONY_RAW=1).
+pn_is_raw() {
+	case "${PONY_RAW:-0}" in
+		1 | true | yes | on) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+# pn_mtime FILE — file modification time as epoch seconds (0 when unknown).
+pn_mtime() {
+	_hm=$(stat -c %Y "$1" 2>/dev/null) || _hm=$(stat -f %m "$1" 2>/dev/null) || \
+		_hm=$(date -r "$1" +%s 2>/dev/null)
+	case "$_hm" in '' | *[!0-9]*) _hm=0 ;; esac
+	printf '%s' "$_hm"
+}
+
+# pn_fmt_utc EPOCH — format epoch seconds as UTC "YYYY-MM-DD HH:MM" (or "-").
+pn_fmt_utc() {
+	date -u -d "@$1" '+%Y-%m-%d %H:%M' 2>/dev/null || printf '%s' '-'
+}
+
+# pn_rand_id — random 6-character id from [a-z0-9], POSIX-safe.
+pn_rand_id() {
+	if [ -r /dev/urandom ] && command -v od >/dev/null 2>&1; then
+		_rid=$(od -An -N6 -tu1 /dev/urandom 2>/dev/null | LC_ALL=C awk '
+			BEGIN { ch = "0123456789abcdefghijklmnopqrstuvwxyz" }
+			{
+				for (i = 1; i <= NF; i++)
+					printf "%s", substr(ch, ($i % 36) + 1, 1)
+			}')
+		case "$_rid" in
+			[0-9a-z][0-9a-z][0-9a-z][0-9a-z][0-9a-z][0-9a-z])
+				printf '%s' "$_rid"
+				return 0
+				;;
+		esac
+	fi
+	LC_ALL=C awk -v seed="$(date +%s)$$" 'BEGIN {
+		srand(seed + 0)
+		ch = "0123456789abcdefghijklmnopqrstuvwxyz"
+		out = ""
+		for (i = 0; i < 6; i++) out = out substr(ch, int(rand() * 36) + 1, 1)
+		printf "%s", out
+	}'
+}
+
+# pn_slug STR — filesystem-safe short slug.
+pn_slug() {
+	printf '%s' "$1" | sed 's/[^A-Za-z0-9._-]/-/g' | cut -c1-40
+}
+
+# pn_preview FILE BYTES — first BYTES characters of FILE on one line.
+# Reads only a small prefix (enough bytes for BYTES UTF-8 characters) so large
+# tool arguments (e.g. write content) are not scanned just for a TUI preview;
+# truncation is UTF-8-safe because previews go straight to the terminal.
+pn_preview() {
+	_bytes=$((${2:-70} * 4 + 8))
+	head -c "$_bytes" "$1" 2>/dev/null | \
+		LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/utf8-trunc.awk" \
+			-v MAX="${2:-70}" 2>/dev/null
+}
+
+# pn_count_lines FILE — number of lines in FILE (0 when missing).
+pn_count_lines() {
+	if [ -s "$1" ]; then
+		LC_ALL=C awk 'END { print NR + 0 }' "$1" 2>/dev/null
+	else
+		printf '0'
+	fi
+}
+
+# pn_debug MSG — append to debug log when PONY_DEBUG is set.
+pn_debug() {
+	[ -n "${PONY_DEBUG:-}" ] || return 0
+	printf '[%s] %s\n' "$(date +%H:%M:%S)" "$1" >> "${PN_TMP:-/tmp}/debug.log"
+}
+
+# pn_kill_tree PID [SIGNAL] — recursively signal a process and its children
+# (uses Linux /proc children when available; falls back to a single kill).
+pn_kill_tree() {
+	_pkt_pid=$1
+	_pkt_sig=${2:-TERM}
+	case "$_pkt_pid" in '' | *[!0-9]*) return 0 ;; esac
+	_pkt_kids=""
+	if [ -r "/proc/$_pkt_pid/task/$_pkt_pid/children" ]; then
+		_pkt_kids=$(cat "/proc/$_pkt_pid/task/$_pkt_pid/children" 2>/dev/null)
+	fi
+	for _pkt_c in $_pkt_kids; do
+		pn_kill_tree "$_pkt_c" "$_pkt_sig"
+	done
+	kill -"$_pkt_sig" "$_pkt_pid" 2>/dev/null || :
+	return 0
+}
+
+# pn_cleanup — remove the state dir (called from bin trap).
+pn_cleanup() {
+	[ -n "${PONY_KEEP_TMP:-}" ] && return 0
+	[ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ] && rm -rf "$PN_TMP"
+}

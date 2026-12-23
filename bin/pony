@@ -1,0 +1,384 @@
+#!/bin/sh
+# pony — a POSIX-shell coding agent harness (pi-like).
+#
+#   agent loop + tools + JSONL sessions + TUI, configured via source/include.
+#   Requires: sh (POSIX), awk, curl or wget. Nothing else.
+
+PN_VERSION="0.30.13"
+
+# ---------------------------------------------------------------------------
+# locate PN_HOME (follow symlinks, like readlink -f, portably)
+
+pn_resolve_home() {
+	_src=$0
+	case "$_src" in
+	*\ /*) ;;
+	*)     _src=$(command -v -- "$0" 2>/dev/null) || _src=$0 ;;
+	esac
+	_i=0
+	while [ -L "$_src" ] && [ "$_i" -lt 16 ]; do
+		_tgt=$(readlink "$_src" 2>/dev/null) || break
+		case "$_tgt" in
+		/*)   _src=$_tgt ;;
+		*)    _src=$(dirname "$_src")/$_tgt ;;
+		esac
+		_i=$((_i + 1))
+	done
+	_dir=$(dirname "$_src")
+	_dir=$(cd "$_dir" 2>/dev/null && pwd) || return 1
+	printf '%s' "$(cd "$_dir/.." && pwd)"
+}
+
+PN_HOME=$(pn_resolve_home) || PN_HOME=""
+if [ -z "$PN_HOME" ]; then
+	printf '%s\n' "pony: cannot resolve home" >&2
+	exit 1
+fi
+PN_LIB="$PN_HOME/lib"
+PN_AWK="$PN_LIB/awk"
+
+for _f in util json config registry tools skills mode llm session compact goal tui agent; do
+	# shellcheck disable=SC1090
+	. "$PN_LIB/$_f.sh"
+done
+
+# ---------------------------------------------------------------------------
+# CLI
+
+usage() {
+	cat <<EOF
+pony $PN_VERSION — POSIX shell coding agent harness
+
+usage: pony [options] [prompt]
+
+options:
+  -m, --model NAME       model name or alias from model_register
+      --provider NAME    openai | anthropic | mock | provider_register profile
+      --api-base URL     API base URL
+  -k, --key KEY          API key (or PONY_API_KEY / OPENAI_API_KEY / ...)
+  -p, --prompt TEXT      one-shot prompt (also: positional arg, or stdin pipe)
+  -e, --exec CMD         run a shell command and exit (no session created)
+  -n, --no-session       run without creating/modifying a session file
+  -f, --follow [ID]       follow a session and print new messages from other terminals
+      --mode MODE        build (default, full tools) | plan (read-only planning)
+  -s, --session ID       resume session by name/prefix ("latest" also works)
+      --rename TITLE     set the current session title ("" = auto title)
+      --delete-session ID  delete a session (id/index/latest/prefix) and exit
+      --goal OBJECTIVE   run /goal: autonomous rounds until reviewer says done
+      --btw QUESTION     side question using session context, not saved
+      --export [ID]      export session as JSON to stdout (default: latest)
+      --import FILE      import exported JSON or JSONL session (new session)
+      --directory DIR    directory stored as meta.cwd by --import (default: cwd)
+      --sanitize         with --export: redact title and cwd
+  -q, --quiet            only final assistant output (no stream/tools/notes/color)
+      --raw              print raw provider response stream verbatim (non-interactive)
+  -c, --conf FILE        extra config file, sourced after the main configs
+      --mock-dir DIR     mock provider: scripted SSE turns (001.sse, 002.sse...)
+      --max-iter, --limit N  max tool-loop iterations per turn (0/off = unlimited)
+      --max-tool-calls N max tool calls per turn (0/off = unlimited)
+      --max-tokens-in N  max input tokens per request (0/off = unlimited)
+      --max-tokens-out N max generated output tokens per request (0/off = unlimited)
+      --max-tokens N     alias for --max-tokens-out
+      --list-sessions    list sessions started in current directory and exit
+      --list-sessions-all  list all sessions and exit
+      --list-models      list registered models and exit
+      --list-providers   list registered providers and exit
+      --list-skills      list discovered skills and exit
+      --list-variants    list variants of the current model and exit
+      --variant NAME     select a model variant (or -m MODEL#VARIANT)
+      --init             create \$PONY_HOME with example config, then exit
+  -h, --help             this help
+
+config (all sourced, in order):
+  \$PONY_HOME/pony.conf   ~/.config/pony/pony.conf
+  .pony/pony.conf         project config
+  -c FILE                       extra
+  \$PONY_HOME/extensions/*.sh, .pony/extensions/*.sh
+
+config files may call provider_register / model_register (named profiles with
+context limits for auto-compaction), tool_register (custom tools), and define
+hooks. see config/pony.conf for the full knob list.
+
+env overrides: PONY_MODEL, PONY_PROVIDER, PONY_API_BASE, ...
+see config/pony.conf for the full knob list.
+EOF
+}
+
+PN_PROMPT=""
+PN_SESSION_ARG=""
+PN_EXTRA_CONF=""
+PN_CLI_MODEL=""
+PN_CLI_PROVIDER=""
+PN_CLI_API_BASE=""
+PN_CLI_API_KEY=""
+PN_CLI_MAX_ITER=""
+PN_CLI_MAX_TOOL_CALLS=""
+PN_CLI_MAX_TOKENS=""
+PN_CLI_MAX_TOKENS_IN=""
+PN_CLI_MAX_TOKENS_OUT=""
+PN_CLI_MOCK_DIR=""
+PN_CLI_MODE=""
+PN_RENAME_SET=""
+PN_RENAME_ARG=""
+PN_GOAL_ARG=""
+PN_BTW_ARG=""
+PN_EXPORT_SET=""
+PN_EXPORT_ARG=""
+PN_IMPORT_ARG=""
+PN_CLI_DIR=""
+PN_LIST_SKILLS=""
+PN_CLI_VARIANT=""
+PN_LIST_VARIANTS=""
+PN_CLI_SANITIZE=""
+PN_CLI_QUIET=""
+PN_CLI_RAW=""
+PN_LIST_SESSIONS_ALL=""
+PN_EXEC_SET=""
+PN_EXEC_CMD=""
+PN_NO_SESSION=""
+PN_FOLLOW_SET=""
+PN_DELETE_SET=""
+PN_DELETE_ARG=""
+
+_need_arg() { # OPTION REMAINING_ARGC
+	[ "$2" -gt 0 ] || {
+		printf 'pony: option requires an argument: %s\n' "$1" >&2
+		exit 2
+	}
+}
+
+while [ $# -gt 0 ]; do
+	_case=$1
+	shift
+	case "$_case" in
+	-m | --model)    _need_arg "$_case" "$#"; PN_CLI_MODEL=$1; shift ;;
+	--provider)      _need_arg "$_case" "$#"; PN_CLI_PROVIDER=$1; shift ;;
+	--api-base)      _need_arg "$_case" "$#"; PN_CLI_API_BASE=$1; shift ;;
+	-k | --key)      _need_arg "$_case" "$#"; PN_CLI_API_KEY=$1; shift ;;
+	-p | --prompt)   _need_arg "$_case" "$#"; PN_PROMPT=$1; shift ;;
+	-s | --session)  _need_arg "$_case" "$#"; PN_SESSION_ARG=$1; shift ;;
+	-c | --conf)     _need_arg "$_case" "$#"; PN_EXTRA_CONF=$1; shift ;;
+	--mock-dir)      _need_arg "$_case" "$#"; PN_CLI_MOCK_DIR=$1; shift ;;
+	--max-iter | --limit) _need_arg "$_case" "$#"; PN_CLI_MAX_ITER=$1; shift ;;
+	--max-tool-calls) _need_arg "$_case" "$#"; PN_CLI_MAX_TOOL_CALLS=$1; shift ;;
+	--max-tokens) _need_arg "$_case" "$#"; PN_CLI_MAX_TOKENS=$1; shift ;;
+	--max-tokens-in) _need_arg "$_case" "$#"; PN_CLI_MAX_TOKENS_IN=$1; shift ;;
+	--max-tokens-out) _need_arg "$_case" "$#"; PN_CLI_MAX_TOKENS_OUT=$1; shift ;;
+	--mode)          _need_arg "$_case" "$#"; PN_CLI_MODE=$1; shift ;;
+	--rename)        _need_arg "$_case" "$#"; PN_RENAME_SET=1; PN_RENAME_ARG=$1; shift ;;
+	--delete-session | --rm-session | --delete)
+		_need_arg "$_case" "$#"
+		PN_DELETE_SET=1
+		PN_DELETE_ARG=$1
+		shift
+		;;
+	--goal)          _need_arg "$_case" "$#"; PN_GOAL_ARG=$1; shift ;;
+	--btw)           _need_arg "$_case" "$#"; PN_BTW_ARG=$1; shift ;;
+	--directory)     _need_arg "$_case" "$#"; PN_CLI_DIR=$1; shift ;;
+	--sanitize)      PN_CLI_SANITIZE=1 ;;
+	-q | --quiet)    PN_CLI_QUIET=1 ;;
+	--raw)           PN_CLI_RAW=1 ;;
+	-e | --exec)     _need_arg "$_case" "$#"; PN_EXEC_SET=1; PN_EXEC_CMD=$1; shift ;;
+	-n | --no-session) PN_NO_SESSION=1 ;;
+	-f | --follow)
+		PN_FOLLOW_SET=1
+		if [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then
+			PN_SESSION_ARG=$1; shift
+		fi
+		;;
+	--import)        _need_arg "$_case" "$#"; PN_IMPORT_ARG=$1; shift ;;
+	--export)
+		PN_EXPORT_SET=1
+		if [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then
+			PN_EXPORT_ARG=$1; shift
+		else
+			PN_EXPORT_ARG=latest
+		fi
+		;;
+	--list-sessions | --ls) PN_LIST_SESSIONS=1 ;;
+	--list-sessions-all | --list-all-sessions) PN_LIST_SESSIONS_ALL=1 ;;
+	--list-models)   PN_LIST_MODELS=1 ;;
+	--list-providers) PN_LIST_PROVIDERS=1 ;;
+	--list-skills)   PN_LIST_SKILLS=1 ;;
+	--variant)       _need_arg "$_case" "$#"; PN_CLI_VARIANT=$1; shift ;;
+	--list-variants) PN_LIST_VARIANTS=1 ;;
+	--init)          PN_DO_INIT=1 ;;
+	-h | --help)     usage; exit 0 ;;
+	--version)       printf 'pony %s\n' "$PN_VERSION"; exit 0 ;;
+	--)              PN_PROMPT="$*"; break ;;
+	-*)              printf 'pony: unknown option: %s\n' "$_case" >&2; exit 2 ;;
+	*)               PN_PROMPT="${PN_PROMPT:+$PN_PROMPT }$_case" ;;
+	esac
+done
+
+# ---------------------------------------------------------------------------
+# state dir
+
+PN_TMP=$(mktemp -d "${TMPDIR:-/tmp}/pony.XXXXXX") || \
+	pn_die "mktemp failed"
+: > "$PN_TMP/toolreg"
+: > "$PN_TMP/provreg"
+: > "$PN_TMP/modelreg"
+: > "$PN_TMP/messages.jsonl"
+: > "$PN_TMP/mock_turn"
+printf '0\n' > "$PN_TMP/context_tokens"
+trap 'session_pid_unregister 2>/dev/null; pn_cleanup' EXIT
+trap 'PN_INTERRUPTED=1' INT
+
+# ---------------------------------------------------------------------------
+# config
+
+config_load
+[ -n "${PN_CLI_QUIET:-}" ] && PONY_QUIET=1
+[ -n "${PN_CLI_RAW:-}" ] && PONY_RAW=1
+if pn_is_quiet; then
+	PONY_NO_COLOR=1
+	PN_LIVE=0
+fi
+if pn_is_raw; then
+	PONY_NO_COLOR=1
+	PN_LIVE=0
+fi
+tui_color_init
+[ -n "${PN_CLI_SANITIZE:-}" ] && PONY_SANITIZE=1
+
+if [ -n "${PN_EXEC_SET:-}" ]; then
+	"${PONY_EXEC_SHELL:-/bin/sh}" -c "$PN_EXEC_CMD"
+	exit $?
+fi
+
+# ---------------------------------------------------------------------------
+# subcommands / modes
+
+if [ -n "${PN_DO_INIT:-}" ]; then
+	mkdir -p "$PONY_HOME/extensions" || pn_die "cannot create $PONY_HOME"
+	if [ -f "$PONY_HOME/pony.conf" ]; then
+		printf 'already exists: %s/pony.conf\n' "$PONY_HOME"
+	else
+		cp "$PN_HOME/config/pony.conf" "$PONY_HOME/pony.conf"
+		printf 'created %s/pony.conf\n' "$PONY_HOME"
+	fi
+	printf 'extensions dir: %s/extensions\n' "$PONY_HOME"
+	exit 0
+fi
+
+if [ -n "${PN_LIST_SESSIONS:-}" ]; then
+	session_list cwd
+	exit 0
+fi
+
+if [ -n "${PN_LIST_SESSIONS_ALL:-}" ]; then
+	session_list all
+	exit 0
+fi
+
+if [ -n "${PN_LIST_MODELS:-}" ]; then
+	config_list_models
+	exit 0
+fi
+
+if [ -n "${PN_LIST_PROVIDERS:-}" ]; then
+	config_list_providers
+	exit 0
+fi
+
+if [ -n "${PN_LIST_SKILLS:-}" ]; then
+	skills_list
+	exit 0
+fi
+
+if [ -n "${PN_LIST_VARIANTS:-}" ]; then
+	config_list_variants
+	exit 0
+fi
+
+if [ -n "${PN_EXPORT_SET:-}" ]; then
+	session_resume "$PN_EXPORT_ARG" || exit 1
+	session_export ""
+	exit $?
+fi
+
+if [ -n "${PN_DELETE_SET:-}" ]; then
+	_del_name=$(session_delete "$PN_DELETE_ARG") || exit 1
+	printf 'deleted session: %s\n' "$_del_name"
+	exit 0
+fi
+
+if [ -n "${PN_IMPORT_ARG:-}" ]; then
+	_imp_cwd=${PN_CLI_DIR:-$PWD}
+	session_import "$PN_IMPORT_ARG" "$_imp_cwd" || exit 1
+	printf 'imported session: %s\n' "$PN_IMPORTED_NAME"
+	exit 0
+fi
+
+# ---------------------------------------------------------------------------
+# session
+
+if [ -n "${PN_FOLLOW_SET:-}" ]; then
+	[ -n "$PN_SESSION_ARG" ] || PN_SESSION_ARG=latest
+	session_resume "$PN_SESSION_ARG" || exit 1
+	session_follow
+	exit $?
+fi
+
+_resumed=0
+if [ -n "$PN_SESSION_ARG" ]; then
+	session_resume "$PN_SESSION_ARG" || exit 1
+	_resumed=1
+	[ -n "${PN_NO_SESSION:-}" ] && PN_SESSION_FILE=""
+elif [ -n "${PN_NO_SESSION:-}" ]; then
+	PN_SESSION_NAME="ephemeral"
+	PN_SESSION_FILE=""
+	: > "$PN_TMP/messages.jsonl"
+	compact_reset
+	command -v goal_load >/dev/null 2>&1 && goal_load
+	command -v todos_load >/dev/null 2>&1 && todos_load
+else
+	session_new
+fi
+
+if [ "$_resumed" = 1 ] && ! pn_is_quiet && ! pn_is_raw; then
+	session_print_recent >&2
+fi
+
+if [ -n "${PN_RENAME_SET:-}" ]; then
+	session_rename "$PN_RENAME_ARG" || exit 1
+fi
+
+if [ -n "${PN_GOAL_ARG:-}" ]; then
+	goal_start "$PN_GOAL_ARG"
+	exit $?
+fi
+
+if [ -n "${PN_BTW_ARG:-}" ]; then
+	tui_btw "$PN_BTW_ARG"
+	exit $?
+fi
+
+# ---------------------------------------------------------------------------
+# prompt: -p / positional / stdin pipe
+
+if [ -z "$PN_PROMPT" ] && [ ! -t 0 ]; then
+	PN_PROMPT=$(cat)
+fi
+
+if [ -n "$PN_PROMPT" ]; then
+	if [ "${PN_MODE:-build}" = btw ]; then
+		tui_btw "$PN_PROMPT"
+		exit $?
+	fi
+	agent_user_message "$PN_PROMPT"
+	agent_turn
+	exit $?
+fi
+
+# ---------------------------------------------------------------------------
+# interactive
+
+if [ ! -t 0 ]; then
+	[ -n "${PN_RENAME_SET:-}" ] && exit 0
+	pn_die "no prompt: stdin is not a tty (pipe a prompt or use -p)"
+fi
+
+tui_prompt_loop
+exit 0

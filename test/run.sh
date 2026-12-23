@@ -603,7 +603,7 @@ else
 	ok "session list: old session file untouched"
 fi
 
-assert_contains "e2e: usage stats" "$T/out-a.txt" "iter 2/9 | calls 1/off | in 21 (off) / out 12 (off)"
+assert_contains "e2e: usage stats" "$T/out-a.txt" "iter 2/9 | calls 1/off | in 21/off | out 12/off"
 
 # ---------------------------------------------------------------------------
 section "e2e: cyrillic prompt/answer through the real pipeline"
@@ -2612,6 +2612,168 @@ assert_contains "websearch: decodes uddg url" "$T/web/out.txt" "https://ex.com/a
 assert_contains "websearch: includes snippets" "$T/web/out.txt" "Snippet & one"
 assert_contains_fixed "websearch: query is url-encoded" "$T/web/tmp/ws.log" "hello+world"
 assert_contains "websearch: empty result message" "$T/web/out.txt" "No search results found"
+
+section "unit+e2e: modalities, attachments and media processing"
+
+mkdir -p "$T/mod/conf" "$T/mod/sessions" "$T/mod/mock" "$T/mod/mock-read" "$T/mod/mock-uns" "$T/mod/proj" "$T/mod/tmp" "$T/mod/tmp2" "$T/mod/tmp3" "$T/mod/tmp4"
+cat > "$T/mod/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+provider_register mp mock "" "" 0
+model_register m mp "wire-m" 1000 100
+model_modalities m "text,image,audio,video,pdf" "text"
+EOF
+printf '\211PNG\r\n\032\n\000\000\000\rIHDR\000\000\000\002\000\000\000\003' > "$T/mod/proj/pic.png"
+printf 'ID3\003\000\000\000\000\000\000' > "$T/mod/proj/a.mp3"
+printf '\032E\337\243' > "$T/mod/proj/v.webm"
+printf '%%PDF-1.4\n' > "$T/mod/proj/doc.pdf"
+printf 'hello attachment\n' > "$T/mod/proj/note.txt"
+cat > "$T/mod/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"MOD-OK"},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+cat > "$T/mod/mock-read/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"","tool_calls":[{"index":0,"id":"m1","function":{"name":"read","arguments":"{\"path\":\"pic.png\"}"}}]},"finish_reason":"tool_calls"}]}
+data: [DONE]
+SSE
+cat > "$T/mod/mock-read/002.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"READ-IMG-OK"},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+cp "$T/mod/mock/001.sse" "$T/mod/mock-uns/001.sse"
+(
+	cd "$T/mod/proj" || exit 1
+	PONY_HOME="$T/mod/conf" PONY_DATA_DIR="$T/mod/data" PONY_SESSIONS_DIR="$T/mod/sessions" \
+		TMPDIR="$T/mod/tmp" PONY_KEEP_TMP=1 \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/mod/mock" \
+		--image pic.png --audio a.mp3 --video v.webm --pdf doc.pdf --media note.txt \
+		-p "look at all" > "$T/mod/out.txt" 2>&1
+)
+assert_eq "modalities: CLI attachment run exits 0" "0" "$?"
+_modreq=$(ls -t "$T"/mod/tmp/pony.*/req.json 2>/dev/null | head -1)
+assert_contains "modalities: image_url part built" "$_modreq" '"type":"image_url"'
+assert_contains "modalities: input_audio part built" "$_modreq" '"type":"input_audio"'
+assert_contains "modalities: video_url part built" "$_modreq" '"type":"video_url"'
+assert_contains "modalities: pdf file part built" "$_modreq" '"type":"file"'
+assert_contains "modalities: text attachment inlined" "$_modreq" 'File: note.txt'
+(
+	cd "$T/mod/proj" || exit 1
+	PONY_HOME="$T/mod/conf" PONY_DATA_DIR="$T/mod/data2" PONY_SESSIONS_DIR="$T/mod/data2/sessions" \
+		TMPDIR="$T/mod/tmp2" PONY_KEEP_TMP=1 \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/mod/mock-read" \
+		-p "read image" > "$T/mod/readout.txt" 2>&1
+)
+assert_eq "modalities: read-image flow exits 0" "0" "$?"
+_modreadreq=$(ls -t "$T"/mod/tmp2/pony.*/req.json 2>/dev/null | head -1)
+assert_contains "modalities: read attaches image to tool result" "$_modreadreq" '"image_url"'
+_modsess=$(ls "$T"/mod/data2/sessions/*.jsonl 2>/dev/null | head -1)
+assert_contains_fixed "modalities: session stores tool media reference" "$_modsess" '"media":[{"type":"image"'
+sed 's/model_modalities m .*/model_modalities m "text" "text"/' "$T/mod/conf/pony.conf" > "$T/mod/conf/pony-text.conf"
+(
+	cd "$T/mod/proj" || exit 1
+	PONY_HOME="$T/mod/conf" PONY_DATA_DIR="$T/mod/data3" PONY_SESSIONS_DIR="$T/mod/data3/sessions" \
+		TMPDIR="$T/mod/tmp3" PONY_KEEP_TMP=1 \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -c "$T/mod/conf/pony-text.conf" --mock-dir "$T/mod/mock-uns" \
+		--audio a.mp3 -p "only" > "$T/mod/uns.txt" 2>&1
+)
+_modunsreq=$(ls -t "$T"/mod/tmp3/pony.*/req.json 2>/dev/null | head -1)
+assert_contains "modalities: unsupported media replaced by note" "$_modunsreq" 'media omitted (unsupported)'
+(
+	cd "$T/mod/proj" || exit 1
+	PONY_HOME="$T/mod/conf" PONY_DATA_DIR="$T/mod/data4" PONY_SESSIONS_DIR="$T/mod/data4/sessions" \
+		TMPDIR="$T/mod/tmp4" PONY_MEDIA_IMAGE_AUTO_RESIZE=0 PONY_IMAGE_MAX_WIDTH=1 \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/mod/mock" --image pic.png -p "small"
+) > "$T/mod/limit.txt" 2>&1
+if [ "$?" -ne 0 ] && grep -q 'image exceeds limits' "$T/mod/limit.txt"; then
+	ok "modalities: image limit rejects oversized image"
+else
+	ko "modalities: image limit rejects oversized image"
+fi
+mkdir -p "$T/mod/unit" "$T/mod/empty"
+: > "$T/mod/empty/sys.txt"
+cat > "$T/mod/unit/anthropic.sh" <<'EOF'
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"; . "$PN_TEST_SRC/lib/json.sh"
+. "$PN_TEST_SRC/lib/registry.sh"; . "$PN_TEST_SRC/lib/llm.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"; PN_TMP="$T/mod/tmp-unit"; PN_HOME="$PN_TEST_SRC"
+PONY_HOME="$T/mod/conf"; PN_PROVIDER_KIND=anthropic; PONY_PROVIDER=anthropic
+PONY_MODEL=m; PN_MODEL_WIRE=wire-m
+export PN_AWK PN_TMP PN_HOME PONY_HOME PN_PROVIDER_KIND PONY_PROVIDER PONY_MODEL PN_MODEL_WIRE
+: > "$PN_TMP/modalities.tsv"
+model_capabilities m '{"input":["text","image","pdf"],"output":["text"]}'
+model_params_write() { printf '{}\n' > "$1"; }
+printf '%s\n' '{"role":"user","content":"see","media":[{"type":"image","mime":"image/png","path":"'"$T/mod/proj/pic.png"'","name":"pic.png"},{"type":"pdf","mime":"application/pdf","path":"'"$T/mod/proj/doc.pdf"'","name":"doc.pdf"}]}' > "$PN_TMP/msgs.jsonl"
+PN_REQ_MSGS="$PN_TMP/msgs.jsonl" PN_REQ_SYS_FILE="$T/mod/empty/sys.txt" PN_REQ_TOOLS=""
+llm_build_request
+cat "$PN_TMP/req.json"; echo
+EOF
+mkdir -p "$T/mod/tmp-unit"
+T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/mod/unit/anthropic.sh" > "$T/mod/unit/anthropic.out" 2>&1
+assert_contains "modalities: anthropic image block" "$T/mod/unit/anthropic.out" '"type":"image","source":{"type":"base64"'
+assert_contains "modalities: anthropic document block" "$T/mod/unit/anthropic.out" '"type":"document","source":{"type":"base64"'
+
+# lazy session header: no empty session file appears in listings/indexes
+mkdir -p "$T/lazy/sessions" "$T/lazy/tmp" "$T/lazy/proj"
+printf '%s\n' '{"type":"meta","version":1,"cwd":"/tmp","title":"old1"}' '{"role":"user","content":"a"}' > "$T/lazy/sessions/aaa111.jsonl"
+printf '%s\n' '{"type":"meta","version":1,"cwd":"/tmp","title":"old2"}' '{"role":"user","content":"b"}' > "$T/lazy/sessions/bbb222.jsonl"
+cat > "$T/lazy/test.sh" <<'EOF'
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"; . "$PN_TEST_SRC/lib/json.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"; PN_TMP="$T/lazy/tmp"
+PONY_SESSIONS_DIR="$T/lazy/sessions"
+export PN_AWK PN_TMP PONY_SESSIONS_DIR
+. "$PN_TEST_SRC/lib/session.sh"
+compact_reset() { :; }; goal_load() { :; }; todos_load() { :; }
+PONY_MODEL=m; PONY_PROVIDER=mock
+session_new
+printf 'LAZY=%s FILES=%s LIST=%s\n' "$PN_SESSION_LAZY" \
+	"$(ls "$PONY_SESSIONS_DIR"/*.jsonl 2>/dev/null | wc -l | tr -d ' ')" \
+	"$(session_list all | wc -l | tr -d ' ')"
+session_ensure_file
+printf 'AFTER=%s EXISTS=%s\n' "$(ls "$PONY_SESSIONS_DIR"/*.jsonl | wc -l | tr -d ' ')" \
+	"$([ -f "$PN_SESSION_FILE" ] && printf yes || printf no)"
+EOF
+T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/lazy/test.sh" > "$T/lazy/out.txt" 2>&1
+assert_contains_fixed "resume index: lazy new session not listed before first write" "$T/lazy/out.txt" "LAZY=1 FILES=2 LIST=2"
+assert_contains_fixed "resume index: lazy session materialized on first write" "$T/lazy/out.txt" "AFTER=3 EXISTS=yes"
+
+# ---------------------------------------------------------------------------
+section "e2e: stream completes on [DONE] without waiting for EOF"
+mkdir -p "$T/hang/bin" "$T/hang/conf" "$T/hang/proj" "$T/hang/tmp" "$T/hang/sessions"
+cat > "$T/hang/bin/curl" <<'EOF'
+#!/bin/sh
+printf 'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"HANG-OK"},"finish_reason":null}]}\n\n'
+printf 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n'
+printf 'data: [DONE]\n\n'
+sleep 5
+EOF
+chmod +x "$T/hang/bin/curl"
+cat > "$T/hang/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="openai"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+PONY_API_BASE="http://x.invalid/v1"
+PONY_API_KEY="k"
+EOF
+_ht0=$(date +%s)
+(
+	cd "$T/hang/proj" || exit 1
+	PATH="$T/hang/bin:$PATH" PONY_HOME="$T/hang/conf" PONY_DATA_DIR="$T/hang/data" \
+		PONY_SESSIONS_DIR="$T/hang/sessions" TMPDIR="$T/hang/tmp" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -p "hi" > "$T/hang/out.txt" 2>&1
+)
+_hrc=$?
+_ht1=$(date +%s)
+assert_eq "stream: [DONE] run exits 0" "0" "$_hrc"
+assert_contains "stream: [DONE] content received" "$T/hang/out.txt" "HANG-OK"
+if [ $((_ht1 - _ht0)) -le 3 ]; then
+	ok "stream: does not wait for connection EOF after [DONE]"
+else
+	ko "stream: does not wait for connection EOF after [DONE] ($((_ht1 - _ht0))s)"
+fi
 
 # ---------------------------------------------------------------------------
 section "unit+e2e: background jobs, cancel, deferred results"

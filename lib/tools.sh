@@ -1,3 +1,8 @@
+if ! command -v media_mime_of >/dev/null 2>&1 && [ -n "${PN_AWK:-}" ]; then
+	_mlib=${PN_AWK%/awk}
+	[ -f "$_mlib/media.sh" ] && . "$_mlib/media.sh"
+fi
+
 # tools.sh — tool registry + builtin tool implementations.
 #
 # Contract: every tool is a shell function `tool_<name>` that reads the call
@@ -241,6 +246,23 @@ tool_read() {
 	_p=$(json_get path "" "$_a")
 	if [ -z "$_p" ]; then printf 'read: missing path\n'; return 1; fi
 	if [ ! -f "$_p" ]; then printf 'read: not a file: %s\n' "$_p"; return 1; fi
+	if command -v media_mime_of >/dev/null 2>&1; then
+		_rmime=$(media_mime_of "$_p" 2>/dev/null) || _rmime=""
+		_rcat=$(media_category_of_mime "$_rmime")
+		case "$_rcat" in
+			image|audio|video|pdf)
+				_rout="${PN_TOOL_TMP:-$PN_TMP}/attachments.jsonl"
+				if command -v media_attach_add >/dev/null 2>&1 && \
+					media_attach_add "$_rcat" "$_p" "$_rout"; then
+					printf 'read: attached %s (%s, %s bytes): %s\n' \
+						"$_rcat" "$_rmime" "$(wc -c < "$_p" | tr -d ' ')" "$_p"
+					return 0
+				fi
+				printf 'read: failed to attach %s: %s\n' "$_rcat" "$_p"
+				return 1
+				;;
+		esac
+	fi
 	_o=$(json_get_num offset "$_a")
 	_l=$(json_get_num limit "$_a")
 	[ "$_o" -lt 1 ] 2>/dev/null && _o=1

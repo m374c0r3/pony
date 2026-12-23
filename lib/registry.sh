@@ -28,6 +28,152 @@ model_register() {
 	pn_reg_remove "$PN_TMP/modelreg" "$1"
 	printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
 		"$1" "${2:-}" "${3:-}" "${4:-0}" "${5:-0}" "$_mr_note" >> "$PN_TMP/modelreg"
+	if [ "$#" -ge 7 ] && [ -n "${7:-}" ]; then
+		model_modalities "$1" "$7" "${8:-text}" || return 1
+	fi
+}
+
+# ---------------------------------------------------------------------------
+# model modalities (opencode-style capabilities.input/output)
+#
+#   model_modalities MODEL INPUTS [OUTPUTS]
+#   model_capabilities MODEL INPUTS [OUTPUTS]     (alias)
+#
+# INPUTS/OUTPUTS are comma- or space-separated modalities: text, image,
+# audio, video, pdf (or concrete MIME types such as image/png). Models without
+# an explicit entry use PONY_MODEL_INPUT_MODALITIES (default text,image) and
+# PONY_MODEL_OUTPUT_MODALITIES (default text).
+
+_model_modality_norm() {
+	LC_ALL=C awk -v s="$1" 'BEGIN {
+		n = split(tolower(s), a, /[, \t]+/)
+		out = ""
+		bad = 0
+		for (i = 1; i <= n; i++) {
+			t = a[i]
+			if (t == "") continue
+			if (t == "application/pdf") t = "pdf"
+			if (t == "image/*") t = "image"
+			if (t == "audio/*") t = "audio"
+			if (t == "video/*") t = "video"
+			if (t == "text/*") t = "text"
+			if (!(t == "text" || t == "image" || t == "audio" || t == "video" || t == "pdf" ||
+				t ~ /^[a-z0-9.+-]+\/[a-z0-9.*+-]+$/)) {
+				bad = 1
+				continue
+			}
+			if (index("," out ",", "," t ",") == 0) out = out (out == "" ? "" : ",") t
+		}
+		print out
+		exit bad
+	}'
+}
+
+_model_modality_json_list() {
+	_mmjl_obj=$1
+	_mmjl_key=$2
+	_mmjl_file="$PN_TMP/modalities.json.tmp"
+	printf '%s' "$_mmjl_obj" > "$_mmjl_file" 2>/dev/null || return 1
+	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/json-array-strings.awk" \
+		-v KEY="$_mmjl_key" -v INFILE="$_mmjl_file" 2>/dev/null | paste -sd, -
+	_mmjl_rc=$?
+	rm -f "$_mmjl_file" 2>/dev/null || :
+	return "$_mmjl_rc"
+}
+
+model_modalities() {
+	_mm_name=${1:-}
+	_mm_in=${2:-}
+	if [ -z "$_mm_name" ]; then
+		pn_warn "model_modalities: model name required"
+		return 1
+	fi
+	if [ -z "$_mm_in" ]; then
+		pn_warn "model_modalities: input modalities required"
+		return 1
+	fi
+	case "$_mm_in" in
+		\{*)
+			# opencode-style capabilities object:
+			#   {"input":["text","image"],"output":["text"]}
+			_mm_in_norm=$(_model_modality_json_list "$_mm_in" input)
+			case "${3:-}" in
+				'') _mm_out_norm=$(_model_modality_json_list "$_mm_in" output) ;;
+				\{*) _mm_out_norm=$(_model_modality_json_list "$3" output) ;;
+				*) _mm_out_norm=$(_model_modality_norm "$3") ;;
+			esac
+			;;
+		*)
+			_mm_in_norm=$(_model_modality_norm "$_mm_in") || {
+				pn_warn "model_modalities: invalid input modalities: $_mm_in"
+				return 1
+			}
+			case "${3:-}" in
+				'') _mm_out_norm=text ;;
+				\{*) _mm_out_norm=$(_model_modality_json_list "$3" output) ;;
+				*) _mm_out_norm=$(_model_modality_norm "$3") ;;
+			esac
+			;;
+	esac
+	_mm_out_norm=$(printf '%s' "${_mm_out_norm:-text}" | tr -d ' \t')
+	_mm_in_norm=$(printf '%s' "${_mm_in_norm:-}" | tr -d ' \t')
+	_mm_out_norm=$(_model_modality_norm "$_mm_out_norm" 2>/dev/null) || _mm_out_norm=""
+	_mm_in_norm=$(_model_modality_norm "$_mm_in_norm" 2>/dev/null) || _mm_in_norm=""
+	[ -n "$_mm_out_norm" ] || _mm_out_norm=text
+	if [ -z "$_mm_in_norm" ] || [ -z "$_mm_out_norm" ]; then
+		pn_warn "model_modalities: empty or invalid modality list"
+		return 1
+	fi
+	pn_reg_remove "$PN_TMP/modalities.tsv" "$_mm_name"
+	printf '%s\t%s\t%s\n' "$_mm_name" "$_mm_in_norm" "$_mm_out_norm" >> "$PN_TMP/modalities.tsv"
+	return 0
+}
+
+model_capabilities() { model_modalities "$@"; }
+
+model_modalities_input() {
+	_mmi_model=${1:-}
+	if [ -n "$_mmi_model" ] && [ -f "$PN_TMP/modalities.tsv" ]; then
+		if _mmi_v=$(pn_reg_get "$PN_TMP/modalities.tsv" "$_mmi_model" 2); then
+			printf '%s' "$_mmi_v"
+			return 0
+		fi
+	fi
+	_mmi_raw=${PONY_MODEL_INPUT_MODALITIES:-text,image}
+	if _mmi_norm=$(_model_modality_norm "$_mmi_raw" 2>/dev/null) && [ -n "$_mmi_norm" ]; then
+		printf '%s' "$_mmi_norm"
+	else
+		printf '%s' "$_mmi_raw"
+	fi
+}
+
+model_modalities_output() {
+	_mmo_model=${1:-}
+	if [ -n "$_mmo_model" ] && [ -f "$PN_TMP/modalities.tsv" ]; then
+		if _mmo_v=$(pn_reg_get "$PN_TMP/modalities.tsv" "$_mmo_model" 3); then
+			printf '%s' "$_mmo_v"
+			return 0
+		fi
+	fi
+	printf '%s' "${PONY_MODEL_OUTPUT_MODALITIES:-text}"
+}
+
+# model_supports_media MODEL TYPE MIME — true when TYPE/MIME is allowed.
+model_supports_media() {
+	_msm_allowed=$(model_modalities_input "${1:-}")
+	[ -n "$_msm_allowed" ] || return 1
+	LC_ALL=C awk -v allowed="$_msm_allowed" -v typ="${2:-}" -v mime="${3:-}" 'BEGIN {
+		typ = tolower(typ); mime = tolower(mime)
+		if (typ == "text") exit 0
+		n = split(tolower(allowed), a, /[, \t]+/)
+		for (i = 1; i <= n; i++) {
+			t = a[i]
+			if (t == typ || t == mime || t == typ "/*") exit 0
+			if (typ == "pdf" && (t == "pdf" || t == "application/pdf")) exit 0
+			if (typ == "pdf" && mime == "application/pdf" && (t == "pdf" || t == "application/pdf")) exit 0
+		}
+		exit 1
+	}'
 }
 
 # config_apply_provider NAME — resolve a provider name (profile or protocol)

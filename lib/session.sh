@@ -58,15 +58,28 @@ session_alloc_name() {
 	done
 }
 
+# session_ensure_file — materialize the header of a lazily-created session
+# (session_new only allocates the name/file path; empty sessions therefore do
+# not appear in listings or shift resume indices before the first write).
+session_ensure_file() {
+	[ "${PN_SESSION_LAZY:-0}" = 1 ] || return 0
+	[ -n "${PN_SESSION_FILE:-}" ] || return 0
+	if [ ! -f "$PN_SESSION_FILE" ]; then
+		_m=$(printf '%s' "$PONY_MODEL" | json_esc)
+		_p=$(printf '%s' "$PONY_PROVIDER" | json_esc)
+		_c=$(printf '%s' "$PWD" | json_esc)
+		( umask 077 && printf '{"type":"meta","version":1,"model":"%s","provider":"%s","cwd":"%s","created":"%s","title":""}\n' \
+			"$_m" "$_p" "$_c" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$PN_SESSION_FILE" ) || \
+			return 1
+	fi
+	PN_SESSION_LAZY=0
+	return 0
+}
+
 session_new() {
 	session_init
 	session_alloc_name
-	_m=$(printf '%s' "$PONY_MODEL" | json_esc)
-	_p=$(printf '%s' "$PONY_PROVIDER" | json_esc)
-	_c=$(printf '%s' "$PWD" | json_esc)
-	( umask 077 && printf '{"type":"meta","version":1,"model":"%s","provider":"%s","cwd":"%s","created":"%s","title":""}\n' \
-		"$_m" "$_p" "$_c" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$PN_SESSION_FILE" ) || \
-		pn_die "cannot create session file: $PN_SESSION_FILE"
+	PN_SESSION_LAZY=1
 	PN_SESSION_TITLE_SET=0
 	: > "$PN_TMP/messages.jsonl"
 	compact_reset
@@ -82,6 +95,9 @@ session_new() {
 _session_meta_set() {
 	_msm_file=$1
 	shift
+	if [ "${PN_SESSION_LAZY:-0}" = 1 ] && [ "$_msm_file" = "${PN_SESSION_FILE:-}" ]; then
+		session_ensure_file || return 1
+	fi
 	[ -n "$_msm_file" ] && [ -f "$_msm_file" ] || return 1
 	[ "$#" -ge 2 ] || return 1
 	_msm_dir=$(mktemp -d "${PN_TMP:-/tmp}/meta.XXXXXX" 2>/dev/null) || return 1
@@ -152,7 +168,9 @@ session_render_file() {
 # derived from the first user message at list time.
 session_set_title() {
 	[ "${PN_SESSION_TITLE_SET:-1}" = 0 ] || return 0
-	[ -n "${PN_SESSION_FILE:-}" ] && [ -f "$PN_SESSION_FILE" ] || return 0
+	[ -n "${PN_SESSION_FILE:-}" ] || return 0
+	session_ensure_file || return 0
+	[ -f "$PN_SESSION_FILE" ] || return 0
 	_st_title=$(printf '%s' "$1" | LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" \
 		-f "$PN_AWK/utf8-trunc.awk" -v MAX="${PONY_SESSION_TITLE_MAX:-120}" 2>/dev/null)
 	session_meta_set title "$_st_title" || return 0
@@ -163,7 +181,15 @@ session_set_title() {
 # sessions and after compaction). Empty/missing TITLE resets the title to the
 # automatic one derived from the first user message.
 session_rename() {
-	if [ -z "${PN_SESSION_FILE:-}" ] || [ ! -f "$PN_SESSION_FILE" ]; then
+	if [ -z "${PN_SESSION_FILE:-}" ]; then
+		pn_warn "rename: no active session"
+		return 1
+	fi
+	session_ensure_file || {
+		pn_warn "rename: cannot create session header"
+		return 1
+	}
+	if [ ! -f "$PN_SESSION_FILE" ]; then
 		pn_warn "rename: no active session"
 		return 1
 	fi
@@ -200,7 +226,12 @@ session_print_recent() {
 # session_refresh — reload the active session from disk (picks up changes made
 # by another terminal) and show messages added since the local last state.
 session_refresh() {
-	if [ -z "${PN_SESSION_FILE:-}" ] || [ ! -f "$PN_SESSION_FILE" ]; then
+	if [ -z "${PN_SESSION_FILE:-}" ]; then
+		pn_warn "refresh: no active session file"
+		return 1
+	fi
+	session_ensure_file || return 1
+	if [ ! -f "$PN_SESSION_FILE" ]; then
 		pn_warn "refresh: no active session file"
 		return 1
 	fi
@@ -362,6 +393,7 @@ session_resume() {
 	fi
 	PN_SESSION_FILE=$_rs_file
 	PN_SESSION_NAME=$(basename "$PN_SESSION_FILE" .jsonl)
+	PN_SESSION_LAZY=0
 	PN_SESSION_TITLE_SET=1
 	_rs_cwd=$(head -n 1 "$PN_SESSION_FILE" | json_get cwd 2>/dev/null)
 	if [ -n "$_rs_cwd" ]; then
@@ -444,6 +476,7 @@ session_list() {
 # session_clear — drop conversation history, keep the session header.
 session_clear() {
 	: > "$PN_TMP/messages.jsonl"
+	[ -n "${PN_SESSION_FILE:-}" ] && session_ensure_file || :
 	if [ -n "${PN_SESSION_FILE:-}" ] && [ -f "${PN_SESSION_FILE:-/nonexistent}" ]; then
 		head -1 "$PN_SESSION_FILE" > "$PN_TMP/session.rb" \
 			&& mv "$PN_TMP/session.rb" "$PN_SESSION_FILE"
@@ -459,7 +492,12 @@ session_clear() {
 # stdout, or to FILE (atomically) when given. SANITIZE=1 redacts title/cwd.
 session_export() {
 	_es_out=${1:-}
-	if [ -z "${PN_SESSION_FILE:-}" ] || [ ! -s "$PN_SESSION_FILE" ]; then
+	if [ -z "${PN_SESSION_FILE:-}" ]; then
+		pn_warn "export: no active session"
+		return 1
+	fi
+	session_ensure_file || :
+	if [ ! -s "$PN_SESSION_FILE" ]; then
 		pn_warn "export: no active session"
 		return 1
 	fi

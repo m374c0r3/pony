@@ -187,7 +187,7 @@ Python at runtime.
    ```
 
 9. **Offline deterministic agent development** — script SSE turns with the mock
-   provider, run the hermetic 481-check suite on three shells, and reproduce
+   provider, run the hermetic 499-check suite on three shells, and reproduce
    local benchmark numbers without API calls.
 
    ```sh
@@ -365,6 +365,49 @@ NAME|N|off` in the TUI, or Ctrl+T to cycle to the next variant. The active
 variant is shown as `model#variant` in the banner/prompt. `--list-variants`
 lists variants of the current model.
 
+### Modalities and attachments
+
+Models can declare their input/output modalities (`text`, `image`, `audio`,
+`video`, `pdf`, or concrete MIME types), mirroring opencode capabilities:
+
+```sh
+model_modalities "gpt-4o" "text,image,audio,video" "text"
+# opencode-style capabilities object is accepted too:
+model_capabilities "gpt-4o" '{"input":["text","image"],"output":["text"]}'
+# model_register also accepts optional 7th/8th arguments for
+# input/output modalities.
+```
+
+Models without an explicit entry use `PONY_MODEL_INPUT_MODALITIES`
+(default `text,image`) and `PONY_MODEL_OUTPUT_MODALITIES` (default `text`).
+
+Attach local files to a prompt with repeatable CLI flags:
+
+```sh
+pony --image diagram.png --audio clip.mp3 --video demo.mp4 --pdf report.pdf \
+  --media notes.txt -p "describe all attachments"
+```
+
+`--image/--audio/--video/--pdf` validate the detected kind; `--media`,
+`--attach` and `--file` auto-detect it. In the TUI use
+`/attach [image|audio|video|pdf|text] FILE` before the next prompt. The
+built-in `read` tool also recognizes image/audio/video/PDF files and attaches
+them to its tool result.
+
+Attachments are stored as paths in message JSON (`"media":[...]`) and encoded
+to Base64 only when the request is built. OpenAI-compatible requests use
+`image_url`, `input_audio`, `video_url` and `file` content parts; Anthropic
+requests use `image`/`document`/media base64 source blocks. Unsupported types
+are replaced by a short note instead of failing the request.
+
+Limits: `PONY_MEDIA_MAX_BYTES` (20 MiB decoded per item),
+`PONY_IMAGE_AUTO_RESIZE` (`1`), `PONY_IMAGE_MAX_WIDTH` / `PONY_IMAGE_MAX_HEIGHT`
+(`2000`), `PONY_IMAGE_MAX_BASE64_BYTES` (`5242880`). Image metadata is read
+from PNG/JPEG/GIF/WebP/BMP headers; when ImageMagick (`magick`/`convert`) is
+available and auto-resize is enabled, oversized images are resized. If the
+resizer is unavailable the original image is passed through, matching
+opencode; with auto-resize disabled oversized images are rejected.
+
 ## Context compaction
 
 When the estimated context size (provider usage or `chars/4` estimate) exceeds
@@ -401,7 +444,7 @@ text is preserved); plain Tab inserts two spaces. Also available as `/plan`,
 
 | Tool | Purpose |
 |---|---|
-| `read` | Read a file (line-numbered; `offset`/`limit`, size cap). |
+| `read` | Read a text file (line-numbered), or attach image/audio/video/PDF media. |
 | `write` | Write a whole file atomically (creates parent directories). |
 | `edit` | Replace an exact text span (`replace_all` optional, boolean). |
 | `exec` | Run a shell command. Supports `timeout` (seconds, 0 = none) and `background: true`. |
@@ -544,8 +587,7 @@ stop after a complete tool batch, keeping every `tool_call` paired with its
 `tool_result`.
 
 The TUI stats line shows all counters and limits:
-`— 123 ms | iter CUR/LIMIT | calls CUR/LIMIT | in TOK (LIMIT) / out TOK
-(LIMIT)`.
+`— 123 ms | iter CUR/LIMIT | calls CUR/LIMIT | in TOK/LIMIT | out TOK/LIMIT`.
 
 Resource notes: pi defaults to `DEFAULT_MAX_BYTES=51200` and
 `DEFAULT_MAX_LINES=2000` for tool-output truncation; opencode exposes
@@ -601,7 +643,7 @@ Sessions are JSONL files in `$PONY_SESSIONS_DIR`
 - `/provider [name|N]`, `/providers`
 - `/compact`, `/reload`, `/title [title]`, `/rename [title]`
 - `/goal <objective>`, `/goal [pause|resume|clear]`, `/btw <question>`
-- `/refresh` (Ctrl-R), `/skills`, `/skill <id|N>`, `/tools`, `/system`, `/stats`
+- `/attach [image|audio|video|pdf|text] FILE` (queue an attachment), `/refresh` (Ctrl-R), `/skills`, `/skill <id|N>`, `/tools`, `/system`, `/stats`
 - `/ls`, `/lsa`, `/sessions`, `/resume [N|id]`, `/new`, `/clear`
 - `/delete [N|id]`, `/rm [N|id]` (without argument: list current-dir sessions
   and prompt for a choice), `/export [file]`, `/import <file>`
@@ -719,6 +761,11 @@ over both.
 | `PONY_AGENTS` / `PONY_AGENTS_MAX` | `auto` / `32768` | `AGENTS.md` injection |
 | `PONY_COMPACT` / `..._RESERVE` / `..._KEEP_TOKENS` / `..._MAX_TOKENS` / `..._TOOL_MAX` | `auto` / `16384` / `20000` / `8192` / `16384` | Compaction |
 | `PONY_MODEL_CONTEXT` / `PONY_MODEL_OUTPUT` | `0` / `0` | Limits for unregistered models |
+| `PONY_MODEL_INPUT_MODALITIES` / `PONY_MODEL_OUTPUT_MODALITIES` | `text,image` / `text` | Modalities for models without explicit `model_modalities` |
+| `PONY_MEDIA_MAX_BYTES` | `20971520` | Max decoded bytes per attachment |
+| `PONY_IMAGE_AUTO_RESIZE` / `PONY_IMAGE_MAX_WIDTH` / `PONY_IMAGE_MAX_HEIGHT` | `1` / `2000` / `2000` | Image processing limits |
+| `PONY_IMAGE_MAX_BASE64_BYTES` | `5242880` | Max Base64 bytes for an image |
+| `PONY_CONNECT_TIMEOUT` / `PONY_STREAM_IDLE_TIMEOUT` | `30` / `300` | Connection and idle-stream timeout seconds |
 | `PONY_IGNORE` | — | Ignore globs (`dir/**`, files) |
 | `PONY_SESSION_PREVIEW` / `..._TITLE_MAX` | `60` / `120` | Session list preview/title |
 | `PONY_RESUME_TAIL` / `..._MSG_MAX` / `..._TOOL_MAX` | `6` / `400` / `400` | Resume view |
@@ -814,7 +861,7 @@ busybox sh test/run.sh
 ```
 
 The suite is hermetic (fake `PONY_HOME` with include chain/extensions, isolated
-project/data dirs, mock SSE turns) and currently has **481 checks** covering:
+project/data dirs, mock SSE turns) and currently has **499 checks** covering:
 JSON/SSE parsing, UTF-8 (Cyrillic, `\u` escapes, surrogate pairs, truncation),
 e2e read/write/edit/exec flows, hooks and extension tools, resume and session
 ids, provider/model registry and overrides, AGENTS.md, grep ignore, compaction

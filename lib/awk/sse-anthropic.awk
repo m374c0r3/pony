@@ -81,6 +81,8 @@ function handle(s) {
 		if (jgetstrp(u, "input_tokens")) U_IN = G_VAL
 	} else if (t == "message_stop") {
 		if (FINISH == "") FINISH = "end_turn"
+		flush()
+		exit 0
 	} else if (t == "error") {
 		e = jsubobj(s, "error")
 		printf "pony: api error: %s\n", e > "/dev/stderr"

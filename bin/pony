@@ -4,7 +4,7 @@
 #   agent loop + tools + JSONL sessions + TUI, configured via source/include.
 #   Requires: sh (POSIX), awk, curl or wget. Nothing else.
 
-PN_VERSION="0.30.13"
+PN_VERSION="0.31.0"
 
 # ---------------------------------------------------------------------------
 # locate PN_HOME (follow symlinks, like readlink -f, portably)
@@ -37,7 +37,7 @@ fi
 PN_LIB="$PN_HOME/lib"
 PN_AWK="$PN_LIB/awk"
 
-for _f in util json config registry tools skills mode llm session compact goal tui agent; do
+for _f in util json config registry media tools skills mode llm session compact goal tui agent; do
 	# shellcheck disable=SC1090
 	. "$PN_LIB/$_f.sh"
 done
@@ -74,6 +74,11 @@ options:
       --raw              print raw provider response stream verbatim (non-interactive)
   -c, --conf FILE        extra config file, sourced after the main configs
       --mock-dir DIR     mock provider: scripted SSE turns (001.sse, 002.sse...)
+      --image FILE       attach an image (repeatable)
+      --audio FILE       attach an audio file (repeatable)
+      --video FILE       attach a video file (repeatable)
+      --pdf FILE         attach a PDF document (repeatable)
+      --media, --attach FILE  attach a file and detect its media type automatically
       --max-iter, --limit N  max tool-loop iterations per turn (0/off = unlimited)
       --max-tool-calls N max tool calls per turn (0/off = unlimited)
       --max-tokens-in N  max input tokens per request (0/off = unlimited)
@@ -139,6 +144,7 @@ PN_NO_SESSION=""
 PN_FOLLOW_SET=""
 PN_DELETE_SET=""
 PN_DELETE_ARG=""
+PN_CLI_MEDIA_LIST=""
 
 _need_arg() { # OPTION REMAINING_ARGC
 	[ "$2" -gt 0 ] || {
@@ -159,6 +165,16 @@ while [ $# -gt 0 ]; do
 	-s | --session)  _need_arg "$_case" "$#"; PN_SESSION_ARG=$1; shift ;;
 	-c | --conf)     _need_arg "$_case" "$#"; PN_EXTRA_CONF=$1; shift ;;
 	--mock-dir)      _need_arg "$_case" "$#"; PN_CLI_MOCK_DIR=$1; shift ;;
+	--image | --audio | --video | --pdf)
+		_need_arg "$_case" "$#"
+		PN_CLI_MEDIA_LIST="${PN_CLI_MEDIA_LIST}${_case#--}${PN_TAB}$1${PN_NL}"
+		shift
+		;;
+	--media | --attach | --file)
+		_need_arg "$_case" "$#"
+		PN_CLI_MEDIA_LIST="${PN_CLI_MEDIA_LIST}auto${PN_TAB}$1${PN_NL}"
+		shift
+		;;
 	--max-iter | --limit) _need_arg "$_case" "$#"; PN_CLI_MAX_ITER=$1; shift ;;
 	--max-tool-calls) _need_arg "$_case" "$#"; PN_CLI_MAX_TOOL_CALLS=$1; shift ;;
 	--max-tokens) _need_arg "$_case" "$#"; PN_CLI_MAX_TOKENS=$1; shift ;;
@@ -219,6 +235,8 @@ PN_TMP=$(mktemp -d "${TMPDIR:-/tmp}/pony.XXXXXX") || \
 : > "$PN_TMP/toolreg"
 : > "$PN_TMP/provreg"
 : > "$PN_TMP/modelreg"
+: > "$PN_TMP/modalities.tsv"
+: > "$PN_TMP/attachments.jsonl"
 : > "$PN_TMP/messages.jsonl"
 : > "$PN_TMP/mock_turn"
 printf '0\n' > "$PN_TMP/context_tokens"
@@ -344,6 +362,15 @@ fi
 
 if [ -n "${PN_RENAME_SET:-}" ]; then
 	session_rename "$PN_RENAME_ARG" || exit 1
+fi
+
+if [ -n "${PN_CLI_MEDIA_LIST:-}" ]; then
+	while IFS="$PN_TAB" read -r _cm_kind _cm_path; do
+		[ -n "${_cm_path:-}" ] || continue
+		media_attach_add "$_cm_kind" "$_cm_path" || exit 1
+	done <<EOF
+$PN_CLI_MEDIA_LIST
+EOF
 fi
 
 if [ -n "${PN_GOAL_ARG:-}" ]; then

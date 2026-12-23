@@ -10,8 +10,11 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      # Repository uses SHA-256 object format.
+      GIT_DEFAULT_HASH: sha256
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install busybox
         run: |
           sudo apt-get update

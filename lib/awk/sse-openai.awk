@@ -133,10 +133,11 @@ function flush() {
 	sub(/^data:[ ]?/, "", line)
 	if (line == "[DONE]") {
 		# some servers omit finish_reason on the last chunk; [DONE] is a
-		# complete stream marker, so treat it as a normal stop
+		# complete stream marker, so treat it as a normal stop and stop
+		# reading immediately (servers may keep the HTTP connection open).
 		if (FINISH == "") FINISH = "stop"
 		flush()
-		next
+		exit 0
 	}
 	if (line == "") next
 	emit(line)

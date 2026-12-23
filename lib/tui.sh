@@ -1,3 +1,8 @@
+if ! command -v media_attach_add >/dev/null 2>&1 && [ -n "${PN_AWK:-}" ]; then
+	_mlib=${PN_AWK%/awk}
+	[ -f "$_mlib/media.sh" ] && . "$_mlib/media.sh"
+fi
+
 # tui.sh — terminal UI: colors, banner, prompt loop, slash-commands, rendering.
 #
 # Deliberately line-oriented: works on any POSIX sh + a bare terminal (no
@@ -95,12 +100,12 @@ tui_tool_result() {
 
 tui_turn_stats() { # MS ITER
 	{ pn_is_quiet || pn_is_raw; } && return 0
-	printf '\n%s— %s ms%s | iter %s/%s | calls %s/%s | in %s (%s) / out %s (%s)\n' \
+	printf '\n%s— %s ms%s | iter %s/%s | calls %s/%s | in %s/%s | out %s/%s\n' \
 		"$PN_C_DIM" "$1" "$PN_C_RESET" \
 		"$2" "$(limit_show)" \
 		"${PN_TOOL_CALLS_TOTAL:-0}" "$(tool_calls_show)" \
-		"${PN_LAST_IN_TOKENS:-?}" "$(max_tokens_in_show)" \
-		"${PN_LAST_OUT_TOKENS:-?}" "$(max_tokens_out_show)"
+		"${PN_LAST_IN_TOKENS:-0}" "$(max_tokens_in_show)" \
+		"${PN_LAST_OUT_TOKENS:-0}" "$(max_tokens_out_show)"
 }
 
 tui_stream_error() {
@@ -286,8 +291,13 @@ tui_btw() {
 	fi
 	cp "$PN_TMP/messages.jsonl" "$PN_TMP/btw_msgs.jsonl" 2>/dev/null || : > "$PN_TMP/btw_msgs.jsonl"
 	_tb_esc=$(printf '%s' "$_tb_q" | json_esc)
-	printf '{"role":"user","content":"[Side question about the conversation above. Answer it briefly; do not call tools or modify files. This exchange is not saved to the session.]\\n%s"}\n' \
-		"$_tb_esc" >> "$PN_TMP/btw_msgs.jsonl"
+	_tb_att=""
+	if command -v media_pending_field >/dev/null 2>&1; then
+		_tb_att=$(media_pending_field)
+	fi
+	printf '{"role":"user","content":"[Side question about the conversation above. Answer it briefly; do not call tools or modify files. This exchange is not saved to the session.]\\n%s"%s}\n' \
+		"$_tb_esc" "$_tb_att" >> "$PN_TMP/btw_msgs.jsonl"
+	[ -n "$_tb_att" ] && command -v media_pending_reset >/dev/null 2>&1 && media_pending_reset
 	tui_note "btw — answer is not saved to the session"
 	_tb_live=1
 	pn_is_quiet && _tb_live=0
@@ -598,6 +608,35 @@ tui_cmd_stats() {
 	limits_show
 }
 
+# tui_cmd_attach LINE — queue a media file for the next user prompt.
+tui_cmd_attach() {
+	_tca_line=$1
+	case "$_tca_line" in
+		/attach\ *) _tca_arg=${_tca_line#/attach } ;;
+		/media\ *)  _tca_arg=${_tca_line#/media } ;;
+		*)          _tca_arg="" ;;
+	esac
+	if [ -z "$_tca_arg" ] || ! command -v media_attach_add >/dev/null 2>&1; then
+		printf '%susage: /attach [image|audio|video|pdf|text] FILE%s\n' "$PN_C_DIM" "$PN_C_RESET"
+		return 1
+	fi
+	case "$_tca_arg" in
+		image\ *|audio\ *|video\ *|pdf\ *|text\ *)
+			_tca_kind=${_tca_arg%% *}
+			_tca_path=${_tca_arg#* }
+			;;
+		*) _tca_kind=auto; _tca_path=$_tca_arg ;;
+	esac
+	case "$_tca_path" in
+		\"*\" | \'*\') _tca_path=${_tca_path#?}; _tca_path=${_tca_path%?} ;;
+	esac
+	if media_attach_add "$_tca_kind" "$_tca_path"; then
+		printf '%sattached: %s%s\n' "$PN_C_DIM" "$_tca_path" "$PN_C_RESET"
+	else
+		return 1
+	fi
+}
+
 # tui_dispatch_line LINE — handle one accepted input line.
 # Status: 0 handled (stay in loop), 1 = send as a normal prompt,
 # 2 handled (draft was updated), 9 = quit.
@@ -624,6 +663,7 @@ tui_dispatch_line() {
 		/goal)                goal_command "" ;;
 		/goal\ *)             goal_command "${_tdl_line#/goal }" ;;
 		/btw\ *)              tui_btw "${_tdl_line#/btw }" ;;
+		/attach | /attach\ * | /media | /media\ *) tui_cmd_attach "$_tdl_line" ;;
 		/skills)              skills_list ;;
 		/skill)               tui_note "usage: /skill <id> (see /skills)" ;;
 		/skill\ *)            skill_get "${_tdl_line#/skill }" ;;
@@ -645,6 +685,7 @@ tui_dispatch_line() {
 		/resume\ *)           tui_resume "${_tdl_line#/resume }" ;;
 		/new)
 			session_new
+			: > "$PN_TMP/attachments.jsonl" 2>/dev/null || :
 			printf '%snew session: %s%s\n' "$PN_C_DIM" "$PN_SESSION_NAME" "$PN_C_RESET"
 			;;
 		/clear)
@@ -757,6 +798,7 @@ tui_help() {
     /goal <objective> autonomous work until the goal is reached (reviewer check)
     /goal [pause|resume|clear]  manage/show goal status
     /btw <question>   one-off side question about context, not saved to session
+    /attach [kind] FILE  queue an image/audio/video/pdf/text attachment for the next prompt
     /refresh          reload the session from disk
     /skills           list available skills
     /skill <id|N>     show skill instructions by id or index

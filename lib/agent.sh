@@ -11,11 +11,21 @@
 
 # agent_user_message TEXT
 agent_user_message() {
+	command -v session_ensure_file >/dev/null 2>&1 && session_ensure_file || :
 	if [ "$(msg_count)" -eq 0 ]; then
 		session_set_title "$1"
 	fi
 	_esc=$(printf '%s' "$1" | json_esc)
-	msg_append "{\"role\":\"user\",\"content\":\"$_esc\"}"
+	_att=""
+	if command -v media_pending_field >/dev/null 2>&1; then
+		_att=$(media_pending_field)
+	fi
+	if [ -n "$_att" ]; then
+		msg_append "{\"role\":\"user\",\"content\":\"$_esc\"$_att}"
+		media_pending_reset
+	else
+		msg_append "{\"role\":\"user\",\"content\":\"$_esc\"}"
+	fi
 }
 
 # agent_turn — run one user turn to completion. Returns:
@@ -340,7 +350,13 @@ agent_run_tools() {
 		_ard_id=$(cat "$_ard_dir/id.txt" 2>/dev/null)
 		_renc=$(json_esc < "$_ard_dir/result.txt")
 		_tcid=$(printf '%s' "$_ard_id" | json_esc)
-		msg_append "{\"role\":\"tool\",\"tool_call_id\":\"$_tcid\",\"content\":\"$_renc\"}"
+		if [ -s "$_ard_dir/attachments.jsonl" ]; then
+			_ard_media=$(paste -sd, "$_ard_dir/attachments.jsonl" 2>/dev/null || \
+				LC_ALL=C awk 'BEGIN{RS=""} { gsub(/\n/, ",", $0); print $0 }' "$_ard_dir/attachments.jsonl")
+			msg_append "{\"role\":\"tool\",\"tool_call_id\":\"$_tcid\",\"content\":\"$_renc\",\"media\":[$_ard_media]}"
+		else
+			msg_append "{\"role\":\"tool\",\"tool_call_id\":\"$_tcid\",\"content\":\"$_renc\"}"
+		fi
 
 		tui_tool_result "$_ard_rc" "$_ard_ms" "$_ard_dir/result.txt"
 	done < "$_ard_plan"

@@ -1,3 +1,8 @@
+if ! command -v media_prepare_request >/dev/null 2>&1 && [ -n "${PN_AWK:-}" ]; then
+	_mlib=${PN_AWK%/awk}
+	[ -f "$_mlib/media.sh" ] && . "$_mlib/media.sh"
+fi
+
 # llm.sh — provider layer: request building + streaming over curl/wget.
 #
 # Providers:
@@ -195,6 +200,11 @@ llm_build_request() {
 		_req_max=8192
 	fi
 	model_params_write "$PN_TMP/params.json" 2>/dev/null || printf '{}\n' > "$PN_TMP/params.json"
+	_media_map="$PN_TMP/media.map"
+	: > "$_media_map" 2>/dev/null || :
+	if command -v media_prepare_request >/dev/null 2>&1; then
+		media_prepare_request "$_req_msgs" "$_media_map" 2>/dev/null || :
+	fi
 	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/build-request.awk" \
 		-v MODEL="$_req_model" \
 		-v FORMAT="$(llm_flavor)" \
@@ -203,6 +213,7 @@ llm_build_request() {
 		-v TOOLS_FILE="$_req_tools" \
 		-v SYS_FILE="$_req_sys_file" \
 		-v PARAMS_FILE="$PN_TMP/params.json" \
+		-v MEDIA_MAP="$_media_map" \
 		"$_req_msgs" > "$PN_TMP/req.json"
 	pn_debug "request built: $(wc -c < "$PN_TMP/req.json") bytes, model=$_req_model"
 }
@@ -287,6 +298,33 @@ llm_write_curl_cfg() {
 	)
 }
 
+# llm_stream_exec CMD... — run a streaming producer into llm_parse. When a
+# FIFO is available the producer runs in the background so the parser can
+# finish on [DONE]/message_stop without waiting for the HTTP connection to
+# be closed; the producer is terminated and reaped afterwards.
+llm_stream_exec() {
+	if command -v mkfifo >/dev/null 2>&1; then
+		_lse_fifo="$PN_TMP/sse.fifo"
+		rm -f "$_lse_fifo" 2>/dev/null || :
+		if mkfifo "$_lse_fifo" 2>/dev/null; then
+			"$@" > "$_lse_fifo" 2>> "$PN_TMP/sse.err" &
+			_lse_pid=$!
+			llm_parse < "$_lse_fifo"
+			_lse_rc=$?
+			if command -v pn_kill_tree >/dev/null 2>&1; then
+				pn_kill_tree "$_lse_pid" TERM 2>/dev/null || :
+			else
+				kill "$_lse_pid" 2>/dev/null || :
+			fi
+			wait "$_lse_pid" 2>/dev/null || :
+			rm -f "$_lse_fifo" 2>/dev/null || :
+			return "$_lse_rc"
+		fi
+	fi
+	"$@" 2>> "$PN_TMP/sse.err" | llm_parse
+	return $?
+}
+
 # llm_stream — one LLM call. Live-prints deltas; fills the output files.
 # Returns non-zero on empty stream, HTTP error, or a stream that ended
 # without a finish/stop marker.
@@ -319,24 +357,30 @@ llm_stream() {
 			pn_warn "mock: turn $_turn not found in $PONY_MOCK_DIR"
 			return 1
 		fi
-		cat "$_mfile" | llm_parse
+		llm_parse < "$_mfile"
 		;;
 	*)
 		_url=$(llm_url)
 		_key=$(llm_key | tr -d '\r\n')
 		if [ "$_provider" = anthropic ]; then _mode=anthropic; else _mode=openai; fi
+		_idle=$(pn_limit_num "${PONY_STREAM_IDLE_TIMEOUT:-300}")
 		if pn_have curl; then
 			llm_write_curl_cfg "$PN_TMP/curl.cfg" "$_mode" "$_key"
 			set -- -sS -N -X POST "$_url" \
 				-K "$PN_TMP/curl.cfg" \
 				--data-binary "@$PN_TMP/req.json" \
 				-D "$PN_TMP/headers.h"
+			_connect=$(pn_limit_num "${PONY_CONNECT_TIMEOUT:-30}")
+			[ "$_connect" -gt 0 ] && set -- "$@" --connect-timeout "$_connect"
 			[ "$_timeout" -gt 0 ] && set -- "$@" --max-time "$_timeout"
-			curl "$@" 2>> "$PN_TMP/sse.err" | llm_parse
+			[ "$_idle" -gt 0 ] && set -- "$@" --speed-limit 1 --speed-time "$_idle"
+			llm_stream_exec curl "$@"
 		elif pn_have wget; then
 			set -- -q -O -
 			if [ "$_timeout" -gt 0 ]; then
 				set -- "$@" --read-timeout="$_timeout"
+			elif [ "$_idle" -gt 0 ]; then
+				set -- "$@" --read-timeout="$_idle"
 			fi
 			if [ "$_mode" = anthropic ]; then
 				set -- "$@" \
@@ -349,7 +393,7 @@ llm_stream() {
 					--header="authorization: Bearer $_key"
 			fi
 			set -- "$@" --post-file="$PN_TMP/req.json" "$_url"
-			wget "$@" 2>> "$PN_TMP/sse.err" | llm_parse
+			llm_stream_exec wget "$@"
 		else
 			pn_die "no curl or wget found"
 		fi

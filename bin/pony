@@ -21,7 +21,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.35.0"
+PN_VERSION="0.36.0"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 
@@ -266,6 +266,7 @@ trap 'PN_INTERRUPTED=1' INT
 # config
 
 config_load
+pn_input_init
 [ -n "${PN_CLI_QUIET:-}" ] && PONY_QUIET=1
 [ -n "${PN_CLI_RAW:-}" ] && PONY_RAW=1
 if pn_is_quiet; then

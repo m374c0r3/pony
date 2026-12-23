@@ -303,23 +303,50 @@ llm_write_curl_cfg() {
 	)
 }
 
+# _llm_wait_done — wait for a background parser wrapper to signal completion
+# while polling for SIGINT and PONY_INPUT_FILE. Returns parser exit status, or
+# 130 when stopped by signal/input (PN_INTERRUPTED is left set).
+_llm_wait_done() {
+	_lwd_stop=0
+	while [ ! -f "$PN_TMP/sse.done" ]; do
+		if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
+			_lwd_stop=1
+			break
+		fi
+		if command -v pn_input_poll >/dev/null 2>&1 && pn_input_poll; then
+			PN_INTERRUPTED=1
+			_lwd_stop=1
+			break
+		fi
+		sleep 0.05 2>/dev/null || sleep 1
+	done
+	[ "$_lwd_stop" = 1 ] && return 130
+	_lwd_rc=$(cat "$PN_TMP/sse.rc" 2>/dev/null)
+	case "$_lwd_rc" in '' | *[!0-9]*) _lwd_rc=1 ;; esac
+	return "$_lwd_rc"
+}
+
 # llm_stream_exec CMD... — run a streaming producer into llm_parse. When a
 # FIFO is available both producer and parser run in the background while the
-# main shell waits, so SIGINT sent to PONY_PID is handled promptly and can
-# terminate the stream; parser/producers are terminated and reaped afterwards.
+# main shell polls for completion, SIGINT (PONY_PID) and PONY_INPUT_FILE.
 llm_stream_exec() {
+	rm -f "$PN_TMP/sse.done" "$PN_TMP/sse.rc" 2>/dev/null || :
 	if command -v mkfifo >/dev/null 2>&1; then
 		_lse_fifo="$PN_TMP/sse.fifo"
 		rm -f "$_lse_fifo" 2>/dev/null || :
 		if mkfifo "$_lse_fifo" 2>/dev/null; then
 			"$@" > "$_lse_fifo" 2>> "$PN_TMP/sse.err" &
 			_lse_pid=$!
-			llm_parse < "$_lse_fifo" 2>> "$PN_TMP/sse.err" &
+			(
+				llm_parse < "$_lse_fifo" 2>> "$PN_TMP/sse.err"
+				_lse_prc=$?
+				printf '%s\n' "$_lse_prc" > "$PN_TMP/sse.rc"
+				: > "$PN_TMP/sse.done"
+			) &
 			_lse_ppid=$!
-			wait "$_lse_ppid" 2>/dev/null
+			_llm_wait_done
 			_lse_rc=$?
-			_lse_interrupted=${PN_INTERRUPTED:-0}
-			if [ "$_lse_interrupted" = 1 ]; then
+			if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
 				if command -v pn_kill_tree >/dev/null 2>&1; then
 					pn_kill_tree "$_lse_ppid" KILL 2>/dev/null || :
 					pn_kill_tree "$_lse_pid" KILL 2>/dev/null || :
@@ -329,7 +356,7 @@ llm_stream_exec() {
 				fi
 				wait "$_lse_ppid" 2>/dev/null || :
 				wait "$_lse_pid" 2>/dev/null || :
-				rm -f "$_lse_fifo" 2>/dev/null || :
+				rm -f "$_lse_fifo" "$PN_TMP/sse.done" "$PN_TMP/sse.rc" 2>/dev/null || :
 				return 130
 			fi
 			if command -v pn_kill_tree >/dev/null 2>&1; then
@@ -337,14 +364,20 @@ llm_stream_exec() {
 			else
 				kill "$_lse_pid" 2>/dev/null || :
 			fi
+			wait "$_lse_ppid" 2>/dev/null || :
 			wait "$_lse_pid" 2>/dev/null || :
-			rm -f "$_lse_fifo" 2>/dev/null || :
+			rm -f "$_lse_fifo" "$PN_TMP/sse.done" "$PN_TMP/sse.rc" 2>/dev/null || :
 			return "$_lse_rc"
 		fi
 	fi
-	"$@" 2>> "$PN_TMP/sse.err" | llm_parse &
+	(
+		"$@" 2>> "$PN_TMP/sse.err" | llm_parse 2>> "$PN_TMP/sse.err"
+		_lse_prc=$?
+		printf '%s\n' "$_lse_prc" > "$PN_TMP/sse.rc"
+		: > "$PN_TMP/sse.done"
+	) &
 	_lse_ppid=$!
-	wait "$_lse_ppid" 2>/dev/null
+	_llm_wait_done
 	_lse_rc=$?
 	if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
 		if command -v pn_kill_tree >/dev/null 2>&1; then
@@ -353,8 +386,11 @@ llm_stream_exec() {
 			kill -KILL "$_lse_ppid" 2>/dev/null || :
 		fi
 		wait "$_lse_ppid" 2>/dev/null || :
+		rm -f "$PN_TMP/sse.done" "$PN_TMP/sse.rc" 2>/dev/null || :
 		return 130
 	fi
+	wait "$_lse_ppid" 2>/dev/null || :
+	rm -f "$PN_TMP/sse.done" "$PN_TMP/sse.rc" 2>/dev/null || :
 	return "$_lse_rc"
 }
 

@@ -33,6 +33,8 @@ agent_user_message() {
 agent_turn() {
 	PN_ITER=0
 	PN_INTERRUPTED=0
+	PN_INPUT_RECEIVED=0
+	PN_INPUT_TEXT=""
 	PN_COMPACT_PENDING=0
 	PN_LIMIT_REACHED=0
 	PN_TOOL_CALLS_TOTAL=0
@@ -99,11 +101,22 @@ agent_turn() {
 		_t1=$(pn_now_ms)
 		_ms=$((_t1 - _t0))
 
-		# --- interrupted?
+		# --- interrupted or external input file?
 		if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
+			agent_rollback "$_snap_m" "$_snap_s"
+			if [ "${PN_INPUT_RECEIVED:-0}" = 1 ]; then
+				_agent_input=$PN_INPUT_TEXT
+				PN_INPUT_RECEIVED=0
+				PN_INPUT_TEXT=""
+				PN_INTERRUPTED=0
+				tui_note "input received"
+				agent_user_message "$_agent_input"
+				_snap_m=$(msg_count)
+				_snap_s=$((_snap_m + 1))
+				continue
+			fi
 			PN_IN_AGENT_TURN=0
 			tui_note "interrupted"
-			agent_rollback "$_snap_m" "$_snap_s"
 			PN_INTERRUPTED=0
 			return 130
 		fi

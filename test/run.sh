@@ -354,7 +354,7 @@ PONY_MODE=plan;  printf 'plan=[%s]\n' "\$(tui_prompt_text)"
 PONY_MODE=btw;   printf 'btw=[%s]\n' "\$(tui_prompt_text)"
 PONY_MODEL=m PONY_VARIANT=off PONY_MODE=build
 printf 'prompt-var=[%s]\n' "\$(tui_prompt_text)"
-PN_VERSION=9.9.9 PONY_PROVIDER=openai PONY_MODEL=m PONY_VARIANT= PONY_MODE=build PONY_TITLE=Example
+PN_VERSION=9.9.9 PONY_PROVIDER=openai PONY_MODEL=m PONY_VARIANT= PONY_MODE=build PONY_TITLE=Example PONY_SESSION_FILE=/tmp/sess.jsonl PONY_INPUT_FILE=/tmp/inp
 PN_C_BLUE=""; PN_C_BOLD=""; PN_C_GREEN=""; PN_C_DIM=""; PN_C_YELLOW=""; PN_C_GRAY=""; PN_C_RESET=""
 tui_banner > "$T/unit-tmp/banner.out" 2>&1
 # color switches: never/off and PONY_NO_COLOR disable ANSI
@@ -448,6 +448,8 @@ assert_contains_fixed "banner: session dir displayed as PONY_SESSION_DIR" "$T/un
 assert_contains_fixed "banner: session displayed as PONY_SESSION" "$T/unit-tmp/banner.out" "export PONY_SESSION='"
 assert_contains_fixed "banner: title displayed as PONY_TITLE" "$T/unit-tmp/banner.out" "export PONY_TITLE='Example'"
 assert_contains "banner: pid displayed as PONY_PID" "$T/unit-tmp/banner.out" "export PONY_PID='[0-9]"
+assert_contains_fixed "banner: session file displayed" "$T/unit-tmp/banner.out" "export PONY_SESSION_FILE='/tmp/sess.jsonl'"
+assert_contains_fixed "banner: input file displayed" "$T/unit-tmp/banner.out" "export PONY_INPUT_FILE='/tmp/inp'"
 assert_contains_fixed "/vars: lists PONY_ variables in export format" "$T/unit-tmp/vars-all.out" "export PONY_MODEL='m'"
 assert_contains_fixed "/vars: accepts PONY_ prefixed key" "$T/unit-tmp/vars-key.out" "export PONY_MODEL='m'"
 assert_contains_fixed "/vars: accepts short key (duplicate key form)" "$T/unit-tmp/vars-alias.out" "export PONY_MODEL='m'"
@@ -605,6 +607,59 @@ if grep -qF '"role":"assistant"' "$_intersess" 2>/dev/null; then
 	ko "interrupt: rollback drops partial assistant"
 else
 	ok "interrupt: rollback drops partial assistant"
+fi
+
+# ---------------------------------------------------------------------------
+section "e2e: external PONY_INPUT_FILE stops generation and becomes user input"
+mkdir -p "$T/inp/conf" "$T/inp/data/sessions" "$T/inp/proj" "$T/inp/tmp" "$T/inp/bin"
+cat > "$T/inp/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="openai"
+PONY_API_BASE="http://inp.invalid/v1"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+EOF
+cat > "$T/inp/bin/curl" <<EOF
+#!/bin/sh
+n=\$(cat "$T/inp/cnt" 2>/dev/null || echo 0); n=\$((n+1)); printf '%s' "\$n" > "$T/inp/cnt"
+if [ "\$n" -eq 1 ]; then
+printf 'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"OLD-PART"},"finish_reason":null}]}\n'
+: > "$T/inp/started"
+sleep 10
+printf 'data: {"choices":[{"index":0,"delta":{"content":"OLD-SECOND"},"finish_reason":null}]}\n'
+printf 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n'
+printf 'data: [DONE]\n'
+else
+printf 'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"NEW-ANSWER"},"finish_reason":null}]}\n'
+printf 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n'
+printf 'data: [DONE]\n'
+fi
+EOF
+chmod +x "$T/inp/bin/curl"
+(
+	cd "$T/inp/proj" || exit 1
+	exec env PATH="$T/inp/bin:$PATH" PONY_HOME="$T/inp/conf" PONY_DATA_DIR="$T/inp/data" \
+		PONY_SESSIONS_DIR="$T/inp/data/sessions" PONY_INPUT_FILE="$T/inp/input" \
+		TMPDIR="$T/inp/tmp" $PN_SH "$PN_TEST_SRC/bin/pony" -p "hi"
+) > "$T/inp/out" 2>&1 &
+_ipid=$!
+_i=0
+while [ ! -f "$T/inp/started" ] && [ "$_i" -lt 100 ]; do sleep 0.05; _i=$((_i + 1)); done
+printf 'NEW-INPUT' > "$T/inp/input"
+wait "$_ipid"; _irc=$?
+assert_eq "input-file: exits 0 after processing input" "0" "$_irc"
+assert_contains "input-file: new input answered" "$T/inp/out" "NEW-ANSWER"
+if grep -qF 'OLD-SECOND' "$T/inp/out"; then
+	ko "input-file: old generation stopped"
+else
+	ok "input-file: old generation stopped"
+fi
+_inpsess=$(ls "$T"/inp/data/sessions/*.jsonl 2>/dev/null | head -1)
+assert_contains_fixed "input-file: content stored as user message" "$_inpsess" '"role":"user","content":"NEW-INPUT"'
+if grep -qF 'OLD-PART' "$_inpsess" 2>/dev/null; then
+	ko "input-file: partial assistant rolled back"
+else
+	ok "input-file: partial assistant rolled back"
 fi
 
 # ---------------------------------------------------------------------------
@@ -3771,10 +3826,10 @@ EOF
 printf 'STORE_SECRET=stored-secret\n' > "$T/env/conf/secrets/global.env"
 (
 	cd "$T/env/proj" || exit 1
-	PONY_HOME="$T/env/conf" PONY_DATA_DIR="$T/env/data" \
+	PONY_HOME="$T/env/conf" PONY_DATA_DIR="$T/env/data" PONY_INPUT_FILE="$T/env/input" \
 		PONY_SESSIONS_DIR="$T/env/data/sessions" TMPDIR="$T/env/tmp" \
 		$PN_SH "$PN_TEST_SRC/bin/pony" --model cli-model --mode plan --limit 3 \
-			--exec 'printf "MODEL=%s|PROVIDER=%s|MODE=%s|READ=%s|ITER=%s|VER=%s|PID=%s|SDIR=%s|KEY=%s|STORE=%s\n" "$PONY_MODEL" "$PONY_PROVIDER" "$PONY_MODE" "$PONY_READ_MAX" "$PONY_MAX_ITER" "$PONY_VERSION" "$PONY_PID" "$PONY_SESSION_DIR" "${PONY_API_KEY:-}" "${STORE_SECRET:-}"' \
+			--exec 'printf "MODEL=%s|PROVIDER=%s|MODE=%s|READ=%s|ITER=%s|VER=%s|PID=%s|SDIR=%s|INP=%s|SFILE=%s|KEY=%s|STORE=%s\n" "$PONY_MODEL" "$PONY_PROVIDER" "$PONY_MODE" "$PONY_READ_MAX" "$PONY_MAX_ITER" "$PONY_VERSION" "$PONY_PID" "$PONY_SESSION_DIR" "$PONY_INPUT_FILE" "${PONY_SESSION_FILE:-}" "${PONY_API_KEY:-}" "${STORE_SECRET:-}"' \
 			> "$T/env/out.txt" 2>&1
 )
 assert_eq "env: --exec exit 0" "0" "$?"
@@ -3782,6 +3837,8 @@ assert_contains_fixed "env: PONY_* exported to child process" "$T/env/out.txt" "
 assert_contains "env: PONY_VERSION exported" "$T/env/out.txt" "|VER=0\\."
 assert_contains "env: PONY_PID exported" "$T/env/out.txt" "|PID=[0-9][0-9]*|"
 assert_contains_fixed "env: PONY_SESSION_DIR exported" "$T/env/out.txt" "|SDIR=$T/env/proj|"
+assert_contains_fixed "env: PONY_INPUT_FILE exported" "$T/env/out.txt" "|INP=$T/env/input|"
+assert_contains_fixed "env: PONY_SESSION_FILE exported" "$T/env/out.txt" "|SFILE=|"
 if grep -qF 'KEY=sk-inline-secret' "$T/env/out.txt"; then
 	ko "env: PONY_API_KEY is not exported to children"
 else

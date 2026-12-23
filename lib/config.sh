@@ -92,6 +92,7 @@ config_defaults() {
 	: "${PONY_HOME:=${XDG_CONFIG_HOME:-$HOME/.config}/pony}"
 	: "${PONY_DATA_DIR:=${XDG_DATA_HOME:-$HOME/.local/share}/pony}"
 	: "${PONY_SESSIONS_DIR:=$PONY_DATA_DIR/sessions}"
+	: "${PONY_INPUT_FILE:=${PN_TMP:-/tmp}/input}"
 
 	# agent mode: build (all tools) | plan (read-only planning)
 	: "${PONY_MODE:=build}"
@@ -237,7 +238,7 @@ config_defaults() {
 
 # Variables that come from the environment and must override config files.
 # Order: defaults < configs/extensions < env < CLI.
-_PN_ENV_VARS="PONY_HOME PONY_DATA_DIR PONY_SESSIONS_DIR
+_PN_ENV_VARS="PONY_HOME PONY_DATA_DIR PONY_SESSIONS_DIR PONY_INPUT_FILE
 	PONY_MODE PONY_PLAN_PROMPT_FILE PONY_PLAN_DISABLE_TOOLS
 	PONY_BTW_PROMPT_FILE
 	PONY_PROVIDER PONY_MODEL PONY_VARIANT PONY_API_BASE PONY_API_KEY
@@ -445,6 +446,7 @@ config_reload() {
 		limit_set_field max-tokens-out "$_rr_tokens_out" >/dev/null 2>&1 || :
 	fi
 	pn_export_pony_env
+	command -v pn_input_init >/dev/null 2>&1 && pn_input_init
 	return 0
 }
 

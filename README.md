@@ -187,7 +187,7 @@ Python at runtime.
    ```
 
 9. **Offline deterministic agent development** — script SSE turns with the mock
-   provider, run the hermetic 594-check suite on three shells, and reproduce
+   provider, run the hermetic 603-check suite on three shells, and reproduce
    local benchmark numbers without API calls.
 
    ```sh
@@ -300,7 +300,11 @@ session resume/reload). The banner prints the active runtime variables in
 shell `export` form, e.g. `export PONY_PROVIDER='metacore'`; `/vars` (alias
 `/env`) lists all exported PONY_* runtime variables, and `/vars NAME` focuses
 one key (with or without the `PONY_` prefix). Runtime switch reports print only
-changed variables in the same `export PONY_*='value'` format. `PONY_API_KEY` and stored secrets are intentionally
+changed variables in the same `export PONY_*='value'` format. The banner also
+exports `PONY_SESSION_FILE` (JSONL session output path) and `PONY_INPUT_FILE`
+(auxiliary input file): an external agent can write a message there during
+generation to stop the stream, roll back the partial assistant message, and
+inject the file contents as the next user message. `PONY_API_KEY` and stored secrets are intentionally
 kept out of the exported environment; API keys are passed to curl via a
 private config file and stored secrets are injected only into the scoped
 `exec`/background/`skill_run` shell unless already present in the environment.
@@ -925,7 +929,7 @@ busybox sh test/run.sh
 ```
 
 The suite is hermetic (fake `PONY_HOME` with include chain/extensions, isolated
-project/data dirs, mock SSE turns) and currently has **594 checks** covering:
+project/data dirs, mock SSE turns) and currently has **603 checks** covering:
 JSON/SSE parsing, UTF-8 (Cyrillic, `\u` escapes, surrogate pairs, truncation),
 e2e read/write/edit/exec flows, hooks and extension tools, resume and session
 ids, provider/model registry and overrides, AGENTS.md, grep ignore, compaction

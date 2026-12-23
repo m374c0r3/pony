@@ -333,12 +333,36 @@ pn_export_pony_env() {
 	done
 	PONY_SESSION=${PN_SESSION_NAME:-}
 	PONY_SESSION_DIR=$PWD
+	PONY_SESSION_FILE=${PN_SESSION_FILE:-}
 	PONY_TITLE=${PONY_TITLE:-}
 	[ -n "${PN_VERSION:-}" ] && PONY_VERSION=$PN_VERSION
 	[ -n "${PONY_PID:-}" ] || PONY_PID=$$
 	PONY_MODEL_WIRE=${PN_MODEL_WIRE:-$PONY_MODEL}
-	export PONY_SESSION PONY_SESSION_DIR PONY_TITLE PONY_PID PONY_MODEL_WIRE 2>/dev/null || :
+	export PONY_SESSION PONY_SESSION_DIR PONY_SESSION_FILE PONY_TITLE PONY_PID PONY_MODEL_WIRE 2>/dev/null || :
 	[ -n "${PONY_VERSION:-}" ] && export PONY_VERSION 2>/dev/null || :
+	return 0
+}
+
+# pn_input_init — ensure the auxiliary input file exists (mode 600 dir).
+pn_input_init() {
+	[ -n "${PONY_INPUT_FILE:-}" ] || return 0
+	( umask 077 && mkdir -p "$(dirname "$PONY_INPUT_FILE")" ) 2>/dev/null || :
+	if [ ! -f "$PONY_INPUT_FILE" ]; then
+		( umask 077 && : > "$PONY_INPUT_FILE" ) 2>/dev/null || :
+	fi
+	return 0
+}
+
+# pn_input_poll — consume PONY_INPUT_FILE when non-empty; sets PN_INPUT_TEXT
+# and PN_INPUT_RECEIVED.
+pn_input_poll() {
+	_pip_f=${PONY_INPUT_FILE:-}
+	[ -n "$_pip_f" ] && [ -s "$_pip_f" ] || return 1
+	_pip_t=$(head -c "${PONY_READ_MAX:-262144}" "$_pip_f" 2>/dev/null) || _pip_t=""
+	: > "$_pip_f" 2>/dev/null || :
+	[ -n "$_pip_t" ] || return 1
+	PN_INPUT_TEXT=$_pip_t
+	PN_INPUT_RECEIVED=1
 	return 0
 }
 
@@ -348,8 +372,8 @@ pn_print_exported_pony_env() {
 	{
 		for _ppe_n in PONY_MODEL PONY_VARIANT PONY_PROVIDER PONY_MODE \
 			PONY_COMPACT PONY_MODEL_CONTEXT PONY_MODEL_OUTPUT PONY_MODEL_WIRE \
-			PONY_SESSION PONY_SESSION_DIR PONY_TITLE PONY_PID PONY_VERSION \
-			$_PN_ENV_VARS; do
+			PONY_SESSION PONY_SESSION_DIR PONY_SESSION_FILE PONY_INPUT_FILE \
+			PONY_TITLE PONY_PID PONY_VERSION $_PN_ENV_VARS; do
 			[ -n "$_ppe_n" ] && printf '%s\n' "$_ppe_n"
 		done
 	} | LC_ALL=C sort -u | while IFS= read -r _ppe_n; do

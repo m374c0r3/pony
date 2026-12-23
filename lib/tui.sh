@@ -56,6 +56,7 @@ tui_banner() {
 	{ pn_is_quiet || pn_is_raw; } && return 0
 	_ctx="${PONY_MODEL_CONTEXT:-${PN_MODEL_CTX:-0}}"
 	pn_export_line PONY_COMPACT "${PONY_COMPACT:-auto}"
+	pn_export_line PONY_INPUT_FILE "${PONY_INPUT_FILE:-}"
 	pn_export_line PONY_MODE "${PONY_MODE:-build}"
 	pn_export_line PONY_MODEL "$PONY_MODEL"
 	pn_export_line PONY_MODEL_CONTEXT "$_ctx"
@@ -63,6 +64,7 @@ tui_banner() {
 	pn_export_line PONY_PROVIDER "$PONY_PROVIDER"
 	pn_export_line PONY_SESSION "${PN_SESSION_NAME:-}"
 	pn_export_line PONY_SESSION_DIR "$PWD"
+	pn_export_line PONY_SESSION_FILE "${PONY_SESSION_FILE:-${PN_SESSION_FILE:-}}"
 	pn_export_line PONY_TITLE "${PONY_TITLE:-}"
 	pn_export_line PONY_VARIANT "${PONY_VARIANT:-}"
 	pn_export_line PONY_VERSION "${PONY_VERSION:-$PN_VERSION}"
@@ -96,7 +98,7 @@ tui_tool_result() {
 
 tui_turn_stats() { # MS ITER
 	{ pn_is_quiet || pn_is_raw; } && return 0
-	printf '\n%s— %s ms | iter %s/%s | calls %s/%s | in %s/%s | out %s/%s%s\n' \
+	printf '\n%s[end] %s ms | iter %s/%s | calls %s/%s | in %s/%s | out %s/%s%s\n' \
 		"$PN_C_DIM" "$1" \
 		"$2" "$(limit_show)" \
 		"${PN_TOOL_CALLS_TOTAL:-0}" "$(tool_calls_show)" \

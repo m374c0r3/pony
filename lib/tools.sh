@@ -1315,6 +1315,7 @@ tool_pony() {
 		status)
 			_t_t=$( [ -n "${PN_SESSION_FILE:-}" ] && [ -f "$PN_SESSION_FILE" ] && session_preview "$PN_SESSION_FILE" || printf '%s' '-' )
 			pn_export_line PONY_COMPACT "${PONY_COMPACT:-auto}"
+			pn_export_line PONY_INPUT_FILE "${PONY_INPUT_FILE:-}"
 			pn_export_line PONY_MODE "${PONY_MODE:-build}"
 			pn_export_line PONY_MODEL "$PONY_MODEL"
 			pn_export_line PONY_MODEL_CONTEXT "${PONY_MODEL_CONTEXT:-${PN_MODEL_CTX:-0}}"
@@ -1322,6 +1323,7 @@ tool_pony() {
 			pn_export_line PONY_PROVIDER "$PONY_PROVIDER"
 			pn_export_line PONY_SESSION "${PN_SESSION_NAME:-}"
 			pn_export_line PONY_SESSION_DIR "$PWD"
+			pn_export_line PONY_SESSION_FILE "${PONY_SESSION_FILE:-${PN_SESSION_FILE:-}}"
 			pn_export_line PONY_TITLE "$_t_t"
 			pn_export_line PONY_VARIANT "${PONY_VARIANT:-}"
 			pn_export_line PONY_VERSION "${PONY_VERSION:-$PN_VERSION}"

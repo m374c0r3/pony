@@ -663,6 +663,43 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+section "unit: PONY_INPUT_FILE event protocol"
+mkdir -p "$T/ev/tmp" "$T/ev/out"
+cat > "$T/ev/unit.sh" <<'EOF'
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+PN_TMP="$EV_TMP"
+PONY_INPUT_FILE="$EV_TMP/input"
+tui_note() { printf 'NOTE:%s\n' "$1"; }
+for _ev_line in '20 HELLO' '18' '19' '09' '21 NEW' 'RAW'; do
+	PN_EVENT_KILL=0; PN_EVENT_STOP=0; PN_INPUT_RECEIVED=0; PN_INPUT_TEXT=""; PN_INTERRUPTED=0
+	printf '%s\n' "$_ev_line" > "$PONY_INPUT_FILE"
+	pn_event_poll
+	printf 'EV=[%s]|K=%s|S=%s|R=%s|I=%s|T=%s|LEFT=[%s]\n' \
+		"$_ev_line" "${PN_EVENT_KILL:-}" "${PN_EVENT_STOP:-}" "${PN_INPUT_RECEIVED:-}" \
+		"${PN_INTERRUPTED:-}" "$PN_INPUT_TEXT" "$(cat "$PONY_INPUT_FILE")"
+	if [ "$_ev_line" = '20 HELLO' ]; then
+		pn_pending_pop && printf 'PENDING=[%s]\n' "$PN_PENDING_TEXT"
+	fi
+done
+rm -f "$PN_TMP/pending_inputs"
+EOF
+(
+	cd "$T/ev" || exit 1
+	PN_TEST_SRC="$PN_TEST_SRC" EV_TMP="$T/ev/tmp" EV_OUT="$T/ev/out" \
+		$PN_SH "$T/ev/unit.sh" > "$T/ev/out.txt" 2>&1
+)
+assert_eq "events: parser exit 0" "0" "$?"
+assert_contains_fixed "events: 20 queues without interrupting" "$T/ev/out.txt" "EV=[20 HELLO]|K=0|S=0|R=0|I=0|T=|LEFT=[]"
+assert_contains_fixed "events: 20 display" "$T/ev/out.txt" "NOTE:event 20: HELLO"
+assert_contains_fixed "events: 20 pending message queued" "$T/ev/out.txt" "PENDING=[HELLO]"
+assert_contains_fixed "events: 18 maps to continue message" "$T/ev/out.txt" "EV=[18]|K=0|S=0|R=1|I=1|T=continue|LEFT=[]"
+assert_contains_fixed "events: 19 sets stop" "$T/ev/out.txt" "EV=[19]|K=0|S=1|R=0|I=1|T=|LEFT=[]"
+assert_contains_fixed "events: 09 sets kill" "$T/ev/out.txt" "EV=[09]|K=1|S=0|R=0|I=1|T=|LEFT=[]"
+assert_contains_fixed "events: 21 sets input message" "$T/ev/out.txt" "EV=[21 NEW]|K=0|S=0|R=1|I=1|T=NEW|LEFT=[]"
+assert_contains_fixed "events: raw line treated as 21" "$T/ev/out.txt" "EV=[RAW]|K=0|S=0|R=1|I=1|T=RAW|LEFT=[]"
+
+# ---------------------------------------------------------------------------
 section "unit: sse parser (llama.cpp tool_call fragment)"
 
 # llama.cpp puts "type":"function" in the first tool_call delta — a naive

@@ -313,14 +313,20 @@ _llm_wait_done() {
 			_lwd_stop=1
 			break
 		fi
-		if command -v pn_input_poll >/dev/null 2>&1 && pn_input_poll; then
-			PN_INTERRUPTED=1
-			_lwd_stop=1
-			break
+		if command -v pn_event_poll >/dev/null 2>&1 && pn_event_poll; then
+			if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
+				_lwd_stop=1
+				break
+			fi
 		fi
 		sleep 0.05 2>/dev/null || sleep 1
 	done
-	[ "$_lwd_stop" = 1 ] && return 130
+	if [ "$_lwd_stop" = 1 ]; then
+		return 130
+	fi
+	if command -v pn_event_poll >/dev/null 2>&1; then
+		pn_event_poll || :
+	fi
 	_lwd_rc=$(cat "$PN_TMP/sse.rc" 2>/dev/null)
 	case "$_lwd_rc" in '' | *[!0-9]*) _lwd_rc=1 ;; esac
 	return "$_lwd_rc"

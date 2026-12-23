@@ -1,6 +1,7 @@
 # util.sh — portable helpers (POSIX sh, no bashisms).
 
 PN_TAB=$(printf '\t')
+PN_CR=$(printf '\r')
 PN_NL='
 '
 
@@ -353,18 +354,108 @@ pn_input_init() {
 	return 0
 }
 
-# pn_input_poll — consume PONY_INPUT_FILE when non-empty; sets PN_INPUT_TEXT
-# and PN_INPUT_RECEIVED.
-pn_input_poll() {
-	_pip_f=${PONY_INPUT_FILE:-}
-	[ -n "$_pip_f" ] && [ -s "$_pip_f" ] || return 1
-	_pip_t=$(head -c "${PONY_READ_MAX:-262144}" "$_pip_f" 2>/dev/null) || _pip_t=""
-	: > "$_pip_f" 2>/dev/null || :
-	[ -n "$_pip_t" ] || return 1
-	PN_INPUT_TEXT=$_pip_t
-	PN_INPUT_RECEIVED=1
+# pn_pending_push/pop — queue event-20 messages for the next model request.
+pn_pending_push() {
+	printf '%s\n' "$1" >> "$PN_TMP/pending_inputs" 2>/dev/null || :
+}
+pn_pending_pop() {
+	[ -s "$PN_TMP/pending_inputs" ] || return 1
+	IFS= read -r PN_PENDING_TEXT < "$PN_TMP/pending_inputs" || PN_PENDING_TEXT=""
+	tail -n +2 "$PN_TMP/pending_inputs" > "$PN_TMP/pending_inputs.tmp" 2>/dev/null && 		mv "$PN_TMP/pending_inputs.tmp" "$PN_TMP/pending_inputs" 2>/dev/null || 		: > "$PN_TMP/pending_inputs"
 	return 0
 }
+
+# pn_event_display CODE TEXT — show a received input-file event in the TUI.
+pn_event_display() {
+	if command -v pn_is_quiet >/dev/null 2>&1 && { pn_is_quiet || pn_is_raw; }; then
+		return 0
+	fi
+	if command -v tui_note >/dev/null 2>&1; then
+		tui_note "event $1: $2"
+	else
+		printf 'event %s: %s\n' "$1" "$2"
+	fi
+}
+
+# pn_event_poll — consume events from PONY_INPUT_FILE.
+#   09 kill      18 continue      19 stop
+#   20 MESSAGE   (queue for next request)
+#   21 MESSAGE   (stop generation, append and continue)
+# A line without an event code is treated as 21 MESSAGE (legacy).
+pn_event_poll() {
+	_evp_f=${PONY_INPUT_FILE:-}
+	[ -n "$_evp_f" ] && [ -s "$_evp_f" ] || return 1
+	_evp_tmp="$PN_TMP/input.events.$$"
+	cp "$_evp_f" "$_evp_tmp" 2>/dev/null || {
+		head -c "${PONY_READ_MAX:-262144}" "$_evp_f" > "$_evp_tmp" 2>/dev/null || return 1
+	}
+	: > "$_evp_f" 2>/dev/null || :
+	_evp_handled=0
+	_evp_n=0
+	_evp_total=$(LC_ALL=C awk 'END { print NR + 0 }' "$_evp_tmp" 2>/dev/null)
+	case "$_evp_total" in '' | *[!0-9]*) _evp_total=0 ;; esac
+	while IFS= read -r _evp_line || [ -n "$_evp_line" ]; do
+		_evp_n=$((_evp_n + 1))
+		_evp_line=${_evp_line%$PN_CR}
+		[ -n "$_evp_line" ] || continue
+		case "$_evp_line" in
+			09 | 09\ *)
+				pn_event_display 09 kill
+				PN_EVENT_KILL=1
+				PN_INTERRUPTED=1
+				_evp_handled=1
+				break
+				;;
+			18 | 18\ *)
+				pn_event_display 18 continue
+				PN_INPUT_TEXT=continue
+				PN_INPUT_RECEIVED=1
+				PN_INTERRUPTED=1
+				_evp_handled=1
+				break
+				;;
+			19 | 19\ *)
+				pn_event_display 19 stop
+				PN_EVENT_STOP=1
+				PN_INTERRUPTED=1
+				_evp_handled=1
+				break
+				;;
+			20\ *)
+				_evp_msg=${_evp_line#20 }
+				pn_event_display 20 "$_evp_msg"
+				pn_pending_push "$_evp_msg"
+				_evp_handled=1
+				;;
+			21\ *)
+				_evp_msg=${_evp_line#21 }
+				pn_event_display 21 "$_evp_msg"
+				PN_INPUT_TEXT=$_evp_msg
+				PN_INPUT_RECEIVED=1
+				PN_INTERRUPTED=1
+				_evp_handled=1
+				break
+				;;
+			*)
+				pn_event_display 21 "$_evp_line"
+				PN_INPUT_TEXT=$_evp_line
+				PN_INPUT_RECEIVED=1
+				PN_INTERRUPTED=1
+				_evp_handled=1
+				break
+				;;
+		esac
+	done < "$_evp_tmp"
+	if [ -s "$_evp_tmp" ] && [ "$_evp_n" -lt "$_evp_total" ]; then
+		tail -n +"$((_evp_n + 1))" "$_evp_tmp" >> "$_evp_f" 2>/dev/null || :
+	fi
+	rm -f "$_evp_tmp" 2>/dev/null || :
+	[ "$_evp_handled" = 1 ] && return 0
+	return 1
+}
+
+# Backwards-compatible name used by older callers.
+pn_input_poll() { pn_event_poll; }
 
 # pn_print_exported_pony_env — print exported PONY_* values in `export` style,
 # sorted by variable name (credentials excluded).

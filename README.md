@@ -187,7 +187,7 @@ Python at runtime.
    ```
 
 9. **Offline deterministic agent development** — script SSE turns with the mock
-   provider, run the hermetic 607-check suite on three shells, and reproduce
+   provider, run the hermetic 616-check suite on three shells, and reproduce
    local benchmark numbers without API calls.
 
    ```sh
@@ -302,9 +302,17 @@ shell `export` form, e.g. `export PONY_PROVIDER='metacore'`; `/vars` (alias
 one key (with or without the `PONY_` prefix). Runtime switch reports print only
 changed variables in the same `export PONY_*='value'` format. The banner also
 exports `PONY_SESSION_FILE` (JSONL session output path) and `PONY_INPUT_FILE`
-(auxiliary input file): an external agent can write a message there during
-generation to stop the stream, roll back the partial assistant message, and
-inject the file contents as the next user message. `PONY_API_KEY` and stored secrets are intentionally
+(auxiliary input event file). Events are read line-by-line during generation
+and shown in the interactive UI:
+
+- `09` — kill: stop generation and exit pony
+- `18` — continue: stop generation and inject the normal user message `continue`
+- `19` — stop: stop generation and return to the prompt
+- `20 MESSAGE` — queue a new message for the next model request without stopping generation
+- `21 MESSAGE` — stop generation, roll back partial output, append MESSAGE as user input and continue
+- a line without a code is treated as `21 MESSAGE`
+
+`PONY_API_KEY` and stored secrets are intentionally
 kept out of the exported environment; API keys are passed to curl via a
 private config file and stored secrets are injected only into the scoped
 `exec`/background/`skill_run` shell unless already present in the environment.
@@ -930,7 +938,7 @@ busybox sh test/run.sh
 ```
 
 The suite is hermetic (fake `PONY_HOME` with include chain/extensions, isolated
-project/data dirs, mock SSE turns) and currently has **607 checks** covering:
+project/data dirs, mock SSE turns) and currently has **616 checks** covering:
 JSON/SSE parsing, UTF-8 (Cyrillic, `\u` escapes, surrogate pairs, truncation),
 e2e read/write/edit/exec flows, hooks and extension tools, resume and session
 ids, provider/model registry and overrides, AGENTS.md, grep ignore, compaction

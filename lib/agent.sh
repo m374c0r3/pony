@@ -28,6 +28,19 @@ agent_user_message() {
 	fi
 }
 
+# _agent_drain_pending — move one queued event-20 message into the history.
+_agent_drain_pending() {
+	if command -v pn_pending_pop >/dev/null 2>&1 && pn_pending_pop; then
+		_adp_text=$PN_PENDING_TEXT
+		PN_PENDING_TEXT=""
+		agent_user_message "$_adp_text"
+		_snap_m=$(msg_count)
+		_snap_s=$((_snap_m + 1))
+		return 0
+	fi
+	return 1
+}
+
 # agent_turn — run one user turn to completion. Returns:
 #   0 ok, 130 interrupted, 1 stream/loop error.
 agent_turn() {
@@ -35,6 +48,8 @@ agent_turn() {
 	PN_INTERRUPTED=0
 	PN_INPUT_RECEIVED=0
 	PN_INPUT_TEXT=""
+	PN_EVENT_KILL=0
+	PN_EVENT_STOP=0
 	PN_COMPACT_PENDING=0
 	PN_LIMIT_REACHED=0
 	PN_TOOL_CALLS_TOTAL=0
@@ -101,9 +116,14 @@ agent_turn() {
 		_t1=$(pn_now_ms)
 		_ms=$((_t1 - _t0))
 
-		# --- interrupted or external input file?
+		# --- interrupted or external input event?
 		if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
 			agent_rollback "$_snap_m" "$_snap_s"
+			if [ "${PN_EVENT_KILL:-0}" = 1 ]; then
+				PN_IN_AGENT_TURN=0
+				PN_INTERRUPTED=0
+				return 0
+			fi
 			if [ "${PN_INPUT_RECEIVED:-0}" = 1 ]; then
 				_agent_input=$PN_INPUT_TEXT
 				PN_INPUT_RECEIVED=0
@@ -116,7 +136,11 @@ agent_turn() {
 				continue
 			fi
 			PN_IN_AGENT_TURN=0
-			tui_note "interrupted"
+			if [ "${PN_EVENT_STOP:-0}" = 1 ]; then
+				PN_EVENT_STOP=0
+			else
+				tui_note "interrupted"
+			fi
 			PN_INTERRUPTED=0
 			return 130
 		fi
@@ -178,6 +202,9 @@ agent_turn() {
 				tui_note "max tokens out (${_lim_out})"
 				PN_LIMIT_REACHED=1
 			fi
+			if _agent_drain_pending; then
+				continue
+			fi
 			break
 		fi
 
@@ -222,6 +249,10 @@ agent_turn() {
 		fi
 		_snap_m=$(msg_count)
 		_snap_s=$((_snap_m + 1))
+
+		if _agent_drain_pending; then
+			continue
+		fi
 
 		# per-turn limits, in priority order:
 		# max-tokens-in > max-tokens-out > max-tool-calls > max-iter. Stop

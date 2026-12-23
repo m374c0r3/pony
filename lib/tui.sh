@@ -746,6 +746,7 @@ tui_prompt_loop() {
 			if [ "${PN_BG_COLLECTED:-0}" -gt 0 ]; then
 				tui_note "background result received"
 				agent_turn
+				[ "${PN_EVENT_KILL:-0}" = 1 ] && break
 				continue
 			fi
 		fi
@@ -763,6 +764,7 @@ tui_prompt_loop() {
 				if _le_txt=$(tui_edit_message "$_line"); then
 					tui_history_add "$_le_txt"
 					tui_submit_line "$_le_txt"
+					[ "${PN_EVENT_KILL:-0}" = 1 ] && break
 				fi
 				continue
 				;;
@@ -794,6 +796,7 @@ tui_prompt_loop() {
 			9) break ;;
 			1)
 				tui_submit_line "$_line"
+				[ "${PN_EVENT_KILL:-0}" = 1 ] && break
 				;;
 		esac
 	done

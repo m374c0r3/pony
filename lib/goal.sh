@@ -191,6 +191,7 @@ goal_run() {
 		tui_note "goal round $PN_GOAL_ROUNDS/$_gmax"
 		agent_turn
 		_grc=$?
+		[ "${PN_EVENT_KILL:-0}" = 1 ] && return 0
 		if [ "${PN_LIMIT_REACHED:-0}" = 1 ]; then
 			PN_GOAL_STATUS=paused
 			PN_GOAL_REASON="turn limit reached"

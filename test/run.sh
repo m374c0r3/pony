@@ -258,6 +258,27 @@ assert_eq "sse: late tool id not duplicated" "1" \
 assert_eq "sse: tool calls kept in index order" "call_late,call_b,call_a" \
 	"$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' "$T/unit-tmp/t-late.jsonl" | paste -sd, -)"
 
+# Anthropic usage counts cached input tokens as input
+cat > "$T/unit-tmp/anth-usage.sse" <<'SSE'
+event: message_start
+data: {"type":"message_start","message":{"usage":{"input_tokens":10,"cache_creation_input_tokens":5,"cache_read_input_tokens":2}}}
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}
+event: message_stop
+data: {"type":"message_stop"}
+SSE
+LC_ALL=C awk -f "$_awk/jsonlib.awk" -f "$_awk/sse-anthropic.awk" \
+	-v OUT_CONTENT="$T/unit-tmp/c-au.txt" \
+	-v OUT_TOOLS="$T/unit-tmp/t-au.jsonl" \
+	-v OUT_FINISH="$T/unit-tmp/f-au.txt" \
+	-v OUT_USAGE="$T/unit-tmp/u-au.txt" \
+	-v LIVE=0 < "$T/unit-tmp/anth-usage.sse"
+assert_eq "sse anthropic: usage sums cache input tokens" \
+	'{"prompt_tokens":17,"completion_tokens":3}' "$(cat "$T/unit-tmp/u-au.txt")"
+assert_eq "sse anthropic: message_stop finishes stream" "end_turn" "$(cat "$T/unit-tmp/f-au.txt")"
+
 # non-SSE body (e.g. HTTP error JSON) is preserved in sse.raw for diagnostics
 printf '%s\n' '{"error":{"message":"bad request"}}' > "$T/unit-tmp/err-body.sse"
 LC_ALL=C awk -f "$_awk/jsonlib.awk" -f "$_awk/sse-openai.awk" \
@@ -2860,7 +2881,7 @@ _i=0; while [ ! -f "$PONY_DATA_DIR/bg/$_bcid/rc" ] && [ "$_i" -lt 50 ]; do sleep
 printf 'bgcap-size=%s\n' "$(wc -c < "$PONY_DATA_DIR/bg/$_bcid/out" | tr -d ' ')"
 bg_collect || :
 echo '=== timeout-move'
-_tout=$(run tool_exec '{"command":"sleep 1.3; echo LATE late-secret","timeout":1}')
+_tout=$(run tool_exec '{"command":"sleep 2; echo LATE late-secret","timeout":1}')
 printf '%s\n' "$_tout"
 _tid=$(printf '%s\n' "$_tout" | sed -n 's/.*id=\(bg_[a-z0-9]*\).*/\1/p' | head -1)
 _i=0; while [ ! -f "$PONY_DATA_DIR/bg/$_tid/rc" ] && [ "$_i" -lt 60 ]; do sleep 0.05; _i=$((_i + 1)); done

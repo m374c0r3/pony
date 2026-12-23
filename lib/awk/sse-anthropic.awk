@@ -74,11 +74,13 @@ function handle(s) {
 		sr = jgetstr(d, "stop_reason")
 		if (sr != "" && sr != "null") FINISH = sr
 		u = jsubobj(s, "usage")
-		if (jgetstrp(u, "output_tokens")) U_OUT = G_VAL
+		if ((_un = jgetnum(u, "output_tokens")) >= 0) U_OUT = _un
 	} else if (t == "message_start") {
 		m = jsubobj(s, "message")
 		u = jsubobj(m, "usage")
-		if (jgetstrp(u, "input_tokens")) U_IN = G_VAL
+		if ((_un = jgetnum(u, "input_tokens")) >= 0) U_IN = _un
+		if ((_un = jgetnum(u, "cache_creation_input_tokens")) >= 0) U_CC = _un
+		if ((_un = jgetnum(u, "cache_read_input_tokens")) >= 0) U_CR = _un
 	} else if (t == "message_stop") {
 		if (FINISH == "") FINISH = "end_turn"
 		flush()
@@ -95,8 +97,9 @@ function flush() {
 	end_thinking()
 	if (FINISH != "" && OUT_FINISH != "") { print FINISH >> OUT_FINISH; close(OUT_FINISH) }
 	if (OUT_USAGE != "") {
-		printf "{\"prompt_tokens\":%s,\"completion_tokens\":%s}", \
-			(U_IN == "" ? 0 : U_IN), (U_OUT == "" ? 0 : U_OUT) >> OUT_USAGE
+		_total_in = (U_IN == "" ? 0 : U_IN + 0) + (U_CC == "" ? 0 : U_CC + 0) + (U_CR == "" ? 0 : U_CR + 0)
+		printf "{\"prompt_tokens\":%d,\"completion_tokens\":%s}", \
+			_total_in, (U_OUT == "" ? 0 : U_OUT) >> OUT_USAGE
 		close(OUT_USAGE)
 	}
 	if (OUT_TOOLS != "") {

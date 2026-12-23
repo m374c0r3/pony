@@ -123,7 +123,9 @@ agent_turn() {
 		# token limits: observed usage/finish reason and provider max_tokens
 		_fin=$(cat "$PN_TMP/finish.txt" 2>/dev/null)
 		_pt=$(json_get_num prompt_tokens "$PN_TMP/usage.txt")
+		case "$_pt" in '' | -*) _pt=$(json_get_num input_tokens "$PN_TMP/usage.txt") ;; esac
 		_ct=$(json_get_num completion_tokens "$PN_TMP/usage.txt")
+		case "$_ct" in '' | -*) _ct=$(json_get_num output_tokens "$PN_TMP/usage.txt") ;; esac
 		case "$_pt" in '' | -*) _pt="" ;; esac
 		case "$_ct" in '' | -*) _ct="" ;; esac
 		# output counter fallback estimate: content + tool-call payloads / 4

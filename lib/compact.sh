@@ -41,8 +41,10 @@ compact_reset() {
 compact_record_usage() {
 	[ -s "$PN_TMP/usage.txt" ] || return 0
 	_pt=$(json_get_num prompt_tokens "$PN_TMP/usage.txt")
+	case "$_pt" in '' | -*) _pt=$(json_get_num input_tokens "$PN_TMP/usage.txt") ;; esac
 	[ "${_pt:--1}" -ge 0 ] 2>/dev/null || return 0
 	_ct=$(json_get_num completion_tokens "$PN_TMP/usage.txt")
+	case "$_ct" in '' | -*) _ct=$(json_get_num output_tokens "$PN_TMP/usage.txt") ;; esac
 	[ "${_ct:--1}" -ge 0 ] 2>/dev/null || _ct=0
 	printf '%s\n' "$((_pt + _ct))" > "$PN_TMP/context_tokens"
 }

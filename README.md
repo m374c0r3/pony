@@ -187,7 +187,7 @@ Python at runtime.
    ```
 
 9. **Offline deterministic agent development** — script SSE turns with the mock
-   provider, run the hermetic 620-check suite on three shells, and reproduce
+   provider, run the hermetic 625-check suite on three shells, and reproduce
    local benchmark numbers without API calls.
 
    ```sh
@@ -305,18 +305,20 @@ exports `PONY_SESSION_FILE` (JSONL session output path) and `PONY_INPUT_FILE`
 (auxiliary input event file). Events are read line-by-line during generation
 and shown in the interactive UI:
 
-- `09` — kill: stop generation and exit pony
-- `18` — continue: stop generation and inject the normal user message `continue`
-- `19` — stop: stop generation and return to the prompt
-- `20 MESSAGE` — queue a new message for the next model request without stopping generation
-- `21 MESSAGE` — stop generation, roll back partial output, append MESSAGE as user input and continue
-- a line without a code is treated as `21 MESSAGE`
+Event names are exact, uppercase, and identifiers-only (no numeric prefixes):
 
-In interactive mode events are polled both during generation and while waiting for
-terminal input (the line editor is interrupted and the event is displayed/handled
-immediately); `20`/`21`/`18` received while idle start the corresponding user turn.
-Polling uses `PONY_INPUT_POLL_INTERVAL` (default `0.5` seconds) to keep idle CPU
-overhead negligible.
+- `SIGKILL` — stop generation and exit pony immediately
+- `SIGTERM` — gracefully terminate generation/subprocesses and exit
+- `SIGSTOP` — stop generation and return to the prompt
+- `SIGCONT` — inject the normal user message `continue` and continue
+- `MSG <message>` — stop generation, roll back partial output, append `<message>` as user input and continue
+
+Unknown/lowercase lines are ignored. In interactive mode events are polled both
+during generation and while waiting for terminal input (the line editor is
+interrupted and the event is displayed/handled immediately); `MSG`/`SIGCONT`
+received while idle start the corresponding user turn. Polling uses
+`PONY_INPUT_POLL_INTERVAL` (default `1` second) to keep idle CPU overhead
+negligible.
 
 `PONY_API_KEY` and stored secrets are intentionally
 kept out of the exported environment; API keys are passed to curl via a
@@ -944,7 +946,7 @@ busybox sh test/run.sh
 ```
 
 The suite is hermetic (fake `PONY_HOME` with include chain/extensions, isolated
-project/data dirs, mock SSE turns) and currently has **620 checks** covering:
+project/data dirs, mock SSE turns) and currently has **625 checks** covering:
 JSON/SSE parsing, UTF-8 (Cyrillic, `\u` escapes, surrogate pairs, truncation),
 e2e read/write/edit/exec flows, hooks and extension tools, resume and session
 ids, provider/model registry and overrides, AGENTS.md, grep ignore, compaction

@@ -21,7 +21,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.37.2"
+PN_VERSION="0.38.0"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 
@@ -256,7 +256,6 @@ PN_TMP=$(mktemp -d "${TMPDIR:-/tmp}/pony.XXXXXX") || \
 : > "$PN_TMP/modelreg"
 : > "$PN_TMP/modalities.tsv"
 : > "$PN_TMP/attachments.jsonl"
-: > "$PN_TMP/pending_inputs"
 : > "$PN_TMP/messages.jsonl"
 : > "$PN_TMP/mock_turn"
 printf '0\n' > "$PN_TMP/context_tokens"

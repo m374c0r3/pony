@@ -354,43 +354,36 @@ pn_input_init() {
 	return 0
 }
 
-# pn_poll_sleep — one low-frequency input/event poll step (default 500 ms).
+# pn_poll_sleep — one low-frequency input/event poll step (default 1 s).
 pn_poll_sleep() {
-	_poll_t=${PONY_INPUT_POLL_INTERVAL:-0.5}
+	_poll_t=${PONY_INPUT_POLL_INTERVAL:-1}
 	case "$_poll_t" in
-		'' | *[!0-9.]*) _poll_t=0.5 ;;
+		'' | *[!0-9.]*) _poll_t=1 ;;
 	esac
 	sleep "$_poll_t" 2>/dev/null || sleep 1
 }
 
-# pn_pending_push/pop — queue event-20 messages for the next model request.
-pn_pending_push() {
-	printf '%s\n' "$1" >> "$PN_TMP/pending_inputs" 2>/dev/null || :
-}
-pn_pending_pop() {
-	[ -s "$PN_TMP/pending_inputs" ] || return 1
-	IFS= read -r PN_PENDING_TEXT < "$PN_TMP/pending_inputs" || PN_PENDING_TEXT=""
-	tail -n +2 "$PN_TMP/pending_inputs" > "$PN_TMP/pending_inputs.tmp" 2>/dev/null && 		mv "$PN_TMP/pending_inputs.tmp" "$PN_TMP/pending_inputs" 2>/dev/null || 		: > "$PN_TMP/pending_inputs"
-	return 0
-}
-
-# pn_event_display CODE TEXT — show a received input-file event in the TUI.
+# pn_event_display LABEL [TEXT] — show a received input-file event.
 pn_event_display() {
 	if command -v pn_is_quiet >/dev/null 2>&1 && { pn_is_quiet || pn_is_raw; }; then
 		return 0
 	fi
-	if command -v tui_note >/dev/null 2>&1; then
-		tui_note "event $1: $2"
+	if [ -n "${2:-}" ]; then
+		_msg="event: $1 $2"
 	else
-		printf 'event %s: %s\n' "$1" "$2"
+		_msg="event: $1"
+	fi
+	if command -v tui_note >/dev/null 2>&1; then
+		tui_note "$_msg"
+	else
+		printf '%s\n' "$_msg"
 	fi
 }
 
 # pn_event_poll — consume events from PONY_INPUT_FILE.
-#   09 kill      18 continue      19 stop
-#   20 MESSAGE   (queue for next request)
-#   21 MESSAGE   (stop generation, append and continue)
-# A line without an event code is treated as 21 MESSAGE (legacy).
+# Strict case-sensitive names (no numeric prefixes):
+#   SIGKILL   SIGTERM   SIGCONT   SIGSTOP   MSG <message>
+# Unknown lines are ignored.
 pn_event_poll() {
 	_evp_f=${PONY_INPUT_FILE:-}
 	[ -n "$_evp_f" ] && [ -s "$_evp_f" ] || return 1
@@ -408,37 +401,39 @@ pn_event_poll() {
 		_evp_line=${_evp_line%$PN_CR}
 		[ -n "$_evp_line" ] || continue
 		case "$_evp_line" in
-			09 | 09\ *)
-				pn_event_display 09 kill
+			SIGKILL)
+				pn_event_display SIGKILL
 				PN_EVENT_KILL=1
 				PN_INTERRUPTED=1
 				_evp_handled=1
 				break
 				;;
-			18 | 18\ *)
-				pn_event_display 18 continue
+			SIGTERM)
+				pn_event_display SIGTERM
+				PN_EVENT_TERM=1
+				PN_INTERRUPTED=1
+				_evp_handled=1
+				break
+				;;
+			SIGCONT)
+				pn_event_display SIGCONT
 				PN_INPUT_TEXT=continue
 				PN_INPUT_RECEIVED=1
 				PN_INTERRUPTED=1
 				_evp_handled=1
 				break
 				;;
-			19 | 19\ *)
-				pn_event_display 19 stop
+			SIGSTOP)
+				pn_event_display SIGSTOP
 				PN_EVENT_STOP=1
 				PN_INTERRUPTED=1
 				_evp_handled=1
 				break
 				;;
-			20\ *)
-				_evp_msg=${_evp_line#20 }
-				pn_event_display 20 "$_evp_msg"
-				pn_pending_push "$_evp_msg"
-				_evp_handled=1
-				;;
-			21\ *)
-				_evp_msg=${_evp_line#21 }
-				pn_event_display 21 "$_evp_msg"
+			MSG\ *)
+				_evp_msg=${_evp_line#MSG }
+				[ -n "$_evp_msg" ] || continue
+				pn_event_display MSG "$_evp_msg"
 				PN_INPUT_TEXT=$_evp_msg
 				PN_INPUT_RECEIVED=1
 				PN_INTERRUPTED=1
@@ -446,12 +441,7 @@ pn_event_poll() {
 				break
 				;;
 			*)
-				pn_event_display 21 "$_evp_line"
-				PN_INPUT_TEXT=$_evp_line
-				PN_INPUT_RECEIVED=1
-				PN_INTERRUPTED=1
-				_evp_handled=1
-				break
+				continue
 				;;
 		esac
 	done < "$_evp_tmp"

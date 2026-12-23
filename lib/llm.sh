@@ -322,7 +322,7 @@ _llm_wait_done() {
 		if command -v pn_poll_sleep >/dev/null 2>&1; then
 			pn_poll_sleep
 		else
-			sleep 0.5 2>/dev/null || sleep 1
+			sleep 1 2>/dev/null || sleep 1
 		fi
 	done
 	if [ "$_lwd_stop" = 1 ]; then
@@ -357,12 +357,22 @@ llm_stream_exec() {
 			_llm_wait_done
 			_lse_rc=$?
 			if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
-				if command -v pn_kill_tree >/dev/null 2>&1; then
-					pn_kill_tree "$_lse_ppid" KILL 2>/dev/null || :
-					pn_kill_tree "$_lse_pid" KILL 2>/dev/null || :
+				if [ "${PN_EVENT_TERM:-0}" = 1 ]; then
+					if command -v pn_kill_tree >/dev/null 2>&1; then
+						pn_kill_tree "$_lse_ppid" TERM 2>/dev/null || :
+						pn_kill_tree "$_lse_pid" TERM 2>/dev/null || :
+					else
+						kill "$_lse_ppid" 2>/dev/null || :
+						kill "$_lse_pid" 2>/dev/null || :
+					fi
 				else
-					kill -KILL "$_lse_ppid" 2>/dev/null || :
-					kill -KILL "$_lse_pid" 2>/dev/null || :
+					if command -v pn_kill_tree >/dev/null 2>&1; then
+						pn_kill_tree "$_lse_ppid" KILL 2>/dev/null || :
+						pn_kill_tree "$_lse_pid" KILL 2>/dev/null || :
+					else
+						kill -KILL "$_lse_ppid" 2>/dev/null || :
+						kill -KILL "$_lse_pid" 2>/dev/null || :
+					fi
 				fi
 				wait "$_lse_ppid" 2>/dev/null || :
 				wait "$_lse_pid" 2>/dev/null || :
@@ -390,10 +400,18 @@ llm_stream_exec() {
 	_llm_wait_done
 	_lse_rc=$?
 	if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
-		if command -v pn_kill_tree >/dev/null 2>&1; then
-			pn_kill_tree "$_lse_ppid" KILL 2>/dev/null || :
+		if [ "${PN_EVENT_TERM:-0}" = 1 ]; then
+			if command -v pn_kill_tree >/dev/null 2>&1; then
+				pn_kill_tree "$_lse_ppid" TERM 2>/dev/null || :
+			else
+				kill "$_lse_ppid" 2>/dev/null || :
+			fi
 		else
-			kill -KILL "$_lse_ppid" 2>/dev/null || :
+			if command -v pn_kill_tree >/dev/null 2>&1; then
+				pn_kill_tree "$_lse_ppid" KILL 2>/dev/null || :
+			else
+				kill -KILL "$_lse_ppid" 2>/dev/null || :
+			fi
 		fi
 		wait "$_lse_ppid" 2>/dev/null || :
 		rm -f "$PN_TMP/sse.done" "$PN_TMP/sse.rc" 2>/dev/null || :

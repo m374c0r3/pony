@@ -167,7 +167,7 @@ tui_read_line() {
 			if command -v pn_poll_sleep >/dev/null 2>&1; then
 				pn_poll_sleep
 			else
-				sleep 0.5 2>/dev/null || sleep 1
+				sleep 1 2>/dev/null || sleep 1
 			fi
 		done
 	) &
@@ -776,7 +776,7 @@ tui_dispatch_line() {
 # for terminal input. Returns 9 when a kill event requests exiting the loop.
 tui_handle_idle_events() {
 	while command -v pn_event_poll >/dev/null 2>&1 && pn_event_poll; do
-		if [ "${PN_EVENT_KILL:-0}" = 1 ]; then
+		if [ "${PN_EVENT_KILL:-0}" = 1 ] || [ "${PN_EVENT_TERM:-0}" = 1 ]; then
 			return 9
 		fi
 		if [ "${PN_INPUT_RECEIVED:-0}" = 1 ]; then
@@ -785,22 +785,14 @@ tui_handle_idle_events() {
 			PN_INPUT_TEXT=""
 			PN_INTERRUPTED=0
 			tui_submit_line "$_tie_text"
-			[ "${PN_EVENT_KILL:-0}" = 1 ] && return 9
+			if [ "${PN_EVENT_KILL:-0}" = 1 ] || [ "${PN_EVENT_TERM:-0}" = 1 ]; then
+				return 9
+			fi
 			return 0
 		fi
 		if [ "${PN_EVENT_STOP:-0}" = 1 ]; then
 			PN_EVENT_STOP=0
 			PN_INTERRUPTED=0
-			return 0
-		fi
-		if command -v pn_pending_pop >/dev/null 2>&1 && pn_pending_pop; then
-			_tie_text=$PN_PENDING_TEXT
-			PN_PENDING_TEXT=""
-			PN_INPUT_RECEIVED=0
-			PN_INPUT_TEXT=""
-			PN_INTERRUPTED=0
-			tui_submit_line "$_tie_text"
-			[ "${PN_EVENT_KILL:-0}" = 1 ] && return 9
 			return 0
 		fi
 	done
@@ -818,7 +810,7 @@ tui_prompt_loop() {
 			if [ "${PN_BG_COLLECTED:-0}" -gt 0 ]; then
 				tui_note "background result received"
 				agent_turn
-				[ "${PN_EVENT_KILL:-0}" = 1 ] && break
+				[ "${PN_EVENT_KILL:-0}" = 1 ] || [ "${PN_EVENT_TERM:-0}" = 1 ] && break
 				continue
 			fi
 		fi
@@ -841,7 +833,7 @@ tui_prompt_loop() {
 				if _le_txt=$(tui_edit_message "$_line"); then
 					tui_history_add "$_le_txt"
 					tui_submit_line "$_le_txt"
-					[ "${PN_EVENT_KILL:-0}" = 1 ] && break
+					[ "${PN_EVENT_KILL:-0}" = 1 ] || [ "${PN_EVENT_TERM:-0}" = 1 ] && break
 				fi
 				continue
 				;;
@@ -873,7 +865,7 @@ tui_prompt_loop() {
 			9) break ;;
 			1)
 				tui_submit_line "$_line"
-				[ "${PN_EVENT_KILL:-0}" = 1 ] && break
+				[ "${PN_EVENT_KILL:-0}" = 1 ] || [ "${PN_EVENT_TERM:-0}" = 1 ] && break
 				;;
 		esac
 	done

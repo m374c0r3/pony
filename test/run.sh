@@ -645,7 +645,7 @@ chmod +x "$T/inp/bin/curl"
 _ipid=$!
 _i=0
 while [ ! -f "$T/inp/started" ] && [ "$_i" -lt 100 ]; do sleep 0.05; _i=$((_i + 1)); done
-printf 'NEW-INPUT' > "$T/inp/input"
+printf 'MSG NEW-INPUT\n' > "$T/inp/input"
 wait "$_ipid"; _irc=$?
 assert_eq "input-file: exits 0 after processing input" "0" "$_irc"
 assert_contains "input-file: new input answered" "$T/inp/out" "NEW-ANSWER"
@@ -671,32 +671,28 @@ cat > "$T/ev/unit.sh" <<'EOF'
 PN_TMP="$EV_TMP"
 PONY_INPUT_FILE="$EV_TMP/input"
 tui_note() { printf 'NOTE:%s\n' "$1"; }
-for _ev_line in '20 HELLO' '18' '19' '09' '21 NEW' 'RAW'; do
-	PN_EVENT_KILL=0; PN_EVENT_STOP=0; PN_INPUT_RECEIVED=0; PN_INPUT_TEXT=""; PN_INTERRUPTED=0
+for _ev_line in 'MSG HELLO' 'SIGCONT' 'SIGSTOP' 'SIGKILL' 'SIGTERM' 'MSG NAMED' 'sigkill' '09'; do
+	PN_EVENT_KILL=0; PN_EVENT_TERM=0; PN_EVENT_STOP=0; PN_INPUT_RECEIVED=0; PN_INPUT_TEXT=""; PN_INTERRUPTED=0
 	printf '%s\n' "$_ev_line" > "$PONY_INPUT_FILE"
 	pn_event_poll
-	printf 'EV=[%s]|K=%s|S=%s|R=%s|I=%s|T=%s|LEFT=[%s]\n' \
-		"$_ev_line" "${PN_EVENT_KILL:-}" "${PN_EVENT_STOP:-}" "${PN_INPUT_RECEIVED:-}" \
-		"${PN_INTERRUPTED:-}" "$PN_INPUT_TEXT" "$(cat "$PONY_INPUT_FILE")"
-	if [ "$_ev_line" = '20 HELLO' ]; then
-		pn_pending_pop && printf 'PENDING=[%s]\n' "$PN_PENDING_TEXT"
-	fi
+	printf 'EV=[%s]|K=%s|TERM=%s|S=%s|R=%s|I=%s|T=%s|LEFT=[%s]\n' \
+		"$_ev_line" "${PN_EVENT_KILL:-}" "${PN_EVENT_TERM:-}" "${PN_EVENT_STOP:-}" \
+		"${PN_INPUT_RECEIVED:-}" "${PN_INTERRUPTED:-}" "$PN_INPUT_TEXT" "$(cat "$PONY_INPUT_FILE")"
 done
-rm -f "$PN_TMP/pending_inputs"
 . "$PN_TEST_SRC/lib/tui.sh"
 tui_note() { printf 'NOTE:%s\n' "$1"; }
 tui_submit_line() { printf 'SUBMIT:[%s]\n' "$1"; }
-PN_EVENT_KILL=0; PN_EVENT_STOP=0; PN_INPUT_RECEIVED=0; PN_INPUT_TEXT=""; PN_INTERRUPTED=0
-printf '21 IDLE-MSG\n' > "$PONY_INPUT_FILE"
-tui_handle_idle_events; printf 'IDLE_21_RC=%s\n' "$?"
-PN_EVENT_KILL=0; PN_EVENT_STOP=0; PN_INPUT_RECEIVED=0; PN_INPUT_TEXT=""; PN_INTERRUPTED=0
-printf '20 IDLE-QUEUE\n' > "$PONY_INPUT_FILE"
-tui_handle_idle_events; printf 'IDLE_20_RC=%s\n' "$?"
-PN_EVENT_KILL=0; PN_EVENT_STOP=0; PN_INPUT_RECEIVED=0; PN_INPUT_TEXT=""; PN_INTERRUPTED=0
-printf '09\n' > "$PONY_INPUT_FILE"
+PN_EVENT_KILL=0; PN_EVENT_TERM=0; PN_EVENT_STOP=0; PN_INPUT_RECEIVED=0; PN_INPUT_TEXT=""; PN_INTERRUPTED=0
+printf 'MSG IDLE-MSG\n' > "$PONY_INPUT_FILE"
+tui_handle_idle_events; printf 'IDLE_MSG_RC=%s\n' "$?"
+PN_EVENT_KILL=0; PN_EVENT_TERM=0; PN_EVENT_STOP=0; PN_INPUT_RECEIVED=0; PN_INPUT_TEXT=""; PN_INTERRUPTED=0
+printf 'SIGKILL\n' > "$PONY_INPUT_FILE"
 tui_handle_idle_events; printf 'IDLE_KILL_RC=%s\n' "$?"
-PN_EVENT_KILL=0; PN_EVENT_STOP=0; PN_INPUT_RECEIVED=0; PN_INPUT_TEXT=""; PN_INTERRUPTED=0
-printf '19\n' > "$PONY_INPUT_FILE"
+PN_EVENT_KILL=0; PN_EVENT_TERM=0; PN_EVENT_STOP=0; PN_INPUT_RECEIVED=0; PN_INPUT_TEXT=""; PN_INTERRUPTED=0
+printf 'SIGTERM\n' > "$PONY_INPUT_FILE"
+tui_handle_idle_events; printf 'IDLE_TERM_RC=%s\n' "$?"
+PN_EVENT_KILL=0; PN_EVENT_TERM=0; PN_EVENT_STOP=0; PN_INPUT_RECEIVED=0; PN_INPUT_TEXT=""; PN_INTERRUPTED=0
+printf 'SIGSTOP\n' > "$PONY_INPUT_FILE"
 tui_handle_idle_events; printf 'IDLE_STOP_RC=%s\n' "$?"
 EOF
 (
@@ -705,19 +701,23 @@ EOF
 		$PN_SH "$T/ev/unit.sh" > "$T/ev/out.txt" 2>&1
 )
 assert_eq "events: parser exit 0" "0" "$?"
-assert_contains_fixed "events: 20 queues without interrupting" "$T/ev/out.txt" "EV=[20 HELLO]|K=0|S=0|R=0|I=0|T=|LEFT=[]"
-assert_contains_fixed "events: 20 display" "$T/ev/out.txt" "NOTE:event 20: HELLO"
-assert_contains_fixed "events: 20 pending message queued" "$T/ev/out.txt" "PENDING=[HELLO]"
-assert_contains_fixed "events: 18 maps to continue message" "$T/ev/out.txt" "EV=[18]|K=0|S=0|R=1|I=1|T=continue|LEFT=[]"
-assert_contains_fixed "events: 19 sets stop" "$T/ev/out.txt" "EV=[19]|K=0|S=1|R=0|I=1|T=|LEFT=[]"
-assert_contains_fixed "events: 09 sets kill" "$T/ev/out.txt" "EV=[09]|K=1|S=0|R=0|I=1|T=|LEFT=[]"
-assert_contains_fixed "events: 21 sets input message" "$T/ev/out.txt" "EV=[21 NEW]|K=0|S=0|R=1|I=1|T=NEW|LEFT=[]"
-assert_contains_fixed "events: raw line treated as 21" "$T/ev/out.txt" "EV=[RAW]|K=0|S=0|R=1|I=1|T=RAW|LEFT=[]"
-assert_contains_fixed "events: idle 21 submits message immediately" "$T/ev/out.txt" "SUBMIT:[IDLE-MSG]"
-assert_contains_fixed "events: idle 20 submits queued message" "$T/ev/out.txt" "SUBMIT:[IDLE-QUEUE]"
-assert_contains_fixed "events: idle 09 exits loop" "$T/ev/out.txt" "IDLE_KILL_RC=9"
-assert_contains_fixed "events: idle 19 stays in prompt" "$T/ev/out.txt" "IDLE_STOP_RC=0"
-
+assert_contains_fixed "events: MSG sets input and stops generation" "$T/ev/out.txt" "EV=[MSG HELLO]|K=0|TERM=0|S=0|R=1|I=1|T=HELLO|LEFT=[]"
+assert_contains_fixed "events: MSG display label" "$T/ev/out.txt" "NOTE:event: MSG HELLO"
+assert_contains_fixed "events: SIGCONT maps to continue" "$T/ev/out.txt" "EV=[SIGCONT]|K=0|TERM=0|S=0|R=1|I=1|T=continue|LEFT=[]"
+assert_contains_fixed "events: SIGCONT display" "$T/ev/out.txt" "NOTE:event: SIGCONT"
+assert_contains_fixed "events: SIGSTOP sets stop" "$T/ev/out.txt" "EV=[SIGSTOP]|K=0|TERM=0|S=1|R=0|I=1|T=|LEFT=[]"
+assert_contains_fixed "events: SIGSTOP display" "$T/ev/out.txt" "NOTE:event: SIGSTOP"
+assert_contains_fixed "events: SIGKILL sets kill" "$T/ev/out.txt" "EV=[SIGKILL]|K=1|TERM=0|S=0|R=0|I=1|T=|LEFT=[]"
+assert_contains_fixed "events: SIGKILL display" "$T/ev/out.txt" "NOTE:event: SIGKILL"
+assert_contains_fixed "events: SIGTERM sets term" "$T/ev/out.txt" "EV=[SIGTERM]|K=0|TERM=1|S=0|R=0|I=1|T=|LEFT=[]"
+assert_contains_fixed "events: SIGTERM display" "$T/ev/out.txt" "NOTE:event: SIGTERM"
+assert_contains_fixed "events: MSG symbolic name supported" "$T/ev/out.txt" "EV=[MSG NAMED]|K=0|TERM=0|S=0|R=1|I=1|T=NAMED|LEFT=[]"
+assert_contains_fixed "events: lowercase event name ignored" "$T/ev/out.txt" "EV=[sigkill]|K=0|TERM=0|S=0|R=0|I=0|T=|LEFT=[]"
+assert_contains_fixed "events: numeric event code ignored" "$T/ev/out.txt" "EV=[09]|K=0|TERM=0|S=0|R=0|I=0|T=|LEFT=[]"
+assert_contains_fixed "events: idle MSG submits message immediately" "$T/ev/out.txt" "SUBMIT:[IDLE-MSG]"
+assert_contains_fixed "events: idle SIGKILL exits loop" "$T/ev/out.txt" "IDLE_KILL_RC=9"
+assert_contains_fixed "events: idle SIGTERM exits loop gracefully" "$T/ev/out.txt" "IDLE_TERM_RC=9"
+assert_contains_fixed "events: idle SIGSTOP stays in prompt" "$T/ev/out.txt" "IDLE_STOP_RC=0"
 # ---------------------------------------------------------------------------
 section "unit: sse parser (llama.cpp tool_call fragment)"
 

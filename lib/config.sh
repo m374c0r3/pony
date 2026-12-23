@@ -93,7 +93,7 @@ config_defaults() {
 	: "${PONY_DATA_DIR:=${XDG_DATA_HOME:-$HOME/.local/share}/pony}"
 	: "${PONY_SESSIONS_DIR:=$PONY_DATA_DIR/sessions}"
 	: "${PONY_INPUT_FILE:=${PN_TMP:-/tmp}/input}"
-	: "${PONY_INPUT_POLL_INTERVAL:=0.5}" # seconds; input/event poll interval
+	: "${PONY_INPUT_POLL_INTERVAL:=1}" # seconds; input/event poll interval
 
 	# agent mode: build (all tools) | plan (read-only planning)
 	: "${PONY_MODE:=build}"

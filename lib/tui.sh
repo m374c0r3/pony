@@ -524,14 +524,30 @@ tui_cmd_vars() {
 	pn_vars_show "$_tv_arg"
 }
 
-# tui_cmd_revert LINE — /revert [N]: remove the last N messages (default 1).
+# tui_cmd_revert LINE — /revert [N]: remove the last N messages (default 1)
+# and redraw the remaining transcript on screen.
 tui_cmd_revert() {
 	_tr_line=$1
 	case "$_tr_line" in
 		/revert\ *) _tr_arg=${_tr_line#/revert } ;;
 		*)          _tr_arg=1 ;;
 	esac
-	session_revert "$_tr_arg"
+	_tr_out=$(session_revert "$_tr_arg")
+	_tr_rc=$?
+	if [ "$_tr_rc" -ne 0 ]; then
+		[ -n "$_tr_out" ] && printf '%s\n' "$_tr_out"
+		return "$_tr_rc"
+	fi
+	if ! pn_is_quiet && ! pn_is_raw; then
+		if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; then
+			printf '\033[H\033[2J'
+		fi
+		if [ -s "$PN_TMP/messages.jsonl" ]; then
+			session_render_file "$PN_TMP/messages.jsonl" 0 "${PONY_RESUME_TOOL_MAX:-400}"
+		fi
+	fi
+	[ -n "$_tr_out" ] && printf '%s\n' "$_tr_out"
+	return 0
 }
 
 # tui_cmd_delete LINE — /delete [ID] or /rm [ID]: delete a session; without an

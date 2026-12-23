@@ -187,7 +187,7 @@ Python at runtime.
    ```
 
 9. **Offline deterministic agent development** — script SSE turns with the mock
-   provider, run the hermetic 603-check suite on three shells, and reproduce
+   provider, run the hermetic 605-check suite on three shells, and reproduce
    local benchmark numbers without API calls.
 
    ```sh
@@ -676,8 +676,9 @@ Sessions are JSONL files in `$PONY_SESSIONS_DIR`
 - `/vars [NAME]` (alias `/env`) — list PONY_* runtime variables in `export`
   form, or show one key (with or without the `PONY_` prefix)
 - `/revert [N]` — remove the last N messages (default 1) from the active
-  session and its JSONL file; external `kill -INT "$PONY_PID"` aborts an
-  in-progress stream and rolls back partial output
+  session and its JSONL file, clear the screen, and redraw the remaining
+  transcript; external `kill -INT "$PONY_PID"` aborts an in-progress stream
+  and rolls back partial output
 - `/goal <objective>`, `/goal [pause|resume|clear]`, `/btw <question>`
 - `/attach [image|audio|video|pdf|text] FILE` (queue an attachment), `/refresh` (Ctrl-R), `/skills`, `/skill <id|N>`, `/tools`, `/system`, `/stats` (session/context summary plus tokens in/out, steps and tool calls)
 - `/ls`, `/lsa`, `/sessions`, `/resume [N|id]`, `/new`, `/clear`
@@ -929,7 +930,7 @@ busybox sh test/run.sh
 ```
 
 The suite is hermetic (fake `PONY_HOME` with include chain/extensions, isolated
-project/data dirs, mock SSE turns) and currently has **603 checks** covering:
+project/data dirs, mock SSE turns) and currently has **605 checks** covering:
 JSON/SSE parsing, UTF-8 (Cyrillic, `\u` escapes, surrogate pairs, truncation),
 e2e read/write/edit/exec flows, hooks and extension tools, resume and session
 ids, provider/model registry and overrides, AGENTS.md, grep ignore, compaction

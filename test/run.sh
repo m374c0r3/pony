@@ -3887,6 +3887,12 @@ EOF
 )
 assert_eq "/revert: unit harness exit 0" "0" "$?"
 assert_contains_fixed "/revert: default removes last message" "$T/rev/one.out" "reverted 1 message(s), 2 remaining"
+assert_contains "revert: remaining transcript re-rendered" "$T/rev/one.out" "two"
+if grep -qF 'three' "$T/rev/one.out"; then
+	ko "revert: reverted message removed from screen output"
+else
+	ok "revert: reverted message removed from screen output"
+fi
 assert_contains_fixed "/revert: session file keeps header + remaining" "$T/rev/one.out" "SESS_AFTER_ONE=3"
 assert_contains_fixed "/revert: N removes N messages" "$T/rev/two.out" "reverted 2 message(s), 0 remaining"
 assert_contains_fixed "/revert: live and session messages emptied" "$T/rev/two.out" "SESS_AFTER_TWO=1 MSGS_AFTER_TWO=0"

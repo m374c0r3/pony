@@ -187,7 +187,7 @@ Python at runtime.
    ```
 
 9. **Offline deterministic agent development** — script SSE turns with the mock
-   provider, run the hermetic 557-check suite on three shells, and reproduce
+   provider, run the hermetic 566-check suite on three shells, and reproduce
    local benchmark numbers without API calls.
 
    ```sh
@@ -227,7 +227,7 @@ helper; pony itself never calls Python.
 git clone <repository> pony && cd pony
 chmod +x bin/pony
 ln -s "$PWD/bin/pony" ~/.local/bin/pony
-pony --init        # creates ~/.config/pony/{pony.conf,extensions,skills}
+pony --init        # creates ~/.config/pony/{pony.conf,extensions,skills,secrets}
 ```
 
 `PN_HOME` (the installation root) is derived from the script location, with
@@ -293,6 +293,13 @@ Load order (later wins):
 Registering a provider, model or tool with an existing name replaces the
 previous entry (last wins). A project config or extension can therefore
 override a global profile or a built-in tool.
+
+Configured `PONY_*` variables are exported to child processes and refreshed
+after runtime switches (`/model`, `/provider`, `/variant`, `/mode`, `/limit`,
+session resume/reload). `PONY_API_KEY` and stored secrets are intentionally
+kept out of the exported environment; API keys are passed to curl via a
+private config file and stored secrets are injected only into the scoped
+`exec`/background/`skill_run` shell unless already present in the environment.
 
 ### Include and source
 
@@ -526,11 +533,13 @@ batch finishes.
   it is already set (env/global/project scope).
 - Otherwise prompts on `/dev/tty` with echo disabled (or reads a line from
   `PONY_SECRET_INPUT` in headless runs), stores it under
-  `PONY_SECRETS_DIR` (`global.env` / `project-<cwd-slug>.env`, mode 0600) and
-  returns confirmation only.
-- Stored secrets are exported into shell commands and background jobs unless
-  the variable is already set in the environment; command output and background
-  results are scrubbed (`***`) for stored secret values best-effort.
+  `PONY_SECRETS_DIR` (`$PONY_HOME/secrets` by default; legacy
+  `$PONY_DATA_DIR/secrets` is auto-detected; files `global.env` /
+  `project-<cwd-slug>.env`, mode 0600) and returns confirmation only.
+- Stored secrets are injected only into the scoped shell/background job (or
+  `skill action=run`) unless the variable is already set in the environment;
+  they are not added to the global exported environment. Command output and
+  background results are scrubbed (`***`) for stored secret values best-effort.
 
 ### Local session search and read
 
@@ -716,7 +725,7 @@ pony [options] [prompt]
       --list-skills         discovered skills
       --list-variants       variants of the current model
       --variant NAME        select a model variant (or -m MODEL#VARIANT)
-      --init                create $PONY_HOME (pony.conf, extensions/, skills/)
+      --init                create $PONY_HOME (pony.conf, extensions/, skills/, secrets/)
   -h, --help                this help
       --version             print version
 ```
@@ -765,7 +774,7 @@ over both.
 | `PONY_WEBSEARCH_TIMEOUT` / `PONY_WEBSEARCH_MAX_BYTES` | `30` / `1048576` | Search timeout/raw HTML cap |
 | `PONY_TODO_MAX` | `100` | `todowrite` item limit |
 | `PONY_BG_DIR` / `PONY_BG_OUTPUT_MAX` / `PONY_BG_KEEP` | `$PONY_DATA_DIR/bg` / `8192` / `50` | Background jobs |
-| `PONY_SECRETS_DIR` | `$PONY_DATA_DIR/secrets` | Local secret store |
+| `PONY_SECRETS_DIR` | `$PONY_HOME/secrets` | Local secret store (legacy `$PONY_DATA_DIR/secrets` auto-detected) |
 | `PONY_SESSION_SEARCH_LIMIT` / `..._MAX_BYTES` / `..._MAX_FILES` | `5` / `4194304` / `1000` | `session_search` limits |
 | `PONY_SESSION_READ_LIMIT` / `..._MAX` / `..._MAX_BYTES` | `7` / `20000` / `16777216` | `session_read` limits |
 | `PONY_TOOLS_ENABLE` / `PONY_TOOLS_DISABLE` | — | Tool allowlist/denylist |
@@ -907,7 +916,7 @@ busybox sh test/run.sh
 ```
 
 The suite is hermetic (fake `PONY_HOME` with include chain/extensions, isolated
-project/data dirs, mock SSE turns) and currently has **557 checks** covering:
+project/data dirs, mock SSE turns) and currently has **566 checks** covering:
 JSON/SSE parsing, UTF-8 (Cyrillic, `\u` escapes, surrogate pairs, truncation),
 e2e read/write/edit/exec flows, hooks and extension tools, resume and session
 ids, provider/model registry and overrides, AGENTS.md, grep ignore, compaction

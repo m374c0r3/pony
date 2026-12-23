@@ -57,8 +57,8 @@ tui_banner() {
 	_ctx=""
 	[ "${PN_MODEL_CTX:-0}" -gt 0 ] 2>/dev/null && _ctx="  ctx ${PN_MODEL_CTX}  compact ${PONY_COMPACT:-auto}"
 	_mdisp=$PONY_MODEL
-	[ -n "${PN_MODEL_VARIANT:-}" ] && _mdisp="${_mdisp}#${PN_MODEL_VARIANT}"
-	_mode=${PN_MODE:-build}
+	[ -n "${PONY_VARIANT:-}" ] && _mdisp="${_mdisp}#${PONY_VARIANT}"
+	_mode=${PONY_MODE:-build}
 	case "$_mode" in
 		plan) _ml="${PN_C_YELLOW}${_mode}${PN_C_RESET}" ;;
 		btw)  _ml="${PN_C_GRAY}${_mode}${PN_C_RESET}" ;;
@@ -167,8 +167,8 @@ tui_read_line() {
 # tui_prompt_text — editable-input prompt: build (green) >, plan (yellow) >,
 # btw (gray) >.
 tui_prompt_text() {
-	_pm_v="[${PN_MODEL_VARIANT:-(none)}] "
-	case "${PN_MODE:-build}" in
+	_pm_v="[${PONY_VARIANT:-(none)}] "
+	case "${PONY_MODE:-build}" in
 		plan) printf '🦄 %splan%s %s> ' "$PN_C_YELLOW" "$PN_C_RESET" "$_pm_v" ;;
 		btw)  printf '🦄 %sbtw%s %s> ' "$PN_C_GRAY" "$PN_C_RESET" "$_pm_v" ;;
 		*)    printf '🦄 %sbuild%s %s> ' "$PN_C_GREEN" "$PN_C_RESET" "$_pm_v" ;;
@@ -180,7 +180,7 @@ tui_prompt_text() {
 tui_submit_line() {
 	_tss_line=${1:-}
 	[ -n "$_tss_line" ] || return 0
-	if [ "${PN_MODE:-build}" = btw ]; then
+	if [ "${PONY_MODE:-build}" = btw ]; then
 		tui_btw "$_tss_line"
 	else
 		agent_user_message "$_tss_line"
@@ -389,7 +389,7 @@ tui_cmd_shell() {
 tui_cmd_mode() {
 	_tcm_line=$1
 	case "$_tcm_line" in
-		/mode) printf '%s\n' "${PN_MODE:-build}" ;;
+		/mode) printf '%s\n' "${PONY_MODE:-build}" ;;
 		/plan)
 			if mode_set plan; then
 				printf '%smode: plan (read-only; write/edit disabled)%s\n' "$PN_C_YELLOW" "$PN_C_RESET"
@@ -407,7 +407,7 @@ tui_cmd_mode() {
 			;;
 		/mode\ *)
 			if mode_set "${_tcm_line#/mode }"; then
-				printf '%smode: %s%s\n' "$PN_C_DIM" "$PN_MODE" "$PN_C_RESET"
+				printf '%smode: %s%s\n' "$PN_C_DIM" "$PONY_MODE" "$PN_C_RESET"
 			fi
 			;;
 	esac
@@ -418,7 +418,7 @@ tui_cmd_model() {
 	_tcm_arg=${1:-}
 	if [ -z "$_tcm_arg" ]; then
 		printf '%s (variant %s, wire %s, ctx %s, out %s, provider %s)\n' \
-			"$PONY_MODEL" "${PN_MODEL_VARIANT:-(none)}" \
+			"$PONY_MODEL" "${PONY_VARIANT:-(none)}" \
 			"${PN_MODEL_WIRE:-$PONY_MODEL}" \
 			"${PN_MODEL_CTX:-0}" "${PN_MODEL_OUT:-0}" "$PONY_PROVIDER"
 		return 0
@@ -426,7 +426,7 @@ tui_cmd_model() {
 	if config_switch_model "$_tcm_arg"; then
 		printf '%smodel: %s%s (wire %s, ctx %s)  provider: %s%s\n' \
 			"$PN_C_DIM" "$PONY_MODEL" \
-			"${PN_MODEL_VARIANT:+#$PN_MODEL_VARIANT}" \
+			"${PONY_VARIANT:+#$PONY_VARIANT}" \
 			"${PN_MODEL_WIRE:-$PONY_MODEL}" \
 			"${PN_MODEL_CTX:-0}" "$PONY_PROVIDER" "$PN_C_RESET"
 	fi
@@ -436,11 +436,11 @@ tui_cmd_model() {
 tui_cmd_variant() {
 	_tcv_arg=${1:-}
 	if [ -z "$_tcv_arg" ]; then
-		printf 'variant: %s (model %s)\n' "${PN_MODEL_VARIANT:-(none)}" "$PONY_MODEL"
+		printf 'variant: %s (model %s)\n' "${PONY_VARIANT:-(none)}" "$PONY_MODEL"
 		return 0
 	fi
 	if config_switch_variant "$_tcv_arg"; then
-		printf '%svariant: %s%s\n' "$PN_C_DIM" "${PN_MODEL_VARIANT:-(none)}" "$PN_C_RESET"
+		printf '%svariant: %s%s\n' "$PN_C_DIM" "${PONY_VARIANT:-(none)}" "$PN_C_RESET"
 	fi
 }
 
@@ -596,9 +596,9 @@ tui_cmd_stats() {
 	_tcst_est=$(compact_context_estimate)
 	_tcst_ctx=$(compact_ctx_limit)
 	printf 'mode:     %s\ntools:    %s\ngoal:     %s\nmodel:    %s (wire %s)\nprovider: %s (%s)\nbase:     %s\nsession:  %s\nmessages: %s\ncontext:  ~%s / %s tokens\ncompact:  %s (reserve %s, keep %s)\n' \
-		"${PN_MODE:-build}" "$(tool_names)" \
+		"${PONY_MODE:-build}" "$(tool_names)" \
 		"${PN_GOAL:+${PN_GOAL_STATUS:-—} ${PN_GOAL_ROUNDS:-0}/${PONY_GOAL_MAX_ROUNDS:-50}}" \
-		"${PONY_MODEL}${PN_MODEL_VARIANT:+#$PN_MODEL_VARIANT}" "${PN_MODEL_WIRE:-$PONY_MODEL}" \
+		"${PONY_MODEL}${PONY_VARIANT:+#$PONY_VARIANT}" "${PN_MODEL_WIRE:-$PONY_MODEL}" \
 		"$PONY_PROVIDER" "${PN_PROVIDER_KIND:-?}" \
 		"$(llm_url)" "${PN_SESSION_NAME:-—}" \
 		"$(msg_count)" "$_tcst_est" "$_tcst_ctx" \
@@ -740,7 +740,7 @@ tui_prompt_loop() {
 			14)
 				_draft=$_line
 				if config_cycle_variant; then
-					tui_note "variant: ${PN_MODEL_VARIANT:-(none)}"
+					tui_note "variant: ${PONY_VARIANT:-(none)}"
 				fi
 				continue
 				;;

@@ -89,7 +89,7 @@ session_ensure_file() {
 		_m=$(printf '%s' "$PONY_MODEL" | json_esc)
 		_p=$(printf '%s' "$PONY_PROVIDER" | json_esc)
 		_c=$(printf '%s' "$PWD" | json_esc)
-		_v=$(printf '%s' "${PN_MODEL_VARIANT:-(none)}" | json_esc)
+		_v=$(printf '%s' "${PONY_VARIANT:-(none)}" | json_esc)
 		( umask 077 && printf '{"type":"meta","version":1,"model":"%s","provider":"%s","cwd":"%s","created":"%s","title":"","variant":"%s"}\n' \
 			"$_m" "$_p" "$_c" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$_v" > "$PN_SESSION_FILE" ) || \
 			return 1
@@ -175,7 +175,7 @@ session_sync_runtime_meta() {
 	_ssm_model=$(printf '%s' "$_ssm_hdr" | json_get model 2>/dev/null)
 	_ssm_prov=$(printf '%s' "$_ssm_hdr" | json_get provider 2>/dev/null)
 	_ssm_var=$(printf '%s' "$_ssm_hdr" | json_get variant 2>/dev/null)
-	_ssm_wantv=${PN_MODEL_VARIANT:-(none)}
+	_ssm_wantv=${PONY_VARIANT:-(none)}
 	[ "$_ssm_model" = "$PONY_MODEL" ] && [ "$_ssm_prov" = "$PONY_PROVIDER" ] && \
 		[ "$_ssm_var" = "$_ssm_wantv" ] && return 0
 	_session_meta_set "$PN_SESSION_FILE" \
@@ -445,28 +445,25 @@ session_resume() {
 			config_apply_provider "$PN_MODEL_PROVIDER" 2>/dev/null || :
 		fi
 		PN_RT_MODEL_SET=1
-		PN_RT_MODEL=$PONY_MODEL
 		if [ -n "$_rs_provider" ]; then
 			PN_RT_PROVIDER_SET=1
-			PN_RT_PROVIDER=$PONY_PROVIDER
 		fi
 	elif [ -z "$_rs_model" ] && command -v config_prepare_new_session >/dev/null 2>&1; then
 		config_prepare_new_session 2>/dev/null || :
 	fi
 	case "$_rs_variant" in
 		'' )
-			PN_MODEL_VARIANT=""
+			PONY_VARIANT=""
 			if command -v config_first_variant >/dev/null 2>&1; then
 				_rs_fv=$(config_first_variant "$PONY_MODEL" 2>/dev/null) || _rs_fv=""
-				[ -n "$_rs_fv" ] && PN_MODEL_VARIANT=$_rs_fv
+				[ -n "$_rs_fv" ] && PONY_VARIANT=$_rs_fv
 			fi
 			;;
-		"(none)" | none) PN_MODEL_VARIANT="" ;;
-		*) PN_MODEL_VARIANT=$_rs_variant ;;
+		"(none)" | none) PONY_VARIANT="" ;;
+		*) PONY_VARIANT=$_rs_variant ;;
 	esac
 	if [ -n "$_rs_variant" ]; then
 		PN_RT_VARIANT_SET=1
-		PN_RT_VARIANT=$PN_MODEL_VARIANT
 	fi
 	_rs_cwd=$(printf '%s' "$_rs_hdr" | json_get cwd 2>/dev/null)
 	if [ -n "$_rs_cwd" ]; then
@@ -481,6 +478,7 @@ session_resume() {
 	compact_reset
 	command -v goal_load >/dev/null 2>&1 && goal_load
 	command -v todos_load >/dev/null 2>&1 && todos_load
+	pn_export_pony_env
 	pn_debug "session resume: $PN_SESSION_FILE ($(wc -l < "$PN_TMP/messages.jsonl") msgs)"
 	return 0
 }

@@ -132,24 +132,21 @@ limit_set_field() {
 		max_iter)
 			PONY_MAX_ITER=$_lf_val
 			PN_RT_LIMIT_SET=1
-			PN_RT_LIMIT=$_lf_val
 			;;
 		max_tool_calls)
 			PONY_MAX_TOOL_CALLS=$_lf_val
 			PN_RT_TOOL_CALLS_SET=1
-			PN_RT_TOOL_CALLS=$_lf_val
 			;;
 		max_tokens_in)
 			PONY_MAX_TOKENS_IN=$_lf_val
 			PN_RT_TOKENS_IN_SET=1
-			PN_RT_TOKENS_IN=$_lf_val
 			;;
 		max_tokens_out)
 			PONY_MAX_TOKENS_OUT=$_lf_val
 			PN_RT_TOKENS_OUT_SET=1
-			PN_RT_TOKENS_OUT=$_lf_val
 			;;
 	esac
+	pn_export_pony_env
 	return 0
 }
 
@@ -288,6 +285,19 @@ pn_kill_tree() {
 		pn_kill_tree "$_pkt_c" "$_pkt_sig"
 	done
 	kill -"$_pkt_sig" "$_pkt_pid" 2>/dev/null || :
+	return 0
+}
+
+# pn_export_pony_env — export configured PONY_* variables to subprocesses.
+# Credentials (PONY_API_KEY) are intentionally kept out of the exported env.
+pn_export_pony_env() {
+	[ -n "${_PN_ENV_VARS:-}" ] || return 0
+	for _epe_n in $_PN_ENV_VARS; do
+		[ "$_epe_n" = PONY_API_KEY ] && continue
+		eval "_epe_set=\${$_epe_n+x}"
+		[ "$_epe_set" = x ] || continue
+		export "$_epe_n" 2>/dev/null || :
+	done
 	return 0
 }
 

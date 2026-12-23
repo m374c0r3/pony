@@ -111,7 +111,7 @@ tool_invoke() {
 	# tool is allowed; only an unset variable (standalone/test helper) means
 	# "not configured yet".
 	if [ "${PN_TOOLS_ENABLED+set}" = set ] && ! tool_enabled "$1"; then
-		printf 'tool disabled in %s mode: %s\n' "${PN_MODE:-build}" "$1"
+		printf 'tool disabled in %s mode: %s\n' "${PONY_MODE:-build}" "$1"
 		return 1
 	fi
 	if command -v "tool_$1" >/dev/null 2>&1; then
@@ -202,7 +202,7 @@ tools_register_builtins() {
 # Called after extensions/config and again after hook_init (which may register
 # additional tools).
 tools_finalize() {
-	if [ "${PN_MODE:-build}" = btw ]; then
+	if [ "${PONY_MODE:-build}" = btw ]; then
 		PN_TOOLS_ENABLED=""
 		: > "$PN_TMP/tools.enabled"
 		tools_schemas_file
@@ -210,7 +210,7 @@ tools_finalize() {
 		return 0
 	fi
 	_disabled="${PONY_TOOLS_DISABLE:-}"
-	if [ "${PN_MODE:-build}" = plan ]; then
+	if [ "${PONY_MODE:-build}" = plan ]; then
 		_disabled="$_disabled ${PONY_PLAN_DISABLE_TOOLS:-write edit}"
 	fi
 	PN_TOOLS_ENABLED=""
@@ -1313,8 +1313,8 @@ tool_pony() {
 		status)
 			_t_t=$( [ -n "${PN_SESSION_FILE:-}" ] && [ -f "$PN_SESSION_FILE" ] && session_preview "$PN_SESSION_FILE" || printf '%s' '-' )
 			printf 'model: %s\nprovider: %s\nvariant: %s\nmode: %s\nsession: %s\ntitle: %s\n' \
-				"$PONY_MODEL" "$PONY_PROVIDER" "${PN_MODEL_VARIANT:-(none)}" \
-				"${PN_MODE:-build}" "${PN_SESSION_NAME:--}" "$_t_t"
+				"$PONY_MODEL" "$PONY_PROVIDER" "${PONY_VARIANT:-(none)}" \
+				"${PONY_MODE:-build}" "${PN_SESSION_NAME:--}" "$_t_t"
 			;;
 		reload)
 			if ! config_reload; then
@@ -1331,13 +1331,13 @@ tool_pony() {
 			if [ -z "$_val" ]; then printf 'pony: missing value for model\n'; return 1; fi
 			if ! config_switch_model "$_val"; then printf 'model switch failed\n'; return 1; fi
 			printf 'model: %s%s (wire %s, provider %s)\n' \
-				"$PONY_MODEL" "${PN_MODEL_VARIANT:+#$PN_MODEL_VARIANT}" \
+				"$PONY_MODEL" "${PONY_VARIANT:+#$PONY_VARIANT}" \
 				"${PN_MODEL_WIRE:-$PONY_MODEL}" "$PONY_PROVIDER"
 			;;
 		variant)
 			if [ -z "$_val" ]; then printf 'pony: missing value for variant\n'; return 1; fi
 			if ! config_switch_variant "$_val"; then printf 'variant switch failed\n'; return 1; fi
-			printf 'variant: %s\n' "${PN_MODEL_VARIANT:-(none)}"
+			printf 'variant: %s\n' "${PONY_VARIANT:-(none)}"
 			;;
 		compact)
 			if [ "${PN_IN_AGENT_TURN:-0}" = 1 ]; then
@@ -1354,7 +1354,7 @@ tool_pony() {
 			_pc_est=$(compact_context_estimate)
 			_pc_ctx=$(compact_ctx_limit)
 			printf 'mode:     %s\ntools:    %s\nmodel:    %s (wire %s)\nprovider: %s (%s)\nbase:     %s\nsession:  %s\nmessages: %s\ncontext:  ~%s / %s tokens\ncompact:  %s\n' \
-				"${PN_MODE:-build}" "$(tool_names)" "${PONY_MODEL}${PN_MODEL_VARIANT:+#$PN_MODEL_VARIANT}" \
+				"${PONY_MODE:-build}" "$(tool_names)" "${PONY_MODEL}${PONY_VARIANT:+#$PONY_VARIANT}" \
 				"${PN_MODEL_WIRE:-$PONY_MODEL}" "$PONY_PROVIDER" "${PN_PROVIDER_KIND:-?}" "$(llm_url)" \
 				"${PN_SESSION_NAME:--}" "$(msg_count)" "$_pc_est" "$_pc_ctx" "${PONY_COMPACT:-auto}"
 			printf 'tokens in: %s\ntokens out: %s\nsteps: %s\ntool calls: %s\n' \
@@ -1376,7 +1376,7 @@ tool_pony() {
 		mode)
 			if [ -z "$_val" ]; then printf 'pony: missing value for mode\n'; return 1; fi
 			if ! mode_set "$_val"; then printf 'mode switch failed\n'; return 1; fi
-			printf 'mode: %s\n' "$PN_MODE"
+			printf 'mode: %s\n' "$PONY_MODE"
 			;;
 		limit)
 			if [ -z "$_val" ]; then
@@ -1433,7 +1433,7 @@ tool_pony() {
 		params)
 			model_params_write "${PN_TOOL_TMP:-$PN_TMP}/tool_params.json" 2>/dev/null || printf '{}\n' > "${PN_TOOL_TMP:-$PN_TMP}/tool_params.json"
 			printf 'model: %s%s\nparams: %s\n' \
-				"$PONY_MODEL" "${PN_MODEL_VARIANT:+#$PN_MODEL_VARIANT}" \
+				"$PONY_MODEL" "${PONY_VARIANT:+#$PONY_VARIANT}" \
 				"$(cat "${PN_TOOL_TMP:-$PN_TMP}/tool_params.json" 2>/dev/null)"
 			;;
 		*)

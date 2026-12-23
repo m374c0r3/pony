@@ -349,12 +349,12 @@ cat > "$T/unit-tmp/prompt-test.sh" <<EOF
 . "$PN_TEST_SRC/lib/util.sh"
 . "$PN_TEST_SRC/lib/tui.sh"
 PN_C_GREEN='<G>'; PN_C_YELLOW='<Y>'; PN_C_GRAY='<GR>'; PN_C_DIM='<D>'; PN_C_RESET='<R>'
-PN_MODE=build; printf 'build=[%s]\n' "\$(tui_prompt_text)"
-PN_MODE=plan;  printf 'plan=[%s]\n' "\$(tui_prompt_text)"
-PN_MODE=btw;   printf 'btw=[%s]\n' "\$(tui_prompt_text)"
-PONY_MODEL=m PN_MODEL_VARIANT=off PN_MODE=build
+PONY_MODE=build; printf 'build=[%s]\n' "\$(tui_prompt_text)"
+PONY_MODE=plan;  printf 'plan=[%s]\n' "\$(tui_prompt_text)"
+PONY_MODE=btw;   printf 'btw=[%s]\n' "\$(tui_prompt_text)"
+PONY_MODEL=m PONY_VARIANT=off PONY_MODE=build
 printf 'prompt-var=[%s]\n' "\$(tui_prompt_text)"
-PN_VERSION=9.9.9 PONY_PROVIDER=openai PONY_MODEL=m PN_MODEL_VARIANT= PN_MODE=build
+PN_VERSION=9.9.9 PONY_PROVIDER=openai PONY_MODEL=m PONY_VARIANT= PONY_MODE=build
 PN_C_BLUE=""; PN_C_BOLD=""; PN_C_GREEN=""; PN_C_DIM=""; PN_C_YELLOW=""; PN_C_GRAY=""; PN_C_RESET=""
 tui_banner > "$T/unit-tmp/banner.out" 2>&1
 # color switches: never/off and PONY_NO_COLOR disable ANSI
@@ -373,7 +373,7 @@ tui_dispatch_line "/limit max-tokens-out 7" > "$T/unit-tmp/limit-tokens.out" 2>&
 tui_dispatch_line "/limit" > "$T/unit-tmp/limit-show5.out" 2>&1
 tui_dispatch_line "/limit off" > "$T/unit-tmp/limit-off.out" 2>&1
 # /stats shows limits with hyphenated labels
-PN_MODE=build; PONY_PROVIDER=mock; PN_PROVIDER_KIND=mock; PONY_MODEL=m
+PONY_MODE=build; PONY_PROVIDER=mock; PN_PROVIDER_KIND=mock; PONY_MODEL=m
 PN_MODEL_WIRE=m; PN_SESSION_NAME=s; PN_COMPACT=auto
 PN_ITER=3; PN_TOOL_CALLS_TOTAL=2; PN_LAST_IN_TOKENS=123; PN_LAST_OUT_TOKENS=45
 compact_context_estimate() { printf '0'; }
@@ -2183,21 +2183,21 @@ model_register e p "wire-e" 1000 100
 model_variant_effort e
 printf 'ids=%s\n' "\$(model_variant_ids m | tr '\n' ',')"
 printf 'eids=%s\n' "\$(model_variant_ids e | tr '\n' ',')"
-PN_MODEL_VARIANT=""
+PONY_VARIANT=""
 model_params_write "\$PN_TMP/p0.json"
 printf 'default=%s\n' "\$(cat "\$PN_TMP/p0.json")"
-PN_MODEL_VARIANT=deep
+PONY_VARIANT=deep
 model_params_write "\$PN_TMP/p1.json"
 printf 'deep=%s\n' "\$(cat "\$PN_TMP/p1.json")"
-PN_MODEL_VARIANT=fast
+PONY_VARIANT=fast
 model_params_write "\$PN_TMP/p2.json"
 printf 'fast=%s\n' "\$(cat "\$PN_TMP/p2.json")"
-config_switch_variant 1; printf 'idx1=%s\n' "\$PN_MODEL_VARIANT"
-config_switch_variant 2; printf 'idx2=%s\n' "\$PN_MODEL_VARIANT"
-config_switch_variant off; printf 'off=[%s]\n' "\$PN_MODEL_VARIANT"
-config_cycle_variant; printf 'cyc1=%s\n' "\$PN_MODEL_VARIANT"
-config_cycle_variant; printf 'cyc2=%s\n' "\$PN_MODEL_VARIANT"
-config_cycle_variant; printf 'cyc3=%s\n' "\$PN_MODEL_VARIANT"
+config_switch_variant 1; printf 'idx1=%s\n' "\$PONY_VARIANT"
+config_switch_variant 2; printf 'idx2=%s\n' "\$PONY_VARIANT"
+config_switch_variant off; printf 'off=[%s]\n' "\$PONY_VARIANT"
+config_cycle_variant; printf 'cyc1=%s\n' "\$PONY_VARIANT"
+config_cycle_variant; printf 'cyc2=%s\n' "\$PONY_VARIANT"
+config_cycle_variant; printf 'cyc3=%s\n' "\$PONY_VARIANT"
 PONY_MODEL=n
 model_params_write "\$PN_TMP/n.json"
 printf 'n=%s\n' "\$(cat "\$PN_TMP/n.json")"
@@ -2207,7 +2207,7 @@ model_params_write "\$PN_TMP/a.json"
 printf 'a=%s\n' "\$(cat "\$PN_TMP/a.json")"
 PONY_MODEL=e
 PN_PROVIDER_KIND=openai
-PN_MODEL_VARIANT=xhigh
+PONY_VARIANT=xhigh
 model_params_write "\$PN_TMP/e.json"
 printf 'e=%s\n' "\$(cat "\$PN_TMP/e.json")"
 EOF
@@ -2538,10 +2538,10 @@ PN_PID_FILE="$PN_SESSION_FILE.pid"
 session_pid_unregister
 [ -f "$PN_SESSION_FILE.pid" ] && echo 'PID_OWN_REMOVED=no' || echo 'PID_OWN_REMOVED=yes'
 echo '=== tool-invoke-empty'
-PN_TOOLS_ENABLED=""; PN_MODE=plan
+PN_TOOLS_ENABLED=""; PONY_MODE=plan
 printf '%s' '{"path":"visible.txt"}' > "$PN_TMP/args.json"
 tool_invoke read "$PN_TMP/args.json"
-PN_MODE=build; PN_TOOLS_ENABLED=""
+PONY_MODE=build; PN_TOOLS_ENABLED=""
 EOF
 # patch fixture plus timeout max test
 cat > "$T/newt/p.patch" <<'EOF'
@@ -3318,11 +3318,11 @@ cat > "$T/unit-tmp/submit-test.sh" <<EOF
 agent_user_message() { printf 'AGENT_USER:%s\n' "\$1"; }
 agent_turn() { printf 'AGENT_TURN\n'; }
 tui_btw() { printf 'BTW:%s\n' "\$1"; }
-PN_MODE=btw
+PONY_MODE=btw
 tui_submit_line "hello"
-PN_MODE=build
+PONY_MODE=build
 tui_submit_line "world"
-PN_MODE=btw
+PONY_MODE=btw
 tui_edit_message() { printf 'edited'; }
 printf 'cmd:'
 tui_cmd_editor "/editor"
@@ -3351,8 +3351,8 @@ PONY_SYSTEM_PROMPT=""
 PONY_SYSTEM_PROMPT_FILE="$PN_TEST_SRC/prompts/system.md"
 PONY_AGENTS=off
 PONY_SKILLS=off
-PN_MODE=build
-export PONY_SYSTEM_PROMPT PONY_SYSTEM_PROMPT_FILE PONY_AGENTS PONY_SKILLS PN_MODE
+PONY_MODE=build
+export PONY_SYSTEM_PROMPT PONY_SYSTEM_PROMPT_FILE PONY_AGENTS PONY_SKILLS PONY_MODE
 tools_register_builtins
 tools_finalize >/dev/null 2>&1
 llm_system_prompt > "$PN_TMP/effective-build.txt"
@@ -3472,7 +3472,9 @@ config_switch_model 1
 config_switch_variant low
 mode_set plan >/dev/null
 limit_set 7
-printf 'runtime=%s variant=%s mode=%s limit=%s\n' "$PONY_MODEL" "$PN_MODEL_VARIANT" "$PN_MODE" "$PONY_MAX_ITER"
+printf 'runtime=%s variant=%s mode=%s limit=%s\n' "$PONY_MODEL" "$PONY_VARIANT" "$PONY_MODE" "$PONY_MAX_ITER"
+printf 'child_runtime=%s\n' "$(/bin/sh -c 'printf "%s|%s|%s|%s|%s" "$PONY_MODEL" "$PONY_PROVIDER" "$PONY_MODE" "${PONY_VARIANT:-}" "$PONY_MAX_ITER"')"
+printf 'child_key=[%s]\n' "$(/bin/sh -c 'printf "%s" "${PONY_API_KEY:-}"')"
 config_list_providers > "$T/reload/list-providers.out" 2>&1
 config_list_models > "$T/reload/list-models.out" 2>&1
 printf '%s' '{"action":"providers"}' > "$T/reload/tool-args.json"
@@ -3490,17 +3492,17 @@ else
 	printf 'reload_ok=0\n'
 fi
 printf 'after_model=%s variant=%s mode=%s limit=%s tools=%s\n' \
-	"$PONY_MODEL" "$PN_MODEL_VARIANT" "$PN_MODE" "$PONY_MAX_ITER" "$(tool_names)"
+	"$PONY_MODEL" "$PONY_VARIANT" "$PONY_MODE" "$PONY_MAX_ITER" "$(tool_names)"
 model_has_variant m2 off && printf 'm2_off=yes\n'
 model_has_variant m1 high && printf 'm1_high=yes\n'
 printf '%s' '{"action":"status"}' > "$T/reload/tool-args.json"
 tool_pony "$T/reload/tool-args.json" > "$T/reload/tool-status.out" 2>&1
 printf '%s' '{"action":"variant","value":"high"}' > "$T/reload/tool-args.json"
 tool_pony "$T/reload/tool-args.json" > "$T/reload/tool-variant.out" 2>&1
-printf 'tool_var=%s\n' "$PN_MODEL_VARIANT"
+printf 'tool_var=%s\n' "$PONY_VARIANT"
 printf '%s' '{"action":"mode","value":"build"}' > "$T/reload/tool-args.json"
 tool_pony "$T/reload/tool-args.json" > "$T/reload/tool-mode.out" 2>&1
-printf 'tool_mode=%s\n' "$PN_MODE"
+printf 'tool_mode=%s\n' "$PONY_MODE"
 printf '%s' '{"action":"model","value":"m2"}' > "$T/reload/tool-args.json"
 tool_pony "$T/reload/tool-args.json" > "$T/reload/tool-model.out" 2>&1
 printf 'tool_model=%s\n' "$PONY_MODEL"
@@ -3530,6 +3532,8 @@ assert_contains "reload: initial config loaded" "$T/reload/out.txt" "initial=m1"
 assert_contains_fixed "reload: runtime model/variant/mode captured" "$T/reload/out.txt" "runtime=m1 variant=low mode=plan limit=7"
 assert_contains_fixed "reload: reload succeeds" "$T/reload/out.txt" "reload_ok=1"
 assert_contains_fixed "reload: preserves runtime model/variant/mode/limit" "$T/reload/out.txt" "after_model=m1 variant=low mode=plan limit=7"
+assert_contains_fixed "reload: child env reflects runtime switches" "$T/reload/out.txt" "child_runtime=m1|mp|plan|low|7"
+assert_contains_fixed "reload: child env hides API key" "$T/reload/out.txt" "child_key=[]"
 _after_tools=$(sed -n 's/^after_model=.* tools=//p' "$T/reload/out.txt")
 case " $_after_tools " in
 	*" bar "*) _has_bar=1 ;;
@@ -3688,6 +3692,40 @@ assert_contains_fixed "skills: flat skill still loads body" "$T/skills/out/flat.
 assert_contains_fixed "skills: flat skill has no bundled resources" "$T/skills/out/flat.out" "<skill_resources>"
 
 # ---------------------------------------------------------------------------
+section "env: PONY_* exports and secret isolation"
+mkdir -p "$T/env/conf/secrets" "$T/env/proj" "$T/env/data/sessions" "$T/env/tmp"
+cat > "$T/env/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="envmodel"
+PONY_API_KEY="sk-inline-secret"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+PONY_READ_MAX=12345
+PONY_MAX_ITER=7
+EOF
+printf 'STORE_SECRET=stored-secret\n' > "$T/env/conf/secrets/global.env"
+(
+	cd "$T/env/proj" || exit 1
+	PONY_HOME="$T/env/conf" PONY_DATA_DIR="$T/env/data" \
+		PONY_SESSIONS_DIR="$T/env/data/sessions" TMPDIR="$T/env/tmp" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --model cli-model --mode plan --limit 3 \
+			--exec 'printf "MODEL=%s|PROVIDER=%s|MODE=%s|READ=%s|ITER=%s|KEY=%s|STORE=%s\n" "$PONY_MODEL" "$PONY_PROVIDER" "$PONY_MODE" "$PONY_READ_MAX" "$PONY_MAX_ITER" "${PONY_API_KEY:-}" "${STORE_SECRET:-}"' \
+			> "$T/env/out.txt" 2>&1
+)
+assert_eq "env: --exec exit 0" "0" "$?"
+assert_contains_fixed "env: PONY_* exported to child process" "$T/env/out.txt" "MODEL=cli-model|PROVIDER=mock|MODE=plan|READ=12345|ITER=3|"
+if grep -qF 'KEY=sk-inline-secret' "$T/env/out.txt"; then
+	ko "env: PONY_API_KEY is not exported to children"
+else
+	ok "env: PONY_API_KEY is not exported to children"
+fi
+if grep -qF 'STORE=stored-secret' "$T/env/out.txt"; then
+	ko "env: stored secret is not exported globally"
+else
+	ok "env: stored secret is not exported globally"
+fi
+
+# ---------------------------------------------------------------------------
 section "e2e: --init creates PONY_HOME layout"
 mkdir -p "$T/init/proj"
 (
@@ -3703,7 +3741,7 @@ if cmp -s "$PN_TEST_SRC/config/pony.conf" "$T/init/home/pony.conf"; then
 else
 	ko "--init: config template copied"
 fi
-for _init_dir in extensions skills; do
+for _init_dir in extensions skills secrets; do
 	if [ -d "$T/init/home/$_init_dir" ]; then
 		ok "--init: creates $_init_dir directory"
 	else
@@ -3712,6 +3750,9 @@ for _init_dir in extensions skills; do
 done
 assert_contains_fixed "--init: reports extensions dir" "$T/init/out1.txt" "extensions dir: $T/init/home/extensions"
 assert_contains_fixed "--init: reports skills dir" "$T/init/out1.txt" "skills dir: $T/init/home/skills"
+assert_contains_fixed "--init: reports secrets dir" "$T/init/out1.txt" "secrets dir: $T/init/home/secrets"
+_init_secrets_mode=$(stat -c %a "$T/init/home/secrets" 2>/dev/null)
+assert_eq "--init: secrets dir is private (700)" "700" "$_init_secrets_mode"
 printf '\n# user-marker\n' >> "$T/init/home/pony.conf"
 (
 	cd "$T/init/proj" || exit 1

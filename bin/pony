@@ -4,7 +4,7 @@
 #   agent loop + tools + JSONL sessions + TUI, configured via source/include.
 #   Requires: sh (POSIX), awk, curl or wget. Nothing else.
 
-PN_VERSION="0.32.1"
+PN_VERSION="0.33.0"
 
 # ---------------------------------------------------------------------------
 # locate PN_HOME (follow symlinks, like readlink -f, portably)
@@ -91,7 +91,7 @@ options:
       --list-skills      list discovered skills and exit
       --list-variants    list variants of the current model and exit
       --variant NAME     select a model variant (or -m MODEL#VARIANT)
-      --init             create \$PONY_HOME (config, extensions, skills), then exit
+      --init             create \$PONY_HOME (config, extensions, skills, secrets), then exit
   -h, --help             this help
 
 config (all sourced, in order):
@@ -259,6 +259,7 @@ if pn_is_raw; then
 fi
 tui_color_init
 [ -n "${PN_CLI_SANITIZE:-}" ] && PONY_SANITIZE=1
+pn_export_pony_env
 
 if [ -n "${PN_EXEC_SET:-}" ]; then
 	"${PONY_EXEC_SHELL:-/bin/sh}" -c "$PN_EXEC_CMD"
@@ -269,7 +270,13 @@ fi
 # subcommands / modes
 
 if [ -n "${PN_DO_INIT:-}" ]; then
-	mkdir -p "$PONY_HOME/extensions" "$PONY_HOME/skills" || pn_die "cannot create $PONY_HOME"
+	( umask 077 && mkdir -p "$PONY_HOME/extensions" "$PONY_HOME/skills" "$PONY_HOME/secrets" ) || \
+		pn_die "cannot create $PONY_HOME"
+	chmod 700 "$PONY_HOME/secrets" 2>/dev/null || :
+	if [ -n "${PONY_SECRETS_DIR:-}" ] && [ "$PONY_SECRETS_DIR" != "$PONY_HOME/secrets" ]; then
+		( umask 077 && mkdir -p "$PONY_SECRETS_DIR" ) 2>/dev/null && \
+			chmod 700 "$PONY_SECRETS_DIR" 2>/dev/null || :
+	fi
 	if [ -f "$PONY_HOME/pony.conf" ]; then
 		printf 'already exists: %s/pony.conf\n' "$PONY_HOME"
 	else
@@ -278,6 +285,7 @@ if [ -n "${PN_DO_INIT:-}" ]; then
 	fi
 	printf 'extensions dir: %s/extensions\n' "$PONY_HOME"
 	printf 'skills dir: %s/skills\n' "$PONY_HOME"
+	printf 'secrets dir: %s/secrets\n' "$PONY_HOME"
 	exit 0
 fi
 
@@ -393,7 +401,7 @@ if [ -z "$PN_PROMPT" ] && [ ! -t 0 ]; then
 fi
 
 if [ -n "$PN_PROMPT" ]; then
-	if [ "${PN_MODE:-build}" = btw ]; then
+	if [ "${PONY_MODE:-build}" = btw ]; then
 		tui_btw "$PN_PROMPT"
 		exit $?
 	fi

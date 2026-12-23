@@ -165,9 +165,7 @@ config_defaults() {
 	PN_MODEL_CTX=0
 	PN_MODEL_OUT=0
 	PN_MODEL_PROVIDER=""
-	PN_MODEL_VARIANT=""
 	PN_PROVIDER_KIND=""
-	PN_MODE=build
 
 	# tool behaviour: space-separated ignore globs (opencode watcher.ignore
 	# analogue); patterns ending in /** exclude a directory for grep.
@@ -196,7 +194,15 @@ config_defaults() {
 	[ -n "$PONY_WEBSEARCH_URL" ] || PONY_WEBSEARCH_URL='https://html.duckduckgo.com/html/?q={query}'
 	: "${PONY_WEBSEARCH_TIMEOUT:=30}"    # seconds
 	: "${PONY_WEBSEARCH_MAX_BYTES:=1048576}" # max raw HTML downloaded for search
-	: "${PONY_SECRETS_DIR:=$PONY_DATA_DIR/secrets}" # local secret store
+	if [ -z "${PONY_SECRETS_DIR:-}" ]; then
+		if [ -d "$PONY_HOME/secrets" ] && [ -n "$(ls -A "$PONY_HOME/secrets" 2>/dev/null)" ]; then
+			PONY_SECRETS_DIR="$PONY_HOME/secrets"
+		elif [ -d "$PONY_DATA_DIR/secrets" ] && [ -n "$(ls -A "$PONY_DATA_DIR/secrets" 2>/dev/null)" ]; then
+			PONY_SECRETS_DIR="$PONY_DATA_DIR/secrets"
+		else
+			PONY_SECRETS_DIR="$PONY_HOME/secrets"
+		fi
+	fi
 	: "${PONY_BG_DIR:=$PONY_DATA_DIR/bg}" # background/deferred job records
 	: "${PONY_BG_OUTPUT_MAX:=8192}"      # max background output in notification
 	: "${PONY_BG_KEEP:=50}"              # completed jobs kept for pruning
@@ -227,8 +233,6 @@ config_defaults() {
 	: "${PONY_QUIET:=0}"                  # 1 -> only final assistant output
 	: "${PONY_RAW:=0}"                    # 1 -> raw provider stream output (--raw)
 	: "${PONY_MOCK_DIR:=}"                # mock provider: dir with NNN.sse turns
-
-	export PONY_HOME PONY_DATA_DIR PONY_SESSIONS_DIR
 }
 
 # Variables that come from the environment and must override config files.
@@ -360,23 +364,23 @@ config_reload() {
 		return 1
 	fi
 
-	# remember runtime overrides
+	# remember runtime overrides from the global PONY_* variables
 	_rr_mode_set=${PN_RT_MODE_SET:-}
-	_rr_mode=${PN_RT_MODE:-}
+	_rr_mode=${PONY_MODE:-}
 	_rr_model_set=${PN_RT_MODEL_SET:-}
-	_rr_model=${PN_RT_MODEL:-}
+	_rr_model=${PONY_MODEL:-}
 	_rr_provider_set=${PN_RT_PROVIDER_SET:-}
-	_rr_provider=${PN_RT_PROVIDER:-}
+	_rr_provider=${PONY_PROVIDER:-}
 	_rr_variant_set=${PN_RT_VARIANT_SET:-}
-	_rr_variant=${PN_RT_VARIANT:-}
+	_rr_variant=${PONY_VARIANT:-}
 	_rr_limit_set=${PN_RT_LIMIT_SET:-}
-	_rr_limit=${PN_RT_LIMIT:-}
+	_rr_limit=${PONY_MAX_ITER:-}
 	_rr_tool_calls_set=${PN_RT_TOOL_CALLS_SET:-}
-	_rr_tool_calls=${PN_RT_TOOL_CALLS:-}
+	_rr_tool_calls=${PONY_MAX_TOOL_CALLS:-}
 	_rr_tokens_in_set=${PN_RT_TOKENS_IN_SET:-}
-	_rr_tokens_in=${PN_RT_TOKENS_IN:-}
+	_rr_tokens_in=${PONY_MAX_TOKENS_IN:-}
 	_rr_tokens_out_set=${PN_RT_TOKENS_OUT_SET:-}
-	_rr_tokens_out=${PN_RT_TOKENS_OUT:-}
+	_rr_tokens_out=${PONY_MAX_TOKENS_OUT:-}
 
 	_config_reset_vars
 
@@ -394,56 +398,37 @@ config_reload() {
 	: > "$PN_TMP/skills.dirs"
 
 	PN_RT_MODE_SET=""
-	PN_RT_MODE=""
 	PN_RT_MODEL_SET=""
-	PN_RT_MODEL=""
 	PN_RT_PROVIDER_SET=""
-	PN_RT_PROVIDER=""
 	PN_RT_VARIANT_SET=""
-	PN_RT_VARIANT=""
 	PN_RT_LIMIT_SET=""
-	PN_RT_LIMIT=""
 	PN_RT_TOOL_CALLS_SET=""
-	PN_RT_TOOL_CALLS=""
 	PN_RT_TOKENS_IN_SET=""
-	PN_RT_TOKENS_IN=""
 	PN_RT_TOKENS_OUT_SET=""
-	PN_RT_TOKENS_OUT=""
 
 	config_load || return 1
 
 	# restore runtime overrides when they are still valid
 	if [ -n "$_rr_mode_set" ]; then
-		if mode_set "$_rr_mode" >/dev/null 2>&1; then
-			PN_RT_MODE_SET=1
-			PN_RT_MODE=$_rr_mode
-		fi
+		mode_set "$_rr_mode" >/dev/null 2>&1 || :
 	fi
 	if [ -n "$_rr_model_set" ]; then
-		if config_switch_model "$_rr_model" >/dev/null 2>&1; then
-			PN_RT_MODEL_SET=1
-			PN_RT_MODEL=$_rr_model
-		else
+		if ! config_switch_model "$_rr_model" >/dev/null 2>&1; then
 			pn_warn "reload: runtime model no longer available: $_rr_model"
 		fi
 	fi
 	if [ -n "$_rr_provider_set" ]; then
 		if config_apply_provider "$_rr_provider"; then
 			PN_RT_PROVIDER_SET=1
-			PN_RT_PROVIDER=$_rr_provider
 		else
 			pn_warn "reload: runtime provider no longer available: $_rr_provider"
 		fi
 	fi
 	if [ -n "$_rr_variant_set" ]; then
 		if [ -z "$_rr_variant" ]; then
-			PN_MODEL_VARIANT=""
+			PONY_VARIANT=""
 			PN_RT_VARIANT_SET=1
-			PN_RT_VARIANT=""
-		elif config_switch_variant "$_rr_variant" >/dev/null 2>&1; then
-			PN_RT_VARIANT_SET=1
-			PN_RT_VARIANT=$PN_MODEL_VARIANT
-		else
+		elif ! config_switch_variant "$_rr_variant" >/dev/null 2>&1; then
 			pn_warn "reload: runtime variant no longer available: $_rr_variant"
 		fi
 	fi
@@ -459,6 +444,7 @@ config_reload() {
 	if [ -n "$_rr_tokens_out_set" ]; then
 		limit_set_field max-tokens-out "$_rr_tokens_out" >/dev/null 2>&1 || :
 	fi
+	pn_export_pony_env
 	return 0
 }
 
@@ -471,6 +457,7 @@ config_load() {
 	# (PONY_HOME, PONY_DATA_DIR, ...) select the right config files on reload
 	_config_apply_env
 	config_defaults
+	pn_export_pony_env
 
 	_PN_CONF_VISITED="$PN_NL"
 
@@ -491,6 +478,7 @@ config_load() {
 	if [ -n "${PN_EXTRA_CONF:-}" ]; then
 		_conf_source "$PN_EXTRA_CONF"
 	fi
+	pn_export_pony_env
 
 	# 4. extensions (global first, then project — project may override)
 	_load_ext_dir "$PONY_HOME/extensions"
@@ -528,6 +516,7 @@ config_load() {
 	# 6. validate mode, resolve provider/model registries
 	mode_init "${PONY_MODE:-build}"
 	config_resolve
+	pn_export_pony_env
 
 	# 7. tools selection + schemas; hook_init may register more tools
 	tools_finalize
@@ -536,4 +525,5 @@ config_load() {
 		tools_finalize
 	fi
 	command -v skills_scan >/dev/null 2>&1 && skills_scan
+	pn_export_pony_env
 }

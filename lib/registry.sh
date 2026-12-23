@@ -211,7 +211,6 @@ config_apply_model() {
 			;;
 	esac
 	PN_MODEL_PROVIDER=""
-	PN_MODEL_VARIANT=""
 	_cm_wire=""
 	_cm_ctx=0
 	_cm_out=0
@@ -227,7 +226,7 @@ config_apply_model() {
 	case "${_cm_out:-0}" in '' | 0) _cm_out=${PONY_MODEL_OUTPUT:-0} ;; esac
 	PN_MODEL_CTX=${_cm_ctx:-0}
 	PN_MODEL_OUT=${_cm_out:-0}
-	[ -n "$_cm_var" ] && PN_MODEL_VARIANT=$_cm_var
+	[ -n "$_cm_var" ] && PONY_VARIANT=$_cm_var
 	return 0
 }
 
@@ -255,12 +254,10 @@ config_resolve() {
 
 	# variant precedence: CLI --variant > model#variant selector > PONY_VARIANT
 	if [ -n "${PN_CLI_VARIANT:-}" ]; then
-		PN_MODEL_VARIANT=$PN_CLI_VARIANT
-	elif [ -z "${PN_MODEL_VARIANT:-}" ] && [ -n "${PONY_VARIANT:-}" ]; then
-		PN_MODEL_VARIANT=$PONY_VARIANT
+		PONY_VARIANT=$PN_CLI_VARIANT
 	fi
-	if [ -n "${PN_MODEL_VARIANT:-}" ] && ! model_has_variant "${PONY_MODEL:-}" "$PN_MODEL_VARIANT"; then
-		pn_die "unknown variant: $PN_MODEL_VARIANT for model $PONY_MODEL"
+	if [ -n "${PONY_VARIANT:-}" ] && ! model_has_variant "${PONY_MODEL:-}" "$PONY_VARIANT"; then
+		pn_die "unknown variant: $PONY_VARIANT for model $PONY_MODEL"
 	fi
 	return 0
 }
@@ -329,10 +326,11 @@ config_prepare_new_session() {
 			fi
 		fi
 	fi
-	if [ -z "${PN_MODEL_VARIANT:-}" ]; then
+	if [ -z "${PONY_VARIANT:-}" ]; then
 		_cpn_var=$(config_first_variant "$PONY_MODEL" 2>/dev/null) || _cpn_var=""
-		[ -n "$_cpn_var" ] && PN_MODEL_VARIANT=$_cpn_var
+		[ -n "$_cpn_var" ] && PONY_VARIANT=$_cpn_var
 	fi
+	pn_export_pony_env
 	return 0
 }
 
@@ -355,6 +353,7 @@ config_switch_model() {
 			;;
 	esac
 	_cm_req=$1
+	PONY_VARIANT=""
 	config_apply_model "$1"
 	if [ -n "$PN_MODEL_PROVIDER" ]; then
 		config_apply_provider "$PN_MODEL_PROVIDER" || {
@@ -362,16 +361,16 @@ config_switch_model() {
 			return 1
 		}
 	fi
-	if [ -n "${PN_MODEL_VARIANT:-}" ] && ! model_has_variant "$PONY_MODEL" "$PN_MODEL_VARIANT"; then
-		pn_warn "unknown variant: $PN_MODEL_VARIANT for model $PONY_MODEL"
-		PN_MODEL_VARIANT=""
+	if [ -n "${PONY_VARIANT:-}" ] && ! model_has_variant "$PONY_MODEL" "$PONY_VARIANT"; then
+		pn_warn "unknown variant: $PONY_VARIANT for model $PONY_MODEL"
+		PONY_VARIANT=""
 		return 1
 	fi
 	PN_RT_MODEL_SET=1
-	PN_RT_MODEL=$_cm_req
 	PN_RT_PROVIDER_SET=""
 	PN_RT_VARIANT_SET=""
 	_sync_session_meta
+	pn_export_pony_env
 	return 0
 }
 
@@ -391,8 +390,8 @@ config_switch_provider() {
 		return 1
 	}
 	PN_RT_PROVIDER_SET=1
-	PN_RT_PROVIDER=$PONY_PROVIDER
 	_sync_session_meta
+	pn_export_pony_env
 	return 0
 }
 
@@ -538,7 +537,7 @@ model_params_write() {
 	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/model-params.awk" \
 		-v TUNE="$PN_TMP/modeltune.tsv" \
 		-v MODEL="${PONY_MODEL:-}" \
-		-v VARIANT="${PN_MODEL_VARIANT:-}" \
+		-v VARIANT="${PONY_VARIANT:-}" \
 		-v FORMAT="$(llm_flavor 2>/dev/null || printf 'openai')" \
 		> "$_mpw_out"
 }
@@ -570,40 +569,40 @@ config_list_variants() {
 config_switch_variant() {
 	_vs_arg=${1:-}
 	if [ -z "$_vs_arg" ]; then
-		printf '%s\n' "${PN_MODEL_VARIANT:-(none)}"
+		printf '%s\n' "${PONY_VARIANT:-(none)}"
 		return 0
 	fi
 	if model_has_variant "${PONY_MODEL:-}" "$_vs_arg"; then
-		PN_MODEL_VARIANT=$_vs_arg
+		PONY_VARIANT=$_vs_arg
 		PN_RT_VARIANT_SET=1
-		PN_RT_VARIANT=$PN_MODEL_VARIANT
 		_sync_session_meta
+		pn_export_pony_env
 		return 0
 	fi
 	case "$_vs_arg" in
 		off | default | none | -)
-			PN_MODEL_VARIANT=""
+			PONY_VARIANT=""
 			PN_RT_VARIANT_SET=1
-			PN_RT_VARIANT=""
 			_sync_session_meta
+			pn_export_pony_env
 			return 0
 			;;
 		'' | *[!0-9]*) ;;
 		*)
 			if _vs_idx=$(config_variant_by_index "$_vs_arg"); then
-				PN_MODEL_VARIANT=$_vs_idx
+				PONY_VARIANT=$_vs_idx
 				PN_RT_VARIANT_SET=1
-				PN_RT_VARIANT=$PN_MODEL_VARIANT
 				_sync_session_meta
+				pn_export_pony_env
 				return 0
 			fi
 			;;
 	esac
 	if _vs_idx=$(config_variant_by_index "$_vs_arg") && [ -n "$_vs_idx" ]; then
-		PN_MODEL_VARIANT=$_vs_idx
+		PONY_VARIANT=$_vs_idx
 		PN_RT_VARIANT_SET=1
-		PN_RT_VARIANT=$PN_MODEL_VARIANT
 		_sync_session_meta
+		pn_export_pony_env
 		return 0
 	fi
 	pn_warn "unknown variant: $_vs_arg for model ${PONY_MODEL:-?}"
@@ -618,7 +617,7 @@ config_cycle_variant() {
 		pn_warn "no variants for model ${PONY_MODEL:-?} (define with: model_variant MODEL NAME '{\"reasoningEffort\":\"low\"}')"
 		return 1
 	fi
-	_vc_cur="${PN_MODEL_VARIANT:-}"
+	_vc_cur="${PONY_VARIANT:-}"
 	_vc_next=""
 	_vc_found=0
 	_vc_first=""
@@ -638,10 +637,10 @@ EOF
 	if [ -z "$_vc_next" ]; then
 		_vc_next=$_vc_first
 	fi
-	PN_MODEL_VARIANT=$_vc_next
+	PONY_VARIANT=$_vc_next
 	PN_RT_VARIANT_SET=1
-	PN_RT_VARIANT=$PN_MODEL_VARIANT
 	_sync_session_meta
+	pn_export_pony_env
 	return 0
 }
 

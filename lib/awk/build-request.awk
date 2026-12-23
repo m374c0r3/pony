@@ -126,6 +126,7 @@ BEGIN {
 			if (FORCE_MAX + 0 && (_k == "max_tokens" || _k == "max_completion_tokens")) continue
 			if (_k == "max_tokens") HAS_MAX = 1
 			if (_k == "max_completion_tokens") HAS_MAX_COMPLETION = 1
+			if (_k == "stream_options") HAS_STREAM_OPTIONS = 1
 			PN++
 			PK[PN] = _k
 			PR[PN] = JTOP_V[_i]
@@ -143,6 +144,10 @@ BEGIN {
 		if ((MAX_TOKENS + 0) > 0 && (FORCE_MAX + 0 || (!HAS_MAX && !HAS_MAX_COMPLETION)))
 			printf ",\"max_tokens\":%d", MAX_TOKENS + 0
 		printf ",\"stream\":true"
+		# OpenAI-compatible streams omit usage unless requested; keep it
+		# overridable through model settings/body via stream_options.
+		if (!HAS_STREAM_OPTIONS)
+			printf ",\"stream_options\":{\"include_usage\":true}"
 	}
 	for (_i = 1; _i <= PN; _i++)
 		printf ",\"%s\":%s", jesc(PK[_i]), PR[_i]

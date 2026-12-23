@@ -28,9 +28,10 @@ agent_turn() {
 	PN_TOOL_CALLS_TOTAL=0
 	PN_MAX_TOKENS_IN_REACHED=0
 	PN_MAX_TOKENS_OUT_REACHED=0
-	PN_LAST_IN_TOKENS="?"
-	PN_LAST_OUT_TOKENS="?"
+	PN_LAST_IN_TOKENS="0"
+	PN_LAST_OUT_TOKENS="0"
 	_ms=0
+	PN_IN_AGENT_TURN=1
 
 	# deferred background completions from earlier work
 	bg_collect || :
@@ -39,7 +40,9 @@ agent_turn() {
 	# taken after it)
 	compact_maybe || :
 	if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
+		PN_IN_AGENT_TURN=0
 		tui_note "interrupted"
+		PN_INTERRUPTED=0
 		return 130
 	fi
 
@@ -50,7 +53,6 @@ agent_turn() {
 	# tool_calls message.
 	_snap_m=$_before
 	_snap_s=$((_before + 1)) # header line offset in the session file
-	PN_IN_AGENT_TURN=1
 
 	while :; do
 		PN_ITER=$((PN_ITER + 1))
@@ -69,17 +71,17 @@ agent_turn() {
 		# PN_REQ_MAX_TOKENS is a one-shot build override; never leak it into
 		# later requests (btw/compact/goal) in the same process.
 		unset PN_REQ_MAX_TOKENS 2>/dev/null || :
+		# chars/4 estimate: used for max-tokens-in and shown as the counter
+		# fallback when the provider omits usage from its stream.
+		_req_sz=$(wc -c < "$PN_TMP/req.json" 2>/dev/null | tr -d ' ')
+		case "$_req_sz" in '' | *[!0-9]*) _req_sz=0 ;; esac
+		_in_est=$(((_req_sz + 3) / 4))
+		PN_LAST_IN_TOKENS=$_in_est
 		_lim_in=$(pn_limit_num "${PONY_MAX_TOKENS_IN:-off}")
-		if [ "$_lim_in" -gt 0 ]; then
-			_req_sz=$(wc -c < "$PN_TMP/req.json" 2>/dev/null | tr -d ' ')
-			case "$_req_sz" in '' | *[!0-9]*) _req_sz=0 ;; esac
-			_in_est=$(((_req_sz + 3) / 4))
-			PN_LAST_IN_TOKENS=$_in_est
-			if [ "$_in_est" -ge "$_lim_in" ]; then
-				tui_note "max tokens in (${_lim_in})"
-				PN_LIMIT_REACHED=1
-				break
-			fi
+		if [ "$_lim_in" -gt 0 ] && [ "$_in_est" -ge "$_lim_in" ]; then
+			tui_note "max tokens in (${_lim_in})"
+			PN_LIMIT_REACHED=1
+			break
 		fi
 		_t0=$(pn_now_ms)
 		llm_stream
@@ -92,6 +94,7 @@ agent_turn() {
 			PN_IN_AGENT_TURN=0
 			tui_note "interrupted"
 			agent_rollback "$_snap_m" "$_snap_s"
+			PN_INTERRUPTED=0
 			return 130
 		fi
 
@@ -113,6 +116,12 @@ agent_turn() {
 		_ct=$(json_get_num completion_tokens "$PN_TMP/usage.txt")
 		case "$_pt" in '' | -*) _pt="" ;; esac
 		case "$_ct" in '' | -*) _ct="" ;; esac
+		# output counter fallback estimate: content + tool-call payloads / 4
+		_out_sz=$(wc -c < "$PN_TMP/content.txt" 2>/dev/null | tr -d ' ')
+		_tc_sz=$(wc -c < "$PN_TMP/toolcalls.jsonl" 2>/dev/null | tr -d ' ')
+		case "$_out_sz" in '' | *[!0-9]*) _out_sz=0 ;; esac
+		case "$_tc_sz" in '' | *[!0-9]*) _tc_sz=0 ;; esac
+		PN_LAST_OUT_TOKENS=$(((_out_sz + _tc_sz + 3) / 4))
 		[ -n "$_pt" ] && PN_LAST_IN_TOKENS=$_pt
 		[ -n "$_ct" ] && PN_LAST_OUT_TOKENS=$_ct
 		if [ "$_lim_in" -gt 0 ] && [ -n "$_pt" ] && [ "$_pt" -ge "$_lim_in" ]; then
@@ -155,6 +164,7 @@ agent_turn() {
 			PN_IN_AGENT_TURN=0
 			tui_note "interrupted"
 			agent_rollback "$_snap_m" "$_snap_s"
+			PN_INTERRUPTED=0
 			return 130
 		fi
 
@@ -170,6 +180,7 @@ agent_turn() {
 			if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
 				PN_IN_AGENT_TURN=0
 				tui_note "interrupted"
+				PN_INTERRUPTED=0
 				return 130
 			fi
 			_snap_m=$(msg_count)
@@ -181,6 +192,7 @@ agent_turn() {
 		if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
 			PN_IN_AGENT_TURN=0
 			tui_note "interrupted"
+			PN_INTERRUPTED=0
 			return 130
 		fi
 		_snap_m=$(msg_count)

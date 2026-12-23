@@ -130,6 +130,9 @@ compact_run() {
 		printf '\n'
 	fi
 	if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
+		# inside a turn the caller inspects PN_INTERRUPTED to abort it;
+		# standalone compaction clears the flag so later commands still work
+		[ "${PN_IN_AGENT_TURN:-0}" = 1 ] || PN_INTERRUPTED=0
 		return 1
 	fi
 	if [ "$_c_rc" -ne 0 ] || [ ! -s "$PN_TMP/content.txt" ]; then

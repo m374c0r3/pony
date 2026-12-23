@@ -102,7 +102,10 @@ tools_schemas_file() {
 # tool_invoke NAME ARGS_FILE — run a tool; the args file is passed as $1 and
 # also connected to stdin (pick whichever your tool prefers).
 tool_invoke() {
-	if [ -n "${PN_TOOLS_ENABLED:-}" ] && ! tool_enabled "$1"; then
+	# An empty-but-set PN_TOOLS_ENABLED (e.g. btw/no enabled tools) means no
+	# tool is allowed; only an unset variable (standalone/test helper) means
+	# "not configured yet".
+	if [ "${PN_TOOLS_ENABLED+set}" = set ] && ! tool_enabled "$1"; then
 		printf 'tool disabled in %s mode: %s\n' "${PN_MODE:-build}" "$1"
 		return 1
 	fi
@@ -405,8 +408,13 @@ tool_exec() {
 			if [ $((_now - _t0)) -ge "$_tms" ]; then
 				_out="$_jobdir/out"
 				[ -f "$_out" ] || : > "$_out"
-				secrets_scrub_file "$_out"
-				head -c "$_max" "$_out"
+				# Scrub a private copy: the job may still be appending to
+				# $_out, and replacing that file in place would lose output.
+				_scrub_out="${PN_TOOL_TMP:-$PN_TMP}/exec_timeout_out"
+				cp "$_out" "$_scrub_out" 2>/dev/null || : > "$_scrub_out"
+				secrets_scrub_file "$_scrub_out"
+				head -c "$_max" "$_scrub_out"
+				rm -f "$_scrub_out" 2>/dev/null || :
 				printf '\n[command still running after %ss; moved to the background: id=%s]\nIts result will arrive as a <background-result kind="shell" id="%s"> message when it finishes, even after your turn ends. Do other work or end your turn; do not poll or run it again. Use the cancel tool with ids=["%s"] to stop it.\n' \
 					"$_t" "$_job" "$_job" "$_job"
 				return 0
@@ -928,11 +936,15 @@ tool_webfetch() {
 	_wf_url=$(json_get url "" "$_a")
 	[ -n "$_wf_url" ] || { printf 'webfetch: missing url\n'; return 1; }
 	case "$_wf_url" in
-		http://* | https://*) ;;
+		[hH][tT][tT][pP]://* | [hH][tT][tT][pP][sS]://*) ;;
 		*) printf 'webfetch: URL must use http:// or https://\n'; return 1 ;;
 	esac
-	case "$_wf_url" in
-		*://*@*) printf 'webfetch: URL must not include credentials\n'; return 1 ;;
+	# Credentials live in the authority (before the first path/query/fragment);
+	# an '@' in the path or query string is perfectly valid.
+	_wf_rest=${_wf_url#*://}
+	_wf_auth=${_wf_rest%%[/?#]*}
+	case "$_wf_auth" in
+		*@*) printf 'webfetch: URL must not include credentials\n'; return 1 ;;
 	esac
 	_wf_fmt=$(json_get format "" "$_a")
 	[ -n "$_wf_fmt" ] || _wf_fmt=markdown
@@ -1165,7 +1177,8 @@ tool_session_search() {
 				print "session " sid " | " (title[sid] == "" ? "-" : title[sid]) " | score " score[sid]
 				for (k = 1; k <= sn[sid]; k++) {
 					key = sid SUBSEP k
-					print "  [" idx[key] "] " snip[key]
+					if (idx[key] == 0) print "  title: " snip[key]
+					else print "  [" idx[key] "] " snip[key]
 				}
 			}
 		}
@@ -1304,6 +1317,9 @@ tool_pony() {
 				printf 'compaction queued\n'
 			else
 				compact_run
+				_pc_rc=$?
+				PN_INTERRUPTED=0
+				return "$_pc_rc"
 			fi
 			;;
 		stats)

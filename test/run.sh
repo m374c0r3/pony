@@ -171,6 +171,9 @@ d	e'
 _rt=$(printf '%s' "$_in" | json_esc | json_unesc)
 assert_eq "esc/unesc roundtrip" "$_in" "$_rt"
 
+_rt_nl=$(printf 'abc\n\n' | json_esc)
+assert_eq "json: esc keeps one of two trailing newlines" 'abc\n' "$_rt_nl"
+
 _n=$(printf '{"usage":{"prompt_tokens":42}}' | json_get_num prompt_tokens)
 assert_eq "json_get_num" "42" "$_n"
 
@@ -972,6 +975,12 @@ _le=$(run_le_hist 'draft\033[A\033[B\r')
 assert_eq "lineedit: down restores unsaved draft" "draft" "$_le"
 _le=$(run_le_hist 'ab\033\rcd\033[A\033[DX\r')
 assert_eq "lineedit: multiline arrows still move vertically" "$(printf 'aXb\ncd')" "$_le"
+printf '1\n2\n3\n' > "$T/le-hist2"
+printf '%b' '\033[A\033[A\r' > "$T/le-in.bin"
+rm -f "$T/le-pos"
+_le=$(PATH="$T/fakebin:$PATH" LC_ALL=C awk -f "$PN_TEST_SRC/lib/awk/lineedit.awk" \
+	-v PROMPT='> ' -v TTY="$T/le-ui.txt" -v HISTORY="$T/le-hist2" -v HMAX=2 2>/dev/null)
+assert_eq "lineedit: HMAX limits loaded history" "2" "$_le"
 
 # editor helper: buffer is written to the file and the saved text returned
 cat > "$T/fakebin/editor" <<'EOF'
@@ -1469,6 +1478,35 @@ assert_contains "ft: JSONL import accepted" "$T/ft/import2.out" "imported sessio
 ft_run --list-sessions > "$T/ft/list-jsonl.txt" 2>&1
 assert_contains "ft: JSONL imported preview" "$T/ft/list-jsonl.txt" "jsonl-import-ti"
 
+# pretty-printed exported JSON is normalized to one-line JSONL records
+cat > "$T/ft/pretty.json" <<'EOF'
+{
+  "type": "pony-session",
+  "version": 1,
+  "name": "abc123",
+  "meta": {
+    "type": "meta",
+    "version": 1,
+    "cwd": "/tmp",
+    "title": "pretty"
+  },
+  "messages": [
+    {
+      "role": "user",
+      "content": "pretty-body"
+    }
+  ]
+}
+EOF
+ft_run --import "$T/ft/pretty.json" > "$T/ft/import-pretty.out" 2>&1
+_imp_pretty=$(sed -n 's/^imported session: //p' "$T/ft/import-pretty.out" | head -1)
+if [ -n "$_imp_pretty" ] && [ -f "$T/ft/data/sessions/$_imp_pretty.jsonl" ] && \
+	[ "$(wc -l < "$T/ft/data/sessions/$_imp_pretty.jsonl" | tr -d ' ')" = "2" ]; then
+	ok "ft: pretty JSON import produces 2 JSONL lines"
+else
+	ko "ft: pretty JSON import produces 2 JSONL lines"
+fi
+
 # invalid import fails cleanly
 ft_run --import "$T/ft/no-such-file.json" > "$T/ft/import-bad.out" 2>&1
 if [ "$?" -ne 0 ]; then ok "ft: missing import file rejected"; else ko "ft: missing import file rejected"; fi
@@ -1584,6 +1622,22 @@ else
 fi
 _bn=$(grep -c '"role"' "$_bsess")
 assert_eq "btw: session message count unchanged" "2" "$_bn"
+
+# --btw without -s must not create an empty session file
+(
+	cd "$T/btw/proj" || exit 1
+	PONY_HOME="$T/btw/conf" PONY_DATA_DIR="$T/btw/data-nosess" \
+		PONY_SESSIONS_DIR="$T/btw/data-nosess/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/btw/mock" \
+		--btw "what is this?" > "$T/btw/out-nosess.txt" 2>&1
+)
+assert_eq "btw: --btw without session exits 0" "0" "$?"
+assert_contains "btw: --btw without session answers" "$T/btw/out-nosess.txt" "SIDE-ANSWER"
+if ls "$T/btw/data-nosess/sessions"/*.jsonl >/dev/null 2>&1; then
+	ko "btw: --btw without session creates no session file"
+else
+	ok "btw: --btw without session creates no session file"
+fi
 
 # ---------------------------------------------------------------------------
 section "unit: goal pause/clear"
@@ -1875,8 +1929,37 @@ fi
 kill "$_follow_latest_pid" 2>/dev/null
 wait "$_follow_latest_pid" 2>/dev/null
 
-# ---------------------------------------------------------------------------
-section "e2e: compact session list with launch directory"
+# rewrite/compaction while following must not duplicate messages locally
+mkdir -p "$T/follow-unit/tmp" "$T/follow-unit/sessions"
+cat > "$T/follow-unit/rewrite.sh" <<'EOF'
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"; PN_TMP="$T/follow-unit/tmp"
+PONY_SESSIONS_DIR="$T/follow-unit/sessions"
+PN_SESSION_NAME=666666
+PN_SESSION_FILE="$PONY_SESSIONS_DIR/666666.jsonl"
+export PN_AWK PN_TMP PONY_SESSIONS_DIR
+. "$PN_TEST_SRC/lib/session.sh"
+compact_reset() { :; }
+PONY_QUIET=1
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z","title":"rw"}' > "$PN_SESSION_FILE"
+printf '%s\n' '{"role":"user","content":"one"}' '{"role":"assistant","content":"two"}' >> "$PN_SESSION_FILE"
+tail -n +2 "$PN_SESSION_FILE" > "$PN_TMP/messages.jsonl"
+_fu_n=0
+sleep() {
+	if [ "$_fu_n" = 0 ]; then
+		_fu_n=1
+		printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z","title":"rw"}' '{"role":"user","content":"compacted"}' > "$PN_SESSION_FILE"
+	else
+		PN_INTERRUPTED=1
+	fi
+}
+session_follow
+printf 'FOLLOW_N=%s\n' "$(msg_count)"
+EOF
+T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/follow-unit/rewrite.sh" > "$T/follow-unit/out.txt" 2>&1
+assert_contains_fixed "follow: rewritten session reloaded without duplicates" "$T/follow-unit/out.txt" "FOLLOW_N=1"
 
 mkdir -p "$T/slist/conf" "$T/slist/data/sessions" "$T/slist/proj" "$T/slist/fakehome"
 cat > "$T/slist/conf/pony.conf" <<'EOF'
@@ -2366,6 +2449,28 @@ kill "$_spid" 2>/dev/null || :
 run tool_session_interrupt '{"sessionID":"cur"}'; echo "rc=$?"
 echo '=== session-meta-todos'
 grep -o '"todos":"[^"]*"' "$PN_SESSION_FILE" | head -1
+echo '=== title-search'
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/newt/proj"'","created":"2026-01-01T00:00:00Z","title":"TITLE-ONLY-TOKEN"}' '{"role":"user","content":"nothing matching here"}' > "$PONY_SESSIONS_DIR/s3.jsonl"
+run tool_session_search '{"query":"TITLE-ONLY-TOKEN","scope":"project"}'
+echo '=== preview-summary'
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/newt/proj"'","created":"2026-01-01T00:00:00Z","title":""}' '{"role":"user","content":"The conversation history before this point was compacted into the following summary:\n\n<summary>\nold\n</summary>"}' '{"role":"user","content":"REAL-NEXT-QUESTION"}' > "$PONY_SESSIONS_DIR/s4.jsonl"
+printf 'PREVIEW=[%s]\n' "$(session_preview "$PONY_SESSIONS_DIR/s4.jsonl" 60 0)"
+echo '=== resume-keep'
+printf 'RESUME_KEEP=[%s]\n' "$(PN_SESSION_FILE="$PN_SESSION_FILE"; session_resume no-such-id 2>/dev/null; printf '%s' "$PN_SESSION_FILE")"
+echo '=== pid-foreign'
+printf '999999\n' > "$PN_SESSION_FILE.pid"
+PN_PID_FILE="$PN_SESSION_FILE.pid"
+session_pid_unregister
+[ -f "$PN_SESSION_FILE.pid" ] && echo 'PID_FOREIGN_KEPT=yes' || echo 'PID_FOREIGN_KEPT=no'
+printf '%s\n' "$$" > "$PN_SESSION_FILE.pid"
+PN_PID_FILE="$PN_SESSION_FILE.pid"
+session_pid_unregister
+[ -f "$PN_SESSION_FILE.pid" ] && echo 'PID_OWN_REMOVED=no' || echo 'PID_OWN_REMOVED=yes'
+echo '=== tool-invoke-empty'
+PN_TOOLS_ENABLED=""; PN_MODE=plan
+printf '%s' '{"path":"visible.txt"}' > "$PN_TMP/args.json"
+tool_invoke read "$PN_TMP/args.json"
+PN_MODE=build; PN_TOOLS_ENABLED=""
 EOF
 # patch fixture plus timeout max test
 cat > "$T/newt/p.patch" <<'EOF'
@@ -2428,6 +2533,12 @@ assert_contains_fixed "session read: before direction" "$T/newt/out.txt" "[1] us
 assert_contains "session read: invalid anchor rejected" "$T/newt/out.txt" "invalid messageID"
 assert_contains "session interrupt: signals other session" "$T/newt/out.txt" "Interrupted session other"
 assert_contains "session interrupt: rejects current session" "$T/newt/out.txt" "cannot interrupt the current session"
+assert_contains_fixed "session search: matches session title" "$T/newt/out.txt" "session s3 | TITLE-ONLY-TOKEN"
+assert_contains_fixed "session preview: skips compaction summary" "$T/newt/out.txt" "PREVIEW=[REAL-NEXT-QUESTION"
+assert_contains_fixed "session resume: failed resume keeps active file" "$T/newt/out.txt" "RESUME_KEEP=[$T/newt/data/sessions/cur.jsonl]"
+assert_contains_fixed "session pid: unregister leaves foreign pid file" "$T/newt/out.txt" "PID_FOREIGN_KEPT=yes"
+assert_contains_fixed "session pid: unregister removes own pid file" "$T/newt/out.txt" "PID_OWN_REMOVED=yes"
+assert_contains "tool_invoke: empty enabled list disables tools" "$T/newt/out.txt" "tool disabled in plan mode: read"
 
 # ---------------------------------------------------------------------------
 section "unit: webfetch/websearch with fake curl"
@@ -2452,7 +2563,7 @@ case "$url" in
 	*fail.test*)
 		printf 'curl: (7) failed\n' >&2; exit 7 ;;
 	*)
-		printf '%s' '<html><body><h1>Title</h1><p>Hello &amp; world</p></body></html>' > "$out" ;;
+		printf '%s' '<html><body><h1>Title</h1><p>Hello &amp; world</p><p>Caf&#233; &#8212; ok</p></body></html>' > "$out" ;;
 esac
 exit 0
 EOF
@@ -2476,6 +2587,10 @@ run tool_webfetch '{"url":"http://x.test/page","format":"html"}' | head -2
 echo '=== wf-bad'
 run tool_webfetch '{"url":"ftp://x.test/a"}'; echo "rc=$?"
 run tool_webfetch '{"url":"http://user:pass@x.test/a"}'; echo "rc=$?"
+echo '=== wf-at'
+run tool_webfetch '{"url":"http://x.test/page?email=a@b"}'; echo "at_rc=$?"
+echo '=== wf-upper'
+run tool_webfetch '{"url":"HTTP://x.test/page"}' >/dev/null; echo "upper_rc=$?"
 echo '=== wf-fail'
 run tool_webfetch '{"url":"http://fail.test/a"}'; echo "rc=$?"
 echo '=== ws'
@@ -2485,9 +2600,12 @@ PONY_WEBSEARCH_URL='http://none.test/?q={query}' run tool_websearch '{"query":"z
 EOF
 T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/web/unit.sh" > "$T/web/out.txt" 2>&1
 assert_contains "webfetch: HTML converted to text" "$T/web/out.txt" "Hello & world"
+assert_contains "webfetch: numeric entities decoded to UTF-8" "$T/web/out.txt" "Café — ok"
 assert_contains "webfetch: html format preserved" "$T/web/out.txt" "<html><body>"
 assert_contains "webfetch: rejects non-http URL" "$T/web/out.txt" "URL must use http:// or https://"
 assert_contains "webfetch: rejects credentials" "$T/web/out.txt" "must not include credentials"
+assert_contains_fixed "webfetch: allows @ in query string" "$T/web/out.txt" "at_rc=0"
+assert_contains_fixed "webfetch: accepts uppercase scheme" "$T/web/out.txt" "upper_rc=0"
 assert_contains "webfetch: reports network error" "$T/web/out.txt" "webfetch failed"
 assert_contains "websearch: parses titles and urls" "$T/web/out.txt" "Ex A"
 assert_contains "websearch: decodes uddg url" "$T/web/out.txt" "https://ex.com/a"
@@ -2505,6 +2623,8 @@ PONY_MODEL="m"
 PONY_COLOR="never"
 PONY_SKILLS="off"
 EOF
+mkdir -p "$T/bg/data/secrets"
+printf 'BG_LATE=late-secret\n' > "$T/bg/data/secrets/global.env"
 cat > "$T/bg/mock/001.sse" <<'SSE'
 data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"start bg"},"finish_reason":null}]}
 data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"b1","function":{"name":"exec","arguments":"{\"command\":\"sleep 0.2; printf BGDONE\",\"background\":true}"}}]}}]}
@@ -2578,12 +2698,12 @@ _i=0; while [ ! -f "$PONY_DATA_DIR/bg/$_bcid/rc" ] && [ "$_i" -lt 50 ]; do sleep
 printf 'bgcap-size=%s\n' "$(wc -c < "$PONY_DATA_DIR/bg/$_bcid/out" | tr -d ' ')"
 bg_collect || :
 echo '=== timeout-move'
-_tout=$(run tool_exec '{"command":"sleep 1.3; printf LATE","timeout":1}')
+_tout=$(run tool_exec '{"command":"sleep 1.3; echo LATE late-secret","timeout":1}')
 printf '%s\n' "$_tout"
 _tid=$(printf '%s\n' "$_tout" | sed -n 's/.*id=\(bg_[a-z0-9]*\).*/\1/p' | head -1)
 _i=0; while [ ! -f "$PONY_DATA_DIR/bg/$_tid/rc" ] && [ "$_i" -lt 60 ]; do sleep 0.05; _i=$((_i + 1)); done
 bg_collect; echo "timeout-collected=$PN_BG_COLLECTED"
-grep -o 'LATE' "$PN_TMP/messages.jsonl" | head -1
+grep -o 'LATE \*\*\*' "$PN_TMP/messages.jsonl" | head -1
 EOF
 T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/bg/unit.sh" > "$T/bg/unit.out" 2>&1
 assert_contains "bg: foreground command still works" "$T/bg/unit.out" "FG"
@@ -2598,6 +2718,7 @@ assert_contains "bg: finished job reported" "$T/bg/unit.out" "had already finish
 assert_contains "bg: background output capped while writing" "$T/bg/unit.out" "bgcap-size=5"
 assert_contains "bg: timeout moves foreground command to background" "$T/bg/unit.out" "moved to the background: id=bg_"
 assert_contains "bg: timeout result delivered later" "$T/bg/unit.out" "timeout-collected=1"
+assert_contains "bg: timeout keeps output after secret scrub" "$T/bg/unit.out" "LATE ***"
 
 # ---------------------------------------------------------------------------
 section "e2e: iteration limit stops after complete batches"
@@ -2870,7 +2991,7 @@ bg_collect() { PN_BG_COLLECTED=0; return 0; }
 compact_record_usage() { :; }
 compact_reset() { :; }
 tui_note() { :; }
-tui_turn_stats() { :; }
+tui_turn_stats() { printf 'STATS in=%s out=%s\n' "\$PN_LAST_IN_TOKENS" "\$PN_LAST_OUT_TOKENS"; }
 tui_stream_error() { :; }
 msg_count() { wc -l < "\$PN_TMP/messages.jsonl" | tr -d ' '; }
 msg_append() { printf '%s\n' "\$1" >> "\$PN_TMP/messages.jsonl"; }
@@ -2881,6 +3002,7 @@ printf '%s\n' '{"role":"user","content":"hi"}' > "\$PN_TMP/messages.jsonl"
 PONY_MAX_TOKENS_OUT=5
 agent_turn
 printf 'MAX1=%s\n' "\$(grep -o '"max_tokens":[0-9]*' "\$PN_TMP/req.json")"
+printf 'STREAMOPT=%s\n' "\$(grep -o '"stream_options":{[^}]*}' "\$PN_TMP/req.json" | head -1)"
 PONY_MAX_TOKENS_OUT=off
 agent_turn
 if grep -q '"max_tokens"' "\$PN_TMP/req.json"; then echo 'STALE_MAX=yes'; else echo 'STALE_MAX=no'; fi
@@ -2893,6 +3015,12 @@ $PN_SH "$T/limunit/test.sh" > "$T/limunit/out.txt" 2>&1
 assert_contains_fixed "limits: agent request carries max_tokens" "$T/limunit/out.txt" 'MAX1="max_tokens":5'
 assert_contains_fixed "limits: no stale max_tokens after limit off" "$T/limunit/out.txt" "STALE_MAX=no"
 assert_contains_fixed "limits: btw ignores stale max_tokens override" "$T/limunit/out.txt" "BTW_STALE=no"
+assert_contains_fixed "limits: openai request asks for stream usage" "$T/limunit/out.txt" 'STREAMOPT="stream_options":{"include_usage":true}'
+if grep -qE 'STATS in=\?|out=\?' "$T/limunit/out.txt"; then
+	ko "stats: counters work without provider usage"
+else
+	ok "stats: counters work without provider usage"
+fi
 
 cat > "$T/unit-tmp/submit-test.sh" <<EOF
 #!/bin/sh

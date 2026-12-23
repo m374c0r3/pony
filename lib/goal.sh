@@ -202,6 +202,7 @@ goal_run() {
 			PN_GOAL_STATUS=paused
 			PN_GOAL_REASON="Interrupted"
 			goal_save
+			PN_INTERRUPTED=0
 			return 130
 		fi
 		if [ "$_grc" -ne 0 ]; then
@@ -216,6 +217,7 @@ goal_run() {
 			PN_GOAL_REASON="Interrupted"
 			goal_save
 			tui_note "goal paused: interrupted"
+			PN_INTERRUPTED=0
 			return 130
 		fi
 		case "${PN_GOAL_STATUS:-}" in

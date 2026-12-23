@@ -33,12 +33,12 @@ BEGIN {
 		arr = jgetarr(s, "messages")
 		if (meta == "" || arr == "") fail("missing meta or messages")
 		if (NEWCWD != "") meta = jsetraw(meta, "cwd", "\"" jesc(NEWCWD) "\"")
-		print meta
+		print jcompact(meta)
 		n = jarr_objs(arr)
 		for (i = 1; i <= n; i++) {
 			if (!valid_role(jgetstr(JO[i], "role")))
 				fail("message " i ": invalid role")
-			print JO[i]
+			print jcompact(JO[i])
 		}
 		exit 0
 	}

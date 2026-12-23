@@ -38,7 +38,7 @@ function basename(p,   b) {
 	return b
 }
 
-function process_file(path,   line, size, n, role, content, low, hits, firstpos, p, start, snip, id, cwd, title, skip, nt, i) {
+function process_file(path,   line, size, n, role, content, low, hits, firstpos, p, start, snip, id, cwd, title, skip, nt, i, tlow, th, tf, tstart, tsnip) {
 	id = basename(path)
 	if (SID != "" && substr(id, 1, length(SID)) != SID) return
 	skip = 0
@@ -55,6 +55,27 @@ function process_file(path,   line, size, n, role, content, low, hits, firstpos,
 			if (SCOPE == "project" && cwd != CWD) { close(path); return }
 			if (DIR != "") {
 				if (cwd != DIR && substr(cwd, 1, length(DIR) + 1) != DIR "/") { close(path); return }
+			}
+			# title hits are reported with index 0 (beyond message numbers)
+			if (title != "") {
+				tlow = tolower(title)
+				th = 0
+				tf = 0
+				for (i = 1; i <= NT; i++) {
+					p = index(tlow, T[i])
+					if (p > 0) {
+						th++
+						if (tf == 0 || p < tf) tf = p
+					}
+				}
+				if (th > 0) {
+					tstart = tf - 60
+					if (tstart < 1) tstart = 1
+					else tstart = u8_start(title, tstart)
+					tsnip = jutf8_trunc(substr(title, tstart), 180)
+					if (tstart > 1) tsnip = "..." tsnip
+					printf "%s\t%d\t%d\t%s\t%s\n", id, 0, th, clean(title, 60), clean(tsnip, 160)
+				}
 			}
 			n++
 			continue

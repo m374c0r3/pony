@@ -28,13 +28,10 @@ END {
 	for (i = 1; i <= __n; i++) buf = buf (i > 1 ? "\n" : "") lines[i]
 
 	if (MODE == "esc") {
-		sub(/\n$/, "", buf)
 		val = jesc(buf)
 	} else if (MODE == "unesc") {
-		sub(/\n$/, "", buf)
 		val = junescape(buf)
 	} else if (MODE == "compact") {
-		sub(/\n$/, "", buf)
 		val = jcompact(buf)
 	} else if (MODE == "num") {
 		val = jgetnum(buf, KEY)

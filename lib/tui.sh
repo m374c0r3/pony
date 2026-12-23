@@ -148,7 +148,8 @@ tui_read_line() {
 	fi
 	LC_ALL=C awk -f "$PN_AWK/lineedit.awk" \
 		-v PROMPT="$_rl_prompt" -v INITIAL="$_rl_init" -v TTY="/dev/tty" \
-		-v HISTORY="${PONY_HISTORY_FILE:-$PONY_DATA_DIR/history}"
+		-v HISTORY="${PONY_HISTORY_FILE:-$PONY_DATA_DIR/history}" \
+		-v HMAX="${PONY_HISTORY_MAX:-500}"
 	_rl_rc=$?
 	if [ -n "$_rl_saved" ]; then
 		stty "$_rl_saved" 2>/dev/null || stty sane 2>/dev/null
@@ -616,7 +617,10 @@ tui_dispatch_line() {
 		/provider)            tui_cmd_provider "" ;;
 		/provider\ *)         tui_cmd_provider "${_tdl_line#/provider }" ;;
 		/providers)           config_list_providers ;;
-		/compact)             compact_run || : ;;
+		/compact)
+			compact_run || :
+			PN_INTERRUPTED=0
+			;;
 		/goal)                goal_command "" ;;
 		/goal\ *)             goal_command "${_tdl_line#/goal }" ;;
 		/btw\ *)              tui_btw "${_tdl_line#/btw }" ;;
@@ -721,6 +725,7 @@ tui_prompt_loop() {
 tui_resume() {
 	if [ -n "${1:-}" ]; then
 		if session_resume "$1"; then
+			command -v session_pid_register >/dev/null 2>&1 && session_pid_register
 			printf '%sresumed: %s%s\n' "$PN_C_DIM" "$PN_SESSION_NAME" "$PN_C_RESET"
 			command -v session_print_recent >/dev/null 2>&1 && session_print_recent
 		fi
@@ -731,6 +736,7 @@ tui_resume() {
 	IFS= read -r _rid || return 0
 	[ -n "$_rid" ] || return 0
 	if session_resume "$_rid"; then
+		command -v session_pid_register >/dev/null 2>&1 && session_pid_register
 		printf '%sresumed: %s%s\n' "$PN_C_DIM" "$PN_SESSION_NAME" "$PN_C_RESET"
 		command -v session_print_recent >/dev/null 2>&1 && session_print_recent
 	fi

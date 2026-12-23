@@ -2,6 +2,13 @@
 # Strips scripts/styles, converts links, block tags and common entities.
 # Reads HTML from stdin and prints readable text.
 
+function utf8_enc(cp) {
+	if (cp < 128) return sprintf("%c", cp)
+	if (cp < 2048) return sprintf("%c%c", 192 + int(cp / 64), 128 + cp % 64)
+	if (cp < 65536) return sprintf("%c%c%c", 224 + int(cp / 4096), 128 + int(cp / 64) % 64, 128 + cp % 64)
+	return sprintf("%c%c%c%c", 240 + int(cp / 262144), 128 + int(cp / 4096) % 64, 128 + int(cp / 64) % 64, 128 + cp % 64)
+}
+
 function decode_entities(s,   out, i, n, c, k, ent, cp, q, ch, h) {
 	out = ""
 	n = length(s)
@@ -28,7 +35,7 @@ function decode_entities(s,   out, i, n, c, k, ent, cp, q, ch, h) {
 			if (ent == "nbsp") { out = out " "; i = k + 1; continue }
 			if (ent ~ /^#[0-9]+$/) {
 				cp = substr(ent, 2) + 0
-				if (cp > 0 && cp < 128) out = out sprintf("%c", cp)
+				if (cp > 0 && cp <= 1114111) out = out utf8_enc(cp)
 				i = k + 1
 				continue
 			}
@@ -39,7 +46,7 @@ function decode_entities(s,   out, i, n, c, k, ent, cp, q, ch, h) {
 					ch = substr(h, q, 1)
 					cp = cp * 16 + index("0123456789abcdef", ch) - 1
 				}
-				if (cp > 0 && cp < 128) out = out sprintf("%c", cp)
+				if (cp > 0 && cp <= 1114111) out = out utf8_enc(cp)
 				i = k + 1
 				continue
 			}

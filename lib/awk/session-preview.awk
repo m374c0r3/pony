@@ -40,7 +40,7 @@ BEGIN {
 	if (done) exit
 	if (jgetstr($0, "role") != "user") next
 	c = jgetstr($0, "content")
-	if (substr(c, 1, 55) == "The conversation history before this point was comp") {
+	if (index(c, "The conversation history before this point was compacted") == 1) {
 		if (fallback == "") fallback = c
 		next
 	}

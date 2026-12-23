@@ -27,7 +27,8 @@
 #   Esc+[D/C/H/F, Esc+O D/C/H/F, [1~ [3~ [4~   xterm/vt variants
 #
 # -v INITIAL=text seeds the buffer (used to preserve text across toggles).
-# -v HISTORY=file  optional history file (one command per line, last 500).
+# -v HISTORY=file  optional history file (one command per line, last HMAX).
+# -v HMAX=n        max history entries loaded (default 500).
 # Exit: 0 line accepted, 1 EOF, 11 toggle requested, 12 editor requested,
 #       13 refresh requested, 14 variant cycle requested, 130 cancelled.
 
@@ -233,9 +234,12 @@ function hist_load(   line, n, i) {
 		H[HN] = line
 	}
 	close(HISTORY)
-	if (HN > 500) {
+	if (HMAX == "") HMAX = 500
+	HMAX += 0
+	if (HMAX < 1) HMAX = 500
+	if (HN > HMAX) {
 		n = 0
-		for (i = HN - 499; i <= HN; i++) H[++n] = H[i]
+		for (i = HN - HMAX + 1; i <= HN; i++) H[++n] = H[i]
 		HN = n
 	}
 	HIDX = HN + 1

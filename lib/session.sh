@@ -8,8 +8,9 @@
 # session_pid_unregister / session_pid_register — track the running pony
 # process for a session so session_interrupt can signal it.
 session_pid_unregister() {
-	if [ -n "${PN_PID_FILE:-}" ]; then
-		rm -f "$PN_PID_FILE" 2>/dev/null || :
+	if [ -n "${PN_PID_FILE:-}" ] && [ -f "$PN_PID_FILE" ]; then
+		_pu_pid=$(cat "$PN_PID_FILE" 2>/dev/null)
+		[ "$_pu_pid" = "$$" ] && rm -f "$PN_PID_FILE" 2>/dev/null || :
 	fi
 	PN_PID_FILE=""
 }
@@ -244,9 +245,9 @@ session_follow() {
 		_sf_disk=$(($(wc -l < "$PN_SESSION_FILE" | tr -d ' ') - 1))
 		[ "$_sf_disk" -lt 0 ] && _sf_disk=0
 		if [ "$_sf_disk" -lt "$_sf_seen" ]; then
-			# session was rewritten/compacted or cleared
+			# session was rewritten/compacted or cleared; reload below
 			_sf_seen=0
-			tail -n +2 "$PN_SESSION_FILE" > "$PN_TMP/messages.jsonl"
+			: > "$PN_TMP/messages.jsonl"
 			compact_reset
 		fi
 		if [ "$_sf_disk" -gt "$_sf_seen" ]; then
@@ -357,7 +358,6 @@ session_resolve_path() {
 session_resume() {
 	_rs_id=$1
 	if ! _rs_file=$(session_resolve_path "$_rs_id"); then
-		PN_SESSION_FILE=""
 		return 1
 	fi
 	PN_SESSION_FILE=$_rs_file
@@ -376,7 +376,6 @@ session_resume() {
 	compact_reset
 	command -v goal_load >/dev/null 2>&1 && goal_load
 	command -v todos_load >/dev/null 2>&1 && todos_load
-	session_pid_register
 	pn_debug "session resume: $PN_SESSION_FILE ($(wc -l < "$PN_TMP/messages.jsonl") msgs)"
 	return 0
 }

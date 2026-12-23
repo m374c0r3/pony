@@ -326,7 +326,8 @@ if [ -n "$PN_SESSION_ARG" ]; then
 	session_resume "$PN_SESSION_ARG" || exit 1
 	_resumed=1
 	[ -n "${PN_NO_SESSION:-}" ] && PN_SESSION_FILE=""
-elif [ -n "${PN_NO_SESSION:-}" ]; then
+elif [ -n "${PN_NO_SESSION:-}" ] || \
+	{ [ -n "${PN_BTW_ARG:-}" ] && [ -z "${PN_GOAL_ARG:-}" ] && [ -z "${PN_RENAME_SET:-}" ]; }; then
 	PN_SESSION_NAME="ephemeral"
 	PN_SESSION_FILE=""
 	: > "$PN_TMP/messages.jsonl"
@@ -346,6 +347,7 @@ if [ -n "${PN_RENAME_SET:-}" ]; then
 fi
 
 if [ -n "${PN_GOAL_ARG:-}" ]; then
+	session_pid_register
 	goal_start "$PN_GOAL_ARG"
 	exit $?
 fi
@@ -367,6 +369,7 @@ if [ -n "$PN_PROMPT" ]; then
 		tui_btw "$PN_PROMPT"
 		exit $?
 	fi
+	session_pid_register
 	agent_user_message "$PN_PROMPT"
 	agent_turn
 	exit $?
@@ -380,5 +383,6 @@ if [ ! -t 0 ]; then
 	pn_die "no prompt: stdin is not a tty (pipe a prompt or use -p)"
 fi
 
+session_pid_register
 tui_prompt_loop
 exit 0

@@ -3864,6 +3864,9 @@ PONY_SESSIONS_DIR="$REV_SESSIONS"
 compact_reset() { :; }
 . "$PN_TEST_SRC/lib/session.sh"
 . "$PN_TEST_SRC/lib/tui.sh"
+. "$PN_TEST_SRC/lib/llm.sh"
+PONY_PROVIDER=mock; PN_PROVIDER_KIND=mock; PONY_MODEL=m
+PN_REQ_SYS=SYS; PN_REQ_TOOLS=""
 printf '%s
 ' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z","title":"rev"}' \
 	'{"role":"user","content":"one"}' \
@@ -3879,6 +3882,9 @@ tui_dispatch_line "/revert 2" > "$REV_OUT/two.out" 2>&1
 printf 'SESS_AFTER_TWO=%s MSGS_AFTER_TWO=%s\n' "$(wc -l < "$PN_SESSION_FILE" | tr -d ' ')" "$(wc -l < "$PN_TMP/messages.jsonl" | tr -d ' ')" >> "$REV_OUT/two.out"
 tui_dispatch_line "/revert 5" > "$REV_OUT/empty.out" 2>&1
 tui_dispatch_line "/revert nope" > "$REV_OUT/bad.out" 2>&1
+printf '%s\n' '{"role":"user","content":"AFTER-REVERT"}' >> "$PN_TMP/messages.jsonl"
+llm_build_request >/dev/null 2>&1 || :
+cp "$PN_TMP/req.json" "$REV_OUT/req-after-revert.json" 2>/dev/null || :
 EOF
 (
 	cd "$T/rev/proj" || exit 1
@@ -3896,6 +3902,12 @@ fi
 assert_contains_fixed "/revert: session file keeps header + remaining" "$T/rev/one.out" "SESS_AFTER_ONE=3"
 assert_contains_fixed "/revert: N removes N messages" "$T/rev/two.out" "reverted 2 message(s), 0 remaining"
 assert_contains_fixed "/revert: live and session messages emptied" "$T/rev/two.out" "SESS_AFTER_TWO=1 MSGS_AFTER_TWO=0"
+assert_contains_fixed "revert: model request keeps new message" "$T/rev/req-after-revert.json" '"content":"AFTER-REVERT"'
+if grep -qE '"content":"(one|two|three)"' "$T/rev/req-after-revert.json" 2>/dev/null; then
+	ko "revert: reverted messages excluded from model request"
+else
+	ok "revert: reverted messages excluded from model request"
+fi
 assert_contains_fixed "/revert: empty history reported" "$T/rev/empty.out" "no messages to remove"
 assert_contains_fixed "/revert: invalid count rejected" "$T/rev/bad.out" "invalid count"
 

@@ -586,6 +586,7 @@ session_revert() {
 			mv "$PN_TMP/session.rev" "$PN_SESSION_FILE" || return 1
 	fi
 	compact_reset
+	rm -f "${PN_TMP:-}/req.json" 2>/dev/null || :
 	printf 'reverted %s message(s), %s remaining\n' "$_rv_n" "$_rv_keep"
 	return 0
 }

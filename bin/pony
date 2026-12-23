@@ -21,7 +21,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.37.0"
+PN_VERSION="0.37.1"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 

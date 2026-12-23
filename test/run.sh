@@ -683,6 +683,21 @@ for _ev_line in '20 HELLO' '18' '19' '09' '21 NEW' 'RAW'; do
 	fi
 done
 rm -f "$PN_TMP/pending_inputs"
+. "$PN_TEST_SRC/lib/tui.sh"
+tui_note() { printf 'NOTE:%s\n' "$1"; }
+tui_submit_line() { printf 'SUBMIT:[%s]\n' "$1"; }
+PN_EVENT_KILL=0; PN_EVENT_STOP=0; PN_INPUT_RECEIVED=0; PN_INPUT_TEXT=""; PN_INTERRUPTED=0
+printf '21 IDLE-MSG\n' > "$PONY_INPUT_FILE"
+tui_handle_idle_events; printf 'IDLE_21_RC=%s\n' "$?"
+PN_EVENT_KILL=0; PN_EVENT_STOP=0; PN_INPUT_RECEIVED=0; PN_INPUT_TEXT=""; PN_INTERRUPTED=0
+printf '20 IDLE-QUEUE\n' > "$PONY_INPUT_FILE"
+tui_handle_idle_events; printf 'IDLE_20_RC=%s\n' "$?"
+PN_EVENT_KILL=0; PN_EVENT_STOP=0; PN_INPUT_RECEIVED=0; PN_INPUT_TEXT=""; PN_INTERRUPTED=0
+printf '09\n' > "$PONY_INPUT_FILE"
+tui_handle_idle_events; printf 'IDLE_KILL_RC=%s\n' "$?"
+PN_EVENT_KILL=0; PN_EVENT_STOP=0; PN_INPUT_RECEIVED=0; PN_INPUT_TEXT=""; PN_INTERRUPTED=0
+printf '19\n' > "$PONY_INPUT_FILE"
+tui_handle_idle_events; printf 'IDLE_STOP_RC=%s\n' "$?"
 EOF
 (
 	cd "$T/ev" || exit 1
@@ -698,6 +713,10 @@ assert_contains_fixed "events: 19 sets stop" "$T/ev/out.txt" "EV=[19]|K=0|S=1|R=
 assert_contains_fixed "events: 09 sets kill" "$T/ev/out.txt" "EV=[09]|K=1|S=0|R=0|I=1|T=|LEFT=[]"
 assert_contains_fixed "events: 21 sets input message" "$T/ev/out.txt" "EV=[21 NEW]|K=0|S=0|R=1|I=1|T=NEW|LEFT=[]"
 assert_contains_fixed "events: raw line treated as 21" "$T/ev/out.txt" "EV=[RAW]|K=0|S=0|R=1|I=1|T=RAW|LEFT=[]"
+assert_contains_fixed "events: idle 21 submits message immediately" "$T/ev/out.txt" "SUBMIT:[IDLE-MSG]"
+assert_contains_fixed "events: idle 20 submits queued message" "$T/ev/out.txt" "SUBMIT:[IDLE-QUEUE]"
+assert_contains_fixed "events: idle 09 exits loop" "$T/ev/out.txt" "IDLE_KILL_RC=9"
+assert_contains_fixed "events: idle 19 stays in prompt" "$T/ev/out.txt" "IDLE_STOP_RC=0"
 
 # ---------------------------------------------------------------------------
 section "unit: sse parser (llama.cpp tool_call fragment)"

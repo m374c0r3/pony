@@ -150,11 +150,42 @@ tui_read_line() {
 		printf '%s' "$_rl_init$_rl_line"
 		return 0
 	fi
+	_rl_marker="$PN_TMP/tui_event.hit"
+	rm -f "$_rl_marker" 2>/dev/null || :
 	LC_ALL=C awk -f "$PN_AWK/lineedit.awk" \
 		-v PROMPT="$_rl_prompt" -v INITIAL="$_rl_init" -v TTY="/dev/tty" \
 		-v HISTORY="${PONY_HISTORY_FILE:-$PONY_DATA_DIR/history}" \
-		-v HMAX="${PONY_HISTORY_MAX:-500}"
+		-v HMAX="${PONY_HISTORY_MAX:-500}" < /dev/tty &
+	_rl_awk=$!
+	(
+		while kill -0 "$_rl_awk" 2>/dev/null; do
+			if [ -n "${PONY_INPUT_FILE:-}" ] && [ -s "$PONY_INPUT_FILE" ]; then
+				: > "$_rl_marker" 2>/dev/null || :
+				kill -TERM "$_rl_awk" 2>/dev/null || :
+				break
+			fi
+			sleep 0.05 2>/dev/null || sleep 1
+		done
+	) &
+	_rl_watch=$!
+	wait "$_rl_awk" 2>/dev/null
 	_rl_rc=$?
+	if kill -0 "$_rl_awk" 2>/dev/null; then
+		kill -TERM "$_rl_awk" 2>/dev/null || :
+		wait "$_rl_awk" 2>/dev/null || :
+		_rl_rc=15
+		: > "$_rl_marker" 2>/dev/null || :
+	fi
+	kill "$_rl_watch" 2>/dev/null || :
+	wait "$_rl_watch" 2>/dev/null || :
+	if [ -n "${PN_INTERRUPTED:-0}" ] && [ "${PN_INTERRUPTED:-0}" = 1 ] && [ ! -f "$_rl_marker" ]; then
+		PN_INTERRUPTED=0
+		_rl_rc=130
+	fi
+	if [ -f "$_rl_marker" ]; then
+		rm -f "$_rl_marker" 2>/dev/null || :
+		_rl_rc=15
+	fi
 	if [ -n "$_rl_saved" ]; then
 		stty "$_rl_saved" 2>/dev/null || stty sane 2>/dev/null
 	else
@@ -737,10 +768,47 @@ tui_dispatch_line() {
 	return 0
 }
 
+# tui_handle_idle_events — process input-file events while pony is waiting
+# for terminal input. Returns 9 when a kill event requests exiting the loop.
+tui_handle_idle_events() {
+	while command -v pn_event_poll >/dev/null 2>&1 && pn_event_poll; do
+		if [ "${PN_EVENT_KILL:-0}" = 1 ]; then
+			return 9
+		fi
+		if [ "${PN_INPUT_RECEIVED:-0}" = 1 ]; then
+			_tie_text=$PN_INPUT_TEXT
+			PN_INPUT_RECEIVED=0
+			PN_INPUT_TEXT=""
+			PN_INTERRUPTED=0
+			tui_submit_line "$_tie_text"
+			[ "${PN_EVENT_KILL:-0}" = 1 ] && return 9
+			return 0
+		fi
+		if [ "${PN_EVENT_STOP:-0}" = 1 ]; then
+			PN_EVENT_STOP=0
+			PN_INTERRUPTED=0
+			return 0
+		fi
+		if command -v pn_pending_pop >/dev/null 2>&1 && pn_pending_pop; then
+			_tie_text=$PN_PENDING_TEXT
+			PN_PENDING_TEXT=""
+			PN_INPUT_RECEIVED=0
+			PN_INPUT_TEXT=""
+			PN_INTERRUPTED=0
+			tui_submit_line "$_tie_text"
+			[ "${PN_EVENT_KILL:-0}" = 1 ] && return 9
+			return 0
+		fi
+	done
+	return 0
+}
+
 tui_prompt_loop() {
 	tui_banner
 	_draft=""
 	while :; do
+		tui_handle_idle_events
+		[ "$?" = 9 ] && break
 		if command -v bg_collect >/dev/null 2>&1; then
 			bg_collect || :
 			if [ "${PN_BG_COLLECTED:-0}" -gt 0 ]; then
@@ -754,6 +822,11 @@ tui_prompt_loop() {
 		_line=$(tui_read_line "$_prompt" "$_draft")
 		_rl_rc=$?
 		case "$_rl_rc" in
+			15)
+				tui_handle_idle_events
+				[ "$?" = 9 ] && break
+				continue
+				;;
 			11)
 				_draft=$_line
 				mode_toggle >/dev/null || :

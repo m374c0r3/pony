@@ -187,7 +187,7 @@ Python at runtime.
    ```
 
 9. **Offline deterministic agent development** — script SSE turns with the mock
-   provider, run the hermetic 616-check suite on three shells, and reproduce
+   provider, run the hermetic 620-check suite on three shells, and reproduce
    local benchmark numbers without API calls.
 
    ```sh
@@ -311,6 +311,10 @@ and shown in the interactive UI:
 - `20 MESSAGE` — queue a new message for the next model request without stopping generation
 - `21 MESSAGE` — stop generation, roll back partial output, append MESSAGE as user input and continue
 - a line without a code is treated as `21 MESSAGE`
+
+In interactive mode events are polled both during generation and while waiting for
+terminal input (the line editor is interrupted and the event is displayed/handled
+immediately); `20`/`21`/`18` received while idle start the corresponding user turn.
 
 `PONY_API_KEY` and stored secrets are intentionally
 kept out of the exported environment; API keys are passed to curl via a
@@ -938,7 +942,7 @@ busybox sh test/run.sh
 ```
 
 The suite is hermetic (fake `PONY_HOME` with include chain/extensions, isolated
-project/data dirs, mock SSE turns) and currently has **616 checks** covering:
+project/data dirs, mock SSE turns) and currently has **620 checks** covering:
 JSON/SSE parsing, UTF-8 (Cyrillic, `\u` escapes, surrogate pairs, truncation),
 e2e read/write/edit/exec flows, hooks and extension tools, resume and session
 ids, provider/model registry and overrides, AGENTS.md, grep ignore, compaction

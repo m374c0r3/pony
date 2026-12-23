@@ -98,8 +98,9 @@ tui_tool_result() {
 
 tui_turn_stats() { # MS ITER
 	{ pn_is_quiet || pn_is_raw; } && return 0
+	_stats_color=${PN_C_GRAY:-$PN_C_DIM}
 	printf '\n%s[end] %s ms | iter %s/%s | calls %s/%s | in %s/%s | out %s/%s%s\n' \
-		"$PN_C_DIM" "$1" \
+		"$_stats_color" "$1" \
 		"$2" "$(limit_show)" \
 		"${PN_TOOL_CALLS_TOTAL:-0}" "$(tool_calls_show)" \
 		"${PN_LAST_IN_TOKENS:-0}" "$(max_tokens_in_show)" \

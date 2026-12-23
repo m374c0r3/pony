@@ -186,6 +186,14 @@ limits_show() {
 	printf 'max-iter: %s\n' "$(limit_show)"
 }
 
+# limits_show_env — print limit fields as PONY_* environment assignments.
+limits_show_env() {
+	printf 'PONY_MAX_TOKENS_IN=%s\n' "$(max_tokens_in_show)"
+	printf 'PONY_MAX_TOKENS_OUT=%s\n' "$(max_tokens_out_show)"
+	printf 'PONY_MAX_TOOL_CALLS=%s\n' "$(tool_calls_show)"
+	printf 'PONY_MAX_ITER=%s\n' "$(limit_show)"
+}
+
 # pn_is_quiet — true when PONY_QUIET is enabled (1/true/yes/on).
 pn_is_quiet() {
 	case "${PONY_QUIET:-0}" in
@@ -298,6 +306,53 @@ pn_export_pony_env() {
 		[ "$_epe_set" = x ] || continue
 		export "$_epe_n" 2>/dev/null || :
 	done
+	PONY_SESSION=${PN_SESSION_NAME:-}
+	PONY_SESSION_DIR=$PWD
+	[ -n "${PN_VERSION:-}" ] && PONY_VERSION=$PN_VERSION
+	[ -n "${PONY_PID:-}" ] || PONY_PID=$$
+	PONY_MODEL_WIRE=${PN_MODEL_WIRE:-$PONY_MODEL}
+	export PONY_SESSION PONY_SESSION_DIR PONY_PID PONY_MODEL_WIRE 2>/dev/null || :
+	[ -n "${PONY_VERSION:-}" ] && export PONY_VERSION 2>/dev/null || :
+	return 0
+}
+
+# pn_switch_snapshot — capture public runtime variables for change reporting.
+pn_switch_snapshot() {
+	for _pss_n in PONY_MODEL PONY_VARIANT PONY_PROVIDER PONY_API_BASE \
+		PONY_REQUEST_TIMEOUT PONY_MODEL_WIRE PONY_MODEL_CONTEXT PONY_MODEL_OUTPUT \
+		PONY_MODE PONY_MAX_ITER PONY_MAX_TOOL_CALLS PONY_MAX_TOKENS_IN \
+		PONY_MAX_TOKENS_OUT PONY_SESSION PONY_SESSION_DIR; do
+		eval "_pss_v=\${$_pss_n-}"
+		printf '%s=%s\n' "$_pss_n" "$_pss_v"
+	done
+}
+
+# pn_switch_changes BEFORE AFTER — print assignments that changed.
+pn_switch_changes() {
+	printf '%s\n' "$2" | while IFS= read -r _psc_l; do
+		case "$PN_NL$1$PN_NL" in
+			*"$PN_NL$_psc_l$PN_NL"*) ;;
+			*) printf '%s\n' "$_psc_l" ;;
+		esac
+	done
+}
+
+# pn_switch_run CMD... — run a switch and capture changed env vars in
+# PN_SWITCH_REPORT (only on success). The switch itself runs in this shell.
+pn_switch_run() {
+	_psr_before=$(pn_switch_snapshot)
+	"$@"
+	_psr_rc=$?
+	PN_SWITCH_REPORT=""
+	if [ "$_psr_rc" -eq 0 ]; then
+		PN_SWITCH_REPORT=$(pn_switch_changes "$_psr_before" "$(pn_switch_snapshot)")
+	fi
+	return "$_psr_rc"
+}
+
+# pn_report_switch — print PN_SWITCH_REPORT (if any).
+pn_report_switch() {
+	[ -n "${PN_SWITCH_REPORT:-}" ] && printf '%s\n' "$PN_SWITCH_REPORT"
 	return 0
 }
 

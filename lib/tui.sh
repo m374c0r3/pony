@@ -54,26 +54,27 @@ tui_note() { # MSG — dim status note on its own line
 
 tui_banner() {
 	{ pn_is_quiet || pn_is_raw; } && return 0
-	_ctx=""
-	[ "${PN_MODEL_CTX:-0}" -gt 0 ] 2>/dev/null && _ctx="  ctx ${PN_MODEL_CTX}  compact ${PONY_COMPACT:-auto}"
-	_mdisp=$PONY_MODEL
-	[ -n "${PONY_VARIANT:-}" ] && _mdisp="${_mdisp}#${PONY_VARIANT}"
+	_ctx="${PONY_MODEL_CONTEXT:-${PN_MODEL_CTX:-0}}"
 	_mode=${PONY_MODE:-build}
 	case "$_mode" in
-		plan) _ml="${PN_C_YELLOW}${_mode}${PN_C_RESET}" ;;
-		btw)  _ml="${PN_C_GRAY}${_mode}${PN_C_RESET}" ;;
-		*)    _ml="${PN_C_GREEN}${_mode}${PN_C_RESET}" ;;
+		plan) _mc=$PN_C_YELLOW ;;
+		btw)  _mc=$PN_C_GRAY ;;
+		*)    _mc=$PN_C_GREEN ;;
 	esac
-	printf 'model %s%s%s   provider %s%s%s%s   mode %s   pony %s\n' \
-		"$PN_C_BOLD" "$_mdisp" "$PN_C_RESET" \
-		"$PONY_PROVIDER" "$PN_C_RESET" "$PN_C_DIM" "$_ctx" "$_ml" "$PN_VERSION"
-	printf 'cwd %s\n' "$PWD"
-	_goal=""
+	printf 'PONY_MODEL=%s\n' "$PONY_MODEL"
+	printf 'PONY_VARIANT=%s\n' "${PONY_VARIANT:-}"
+	printf 'PONY_PROVIDER=%s\n' "$PONY_PROVIDER"
+	printf 'PONY_MODEL_CONTEXT=%s\n' "$_ctx"
+	printf 'PONY_COMPACT=%s\n' "${PONY_COMPACT:-auto}"
+	printf '%sPONY_MODE=%s%s\n' "$_mc" "$_mode" "$PN_C_RESET"
+	printf 'PONY_VERSION=%s\n' "${PONY_VERSION:-$PN_VERSION}"
+	printf 'PONY_SESSION_DIR=%s\n' "$PWD"
+	printf 'PONY_SESSION=%s\n' "${PN_SESSION_NAME:-}"
+	printf 'PONY_PID=%s\n' "${PONY_PID:-$$}"
 	if [ -n "${PN_GOAL:-}" ]; then
-		_goal="  goal ${PN_GOAL_STATUS:-—} ${PN_GOAL_ROUNDS:-0}/${PONY_GOAL_MAX_ROUNDS:-50}"
+		printf 'PONY_GOAL=%s\n' "$PN_GOAL_STATUS"
 	fi
-	printf '%ssession %s%s   %s/help — commands, Shift+Tab — build/plan/btw%s\n' \
-		"$PN_C_DIM" "${PN_SESSION_NAME:-—}" "$_goal" "$PN_C_DIM" "$PN_C_RESET"
+	printf '%s/help — commands, Shift+Tab — build/plan/btw%s\n' "$PN_C_DIM" "$PN_C_RESET"
 }
 
 # tui_tool_call NAME ARGS_FILE
@@ -385,30 +386,29 @@ tui_cmd_shell() {
 	"${PONY_EXEC_SHELL:-/bin/sh}" -c "$_tcs_cmd"
 }
 
+# tui_switch_report — print variables changed by the last pn_switch_run.
+tui_switch_report() {
+	[ -n "${PN_SWITCH_REPORT:-}" ] && \
+		printf '%s%s%s\n' "$PN_C_DIM" "$PN_SWITCH_REPORT" "$PN_C_RESET"
+	return 0
+}
+
 # tui_cmd_mode LINE — /plan, /build, /btw and /mode [NAME].
 tui_cmd_mode() {
 	_tcm_line=$1
 	case "$_tcm_line" in
-		/mode) printf '%s\n' "${PONY_MODE:-build}" ;;
+		/mode) printf 'PONY_MODE=%s\n' "${PONY_MODE:-build}" ;;
 		/plan)
-			if mode_set plan; then
-				printf '%smode: plan (read-only; write/edit disabled)%s\n' "$PN_C_YELLOW" "$PN_C_RESET"
-			fi
+			if pn_switch_run mode_set plan; then tui_switch_report; fi
 			;;
 		/build)
-			if mode_set build; then
-				printf '%smode: build (all tools enabled)%s\n' "$PN_C_GREEN" "$PN_C_RESET"
-			fi
+			if pn_switch_run mode_set build; then tui_switch_report; fi
 			;;
 		/btw)
-			if mode_set btw; then
-				printf '%smode: btw (side questions; not saved)%s\n' "$PN_C_DIM" "$PN_C_RESET"
-			fi
+			if pn_switch_run mode_set btw; then tui_switch_report; fi
 			;;
 		/mode\ *)
-			if mode_set "${_tcm_line#/mode }"; then
-				printf '%smode: %s%s\n' "$PN_C_DIM" "$PONY_MODE" "$PN_C_RESET"
-			fi
+			if pn_switch_run mode_set "${_tcm_line#/mode }"; then tui_switch_report; fi
 			;;
 	esac
 }
@@ -417,18 +417,15 @@ tui_cmd_mode() {
 tui_cmd_model() {
 	_tcm_arg=${1:-}
 	if [ -z "$_tcm_arg" ]; then
-		printf '%s (variant %s, wire %s, ctx %s, out %s, provider %s)\n' \
-			"$PONY_MODEL" "${PONY_VARIANT:-(none)}" \
-			"${PN_MODEL_WIRE:-$PONY_MODEL}" \
-			"${PN_MODEL_CTX:-0}" "${PN_MODEL_OUT:-0}" "$PONY_PROVIDER"
+		printf 'PONY_MODEL=%s\nPONY_VARIANT=%s\nPONY_PROVIDER=%s\nPONY_MODEL_WIRE=%s\nPONY_MODEL_CONTEXT=%s\nPONY_MODEL_OUTPUT=%s\n' \
+			"$PONY_MODEL" "${PONY_VARIANT:-}" "$PONY_PROVIDER" \
+			"${PONY_MODEL_WIRE:-${PN_MODEL_WIRE:-$PONY_MODEL}}" \
+			"${PONY_MODEL_CONTEXT:-${PN_MODEL_CTX:-0}}" \
+			"${PONY_MODEL_OUTPUT:-${PN_MODEL_OUT:-0}}"
 		return 0
 	fi
-	if config_switch_model "$_tcm_arg"; then
-		printf '%smodel: %s%s (wire %s, ctx %s)  provider: %s%s\n' \
-			"$PN_C_DIM" "$PONY_MODEL" \
-			"${PONY_VARIANT:+#$PONY_VARIANT}" \
-			"${PN_MODEL_WIRE:-$PONY_MODEL}" \
-			"${PN_MODEL_CTX:-0}" "$PONY_PROVIDER" "$PN_C_RESET"
+	if pn_switch_run config_switch_model "$_tcm_arg"; then
+		tui_switch_report
 	fi
 }
 
@@ -436,11 +433,11 @@ tui_cmd_model() {
 tui_cmd_variant() {
 	_tcv_arg=${1:-}
 	if [ -z "$_tcv_arg" ]; then
-		printf 'variant: %s (model %s)\n' "${PONY_VARIANT:-(none)}" "$PONY_MODEL"
+		printf 'PONY_VARIANT=%s\n' "${PONY_VARIANT:-}"
 		return 0
 	fi
-	if config_switch_variant "$_tcv_arg"; then
-		printf '%svariant: %s%s\n' "$PN_C_DIM" "${PONY_VARIANT:-(none)}" "$PN_C_RESET"
+	if pn_switch_run config_switch_variant "$_tcv_arg"; then
+		tui_switch_report
 	fi
 }
 
@@ -448,13 +445,12 @@ tui_cmd_variant() {
 tui_cmd_provider() {
 	_tcp_arg=${1:-}
 	if [ -z "$_tcp_arg" ]; then
-		printf '%s (%s) %s\n' "$PONY_PROVIDER" "${PN_PROVIDER_KIND:-?}" "$(llm_url)"
+		printf 'PONY_PROVIDER=%s\nPONY_API_BASE=%s\nPONY_PROVIDER_KIND=%s\n' \
+			"$PONY_PROVIDER" "$PONY_API_BASE" "${PN_PROVIDER_KIND:-?}"
 		return 0
 	fi
-	if config_switch_provider "$_tcp_arg"; then
-		printf '%sprovider: %s (%s) %s%s\n' \
-			"$PN_C_DIM" "$PONY_PROVIDER" "${PN_PROVIDER_KIND:-?}" \
-			"$(llm_url)" "$PN_C_RESET"
+	if pn_switch_run config_switch_provider "$_tcp_arg"; then
+		tui_switch_report
 	fi
 }
 
@@ -551,15 +547,13 @@ tui_cmd_limit() {
 		*)         _tcl_arg="" ;;
 	esac
 	_tcl_show() {
-		printf '%smax-tokens-in: %s%s\n' "$PN_C_DIM" "$(max_tokens_in_show)" "$PN_C_RESET"
-		printf '%smax-tokens-out: %s%s\n' "$PN_C_DIM" "$(max_tokens_out_show)" "$PN_C_RESET"
-		printf '%smax-tool-calls: %s%s\n' "$PN_C_DIM" "$(tool_calls_show)" "$PN_C_RESET"
-		printf '%smax-iter: %s%s\n' "$PN_C_DIM" "$(limit_show)" "$PN_C_RESET"
+		limits_show_env
 	}
 	if [ -z "$_tcl_arg" ]; then
 		_tcl_show
 		return 0
 	fi
+	_tcl_before=$(pn_switch_snapshot)
 	case "$_tcl_arg" in
 		off | none | unlimited | 0)
 			limit_set_field max-tokens-in off
@@ -580,7 +574,8 @@ tui_cmd_limit() {
 			fi
 			;;
 	esac
-	_tcl_show
+	PN_SWITCH_REPORT=$(pn_switch_changes "$_tcl_before" "$(pn_switch_snapshot)")
+	tui_switch_report
 	return 0
 }
 
@@ -739,8 +734,8 @@ tui_prompt_loop() {
 				;;
 			14)
 				_draft=$_line
-				if config_cycle_variant; then
-					tui_note "variant: ${PONY_VARIANT:-(none)}"
+				if pn_switch_run config_cycle_variant; then
+					[ -n "${PN_SWITCH_REPORT:-}" ] && tui_note "$PN_SWITCH_REPORT"
 				fi
 				continue
 				;;

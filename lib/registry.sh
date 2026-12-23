@@ -222,10 +222,15 @@ config_apply_model() {
 	fi
 	PONY_MODEL=$_cm_name
 	PN_MODEL_WIRE=${_cm_wire:-$PONY_MODEL}
-	case "${_cm_ctx:-0}" in '' | 0) _cm_ctx=${PONY_MODEL_CONTEXT:-0} ;; esac
-	case "${_cm_out:-0}" in '' | 0) _cm_out=${PONY_MODEL_OUTPUT:-0} ;; esac
+	_cm_ctx_fb=${PN_MODEL_CONTEXT_CFG:-${PONY_MODEL_CONTEXT:-0}}
+	_cm_out_fb=${PN_MODEL_OUTPUT_CFG:-${PONY_MODEL_OUTPUT:-0}}
+	case "${_cm_ctx:-0}" in '' | 0) _cm_ctx=$_cm_ctx_fb ;; esac
+	case "${_cm_out:-0}" in '' | 0) _cm_out=$_cm_out_fb ;; esac
 	PN_MODEL_CTX=${_cm_ctx:-0}
 	PN_MODEL_OUT=${_cm_out:-0}
+	PONY_MODEL_WIRE=$PN_MODEL_WIRE
+	PONY_MODEL_CONTEXT=$PN_MODEL_CTX
+	PONY_MODEL_OUTPUT=$PN_MODEL_OUT
 	[ -n "$_cm_var" ] && PONY_VARIANT=$_cm_var
 	return 0
 }

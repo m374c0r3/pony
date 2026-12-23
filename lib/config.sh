@@ -514,6 +514,8 @@ config_load() {
 	[ -n "${PN_CLI_MODE:-}"       ] && PONY_MODE="$PN_CLI_MODE"
 
 	# 6. validate mode, resolve provider/model registries
+	PN_MODEL_CONTEXT_CFG=${PONY_MODEL_CONTEXT:-0}
+	PN_MODEL_OUTPUT_CFG=${PONY_MODEL_OUTPUT:-0}
 	mode_init "${PONY_MODE:-build}"
 	config_resolve
 	pn_export_pony_env

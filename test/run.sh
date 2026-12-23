@@ -414,29 +414,35 @@ if grep -qF "color=[${_esc_ch}" "$T/unit-tmp/prompt-test.out"; then
 else
 	ko "colors: always enables ANSI"
 fi
-assert_contains_fixed "/limit: default shows max-tokens-in" "$T/unit-tmp/limit-show.out" "max-tokens-in: off"
-assert_contains_fixed "/limit: default shows max-tokens-out" "$T/unit-tmp/limit-show.out" "max-tokens-out: off"
-assert_contains_fixed "/limit: default shows max-tool-calls" "$T/unit-tmp/limit-show.out" "max-tool-calls: off"
-assert_contains_fixed "/limit: default shows max-iter" "$T/unit-tmp/limit-show.out" "max-iter: off"
-assert_contains_fixed "/limit sets max-iter" "$T/unit-tmp/limit-set.out" "max-iter: 5"
-assert_contains_fixed "/limit shows current max-iter" "$T/unit-tmp/limit-show5.out" "max-iter: 5"
-assert_contains_fixed "/limit sets max-tool-calls" "$T/unit-tmp/limit-tools.out" "max-tool-calls: 3"
-assert_contains_fixed "/limit sets max-tokens-in" "$T/unit-tmp/limit-tin.out" "max-tokens-in: 11"
-assert_contains_fixed "/limit sets max-tokens-out" "$T/unit-tmp/limit-tokens.out" "max-tokens-out: 7"
-assert_contains_fixed "/limit shows current max-tool-calls" "$T/unit-tmp/limit-show5.out" "max-tool-calls: 3"
-assert_contains_fixed "/limit shows current max-tokens-in" "$T/unit-tmp/limit-show5.out" "max-tokens-in: 11"
-assert_contains_fixed "/limit shows current max-tokens-out" "$T/unit-tmp/limit-show5.out" "max-tokens-out: 7"
-assert_contains_fixed "/limit off resets max-tokens-in" "$T/unit-tmp/limit-off.out" "max-tokens-in: off"
-assert_contains_fixed "/limit off resets max-tokens-out" "$T/unit-tmp/limit-off.out" "max-tokens-out: off"
-assert_contains_fixed "/limit off resets max-tool-calls" "$T/unit-tmp/limit-off.out" "max-tool-calls: off"
-assert_contains_fixed "/limit off resets max-iter" "$T/unit-tmp/limit-off.out" "max-iter: off"
+assert_contains_fixed "/limit: default shows PONY_MAX_TOKENS_IN" "$T/unit-tmp/limit-show.out" "PONY_MAX_TOKENS_IN=off"
+assert_contains_fixed "/limit: default shows PONY_MAX_TOKENS_OUT" "$T/unit-tmp/limit-show.out" "PONY_MAX_TOKENS_OUT=off"
+assert_contains_fixed "/limit: default shows PONY_MAX_TOOL_CALLS" "$T/unit-tmp/limit-show.out" "PONY_MAX_TOOL_CALLS=off"
+assert_contains_fixed "/limit: default shows PONY_MAX_ITER" "$T/unit-tmp/limit-show.out" "PONY_MAX_ITER=off"
+assert_contains_fixed "/limit sets max-iter as PONY_MAX_ITER" "$T/unit-tmp/limit-set.out" "PONY_MAX_ITER=5"
+assert_contains_fixed "/limit shows current PONY_MAX_ITER" "$T/unit-tmp/limit-show5.out" "PONY_MAX_ITER=5"
+assert_contains_fixed "/limit sets tool calls as PONY_MAX_TOOL_CALLS" "$T/unit-tmp/limit-tools.out" "PONY_MAX_TOOL_CALLS=3"
+assert_contains_fixed "/limit sets tokens-in as PONY_MAX_TOKENS_IN" "$T/unit-tmp/limit-tin.out" "PONY_MAX_TOKENS_IN=11"
+assert_contains_fixed "/limit sets tokens-out as PONY_MAX_TOKENS_OUT" "$T/unit-tmp/limit-tokens.out" "PONY_MAX_TOKENS_OUT=7"
+assert_contains_fixed "/limit shows current PONY_MAX_TOOL_CALLS" "$T/unit-tmp/limit-show5.out" "PONY_MAX_TOOL_CALLS=3"
+assert_contains_fixed "/limit shows current PONY_MAX_TOKENS_IN" "$T/unit-tmp/limit-show5.out" "PONY_MAX_TOKENS_IN=11"
+assert_contains_fixed "/limit shows current PONY_MAX_TOKENS_OUT" "$T/unit-tmp/limit-show5.out" "PONY_MAX_TOKENS_OUT=7"
+assert_contains_fixed "/limit off resets PONY_MAX_TOKENS_IN" "$T/unit-tmp/limit-off.out" "PONY_MAX_TOKENS_IN=off"
+assert_contains_fixed "/limit off resets PONY_MAX_TOKENS_OUT" "$T/unit-tmp/limit-off.out" "PONY_MAX_TOKENS_OUT=off"
+assert_contains_fixed "/limit off resets PONY_MAX_TOOL_CALLS" "$T/unit-tmp/limit-off.out" "PONY_MAX_TOOL_CALLS=off"
+assert_contains_fixed "/limit off resets PONY_MAX_ITER" "$T/unit-tmp/limit-off.out" "PONY_MAX_ITER=off"
 assert_contains "prompt: shows variant only when set" "$T/unit-tmp/prompt-test.out" "prompt-var=.*\[off\]"
-if [ "$(head -n 1 "$T/unit-tmp/banner.out" | cut -c1-6)" = "model " ]; then
-	ok "banner: model line has no leading indent"
+if [ "$(head -n 1 "$T/unit-tmp/banner.out" | cut -c1-11)" = "PONY_MODEL=" ]; then
+	ok "banner: starts with PONY_MODEL assignment"
 else
-	ko "banner: model line has no leading indent"
+	ko "banner: starts with PONY_MODEL assignment"
 fi
-assert_contains "banner: version on info line" "$T/unit-tmp/banner.out" "mode build.*pony 9.9.9"
+assert_contains_fixed "banner: model exported in display" "$T/unit-tmp/banner.out" "PONY_MODEL=m"
+assert_contains_fixed "banner: provider displayed as PONY_PROVIDER" "$T/unit-tmp/banner.out" "PONY_PROVIDER=openai"
+assert_contains_fixed "banner: mode displayed as PONY_MODE" "$T/unit-tmp/banner.out" "PONY_MODE=build"
+assert_contains_fixed "banner: version displayed as PONY_VERSION" "$T/unit-tmp/banner.out" "PONY_VERSION=9.9.9"
+assert_contains_fixed "banner: session dir displayed as PONY_SESSION_DIR" "$T/unit-tmp/banner.out" "PONY_SESSION_DIR=$PWD"
+assert_contains "banner: session displayed as PONY_SESSION" "$T/unit-tmp/banner.out" "PONY_SESSION="
+assert_contains "banner: pid displayed as PONY_PID" "$T/unit-tmp/banner.out" "PONY_PID=[0-9]"
 if grep -q '^+-- pony' "$T/unit-tmp/banner.out"; then
 	ko "banner: title line removed"
 else
@@ -1373,10 +1379,10 @@ SSE
 assert_eq "internal: exit 0" "0" "$?"
 assert_contains "internal: turn continues after commands" "$T/int/out.txt" "INTERNAL-OK"
 _isess=$(ls "$T"/int/data/sessions/*.jsonl 2>/dev/null | head -1)
-assert_contains_fixed "internal: variant applied in main shell" "$_isess" '"tool_call_id":"i1","content":"variant: high"'
+assert_contains_fixed "internal: variant applied in main shell" "$_isess" '"tool_call_id":"i1","content":"PONY_VARIANT=high"'
 assert_contains "internal: reload result" "$_isess" '"tool_call_id":"i2","content":"reloaded: models=2'
-assert_contains_fixed "internal: model switch persisted" "$_isess" '"tool_call_id":"i3","content":"model: m2 (wire wire2, provider mp)"'
-assert_contains_fixed "internal: mode switch persisted" "$_isess" '"tool_call_id":"i5","content":"mode: plan"'
+assert_contains_fixed "internal: model switch persisted" "$_isess" '"tool_call_id":"i3","content":"PONY_MODEL=m2'
+assert_contains_fixed "internal: mode switch persisted" "$_isess" '"tool_call_id":"i5","content":"PONY_MODE=plan"'
 assert_contains_fixed "internal: slash command title" "$_isess" '"tool_call_id":"i6","content":"title: Internal Title"'
 assert_contains_fixed "internal: title stored in meta" "$_isess" '"title":"Internal Title"'
 assert_contains_fixed "internal: session meta model updated" "$_isess" '"model":"m2"'
@@ -3564,8 +3570,8 @@ fi
 assert_contains_fixed "tool: provider list includes comment" "$T/reload/tool-providers.out" "fast local mock"
 assert_contains_fixed "tool: model list includes comment" "$T/reload/tool-models.out" "compact model"
 assert_contains_fixed "tool: params returns effective model parameters" "$T/reload/tool-params.out" '"reasoning_effort":"low"'
-assert_contains_fixed "tool: status reports runtime state" "$T/reload/tool-status.out" "model: m1"
-assert_contains_fixed "tool: status reports variant" "$T/reload/tool-status.out" "variant: low"
+assert_contains_fixed "tool: status reports runtime state" "$T/reload/tool-status.out" "PONY_MODEL=m1"
+assert_contains_fixed "tool: status reports variant" "$T/reload/tool-status.out" "PONY_VARIANT=low"
 assert_contains_fixed "tool: switches variant" "$T/reload/out.txt" "tool_var=high"
 assert_contains_fixed "tool: switches mode" "$T/reload/out.txt" "tool_mode=build"
 assert_contains_fixed "tool: switches model" "$T/reload/out.txt" "tool_model=m2"
@@ -3709,11 +3715,14 @@ printf 'STORE_SECRET=stored-secret\n' > "$T/env/conf/secrets/global.env"
 	PONY_HOME="$T/env/conf" PONY_DATA_DIR="$T/env/data" \
 		PONY_SESSIONS_DIR="$T/env/data/sessions" TMPDIR="$T/env/tmp" \
 		$PN_SH "$PN_TEST_SRC/bin/pony" --model cli-model --mode plan --limit 3 \
-			--exec 'printf "MODEL=%s|PROVIDER=%s|MODE=%s|READ=%s|ITER=%s|KEY=%s|STORE=%s\n" "$PONY_MODEL" "$PONY_PROVIDER" "$PONY_MODE" "$PONY_READ_MAX" "$PONY_MAX_ITER" "${PONY_API_KEY:-}" "${STORE_SECRET:-}"' \
+			--exec 'printf "MODEL=%s|PROVIDER=%s|MODE=%s|READ=%s|ITER=%s|VER=%s|PID=%s|SDIR=%s|KEY=%s|STORE=%s\n" "$PONY_MODEL" "$PONY_PROVIDER" "$PONY_MODE" "$PONY_READ_MAX" "$PONY_MAX_ITER" "$PONY_VERSION" "$PONY_PID" "$PONY_SESSION_DIR" "${PONY_API_KEY:-}" "${STORE_SECRET:-}"' \
 			> "$T/env/out.txt" 2>&1
 )
 assert_eq "env: --exec exit 0" "0" "$?"
 assert_contains_fixed "env: PONY_* exported to child process" "$T/env/out.txt" "MODEL=cli-model|PROVIDER=mock|MODE=plan|READ=12345|ITER=3|"
+assert_contains "env: PONY_VERSION exported" "$T/env/out.txt" "|VER=0\\."
+assert_contains "env: PONY_PID exported" "$T/env/out.txt" "|PID=[0-9][0-9]*|"
+assert_contains_fixed "env: PONY_SESSION_DIR exported" "$T/env/out.txt" "|SDIR=$T/env/proj|"
 if grep -qF 'KEY=sk-inline-secret' "$T/env/out.txt"; then
 	ko "env: PONY_API_KEY is not exported to children"
 else

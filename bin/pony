@@ -4,7 +4,9 @@
 #   agent loop + tools + JSONL sessions + TUI, configured via source/include.
 #   Requires: sh (POSIX), awk, curl or wget. Nothing else.
 
-PN_VERSION="0.33.0"
+PN_VERSION="0.34.0"
+PONY_VERSION="$PN_VERSION"
+PONY_PID="$$"
 
 # ---------------------------------------------------------------------------
 # locate PN_HOME (follow symlinks, like readlink -f, portably)
@@ -364,6 +366,7 @@ elif [ -n "${PN_NO_SESSION:-}" ] || \
 else
 	session_new
 fi
+pn_export_pony_env
 
 if [ "$_resumed" = 1 ] && ! pn_is_quiet && ! pn_is_raw; then
 	session_print_recent >&2

@@ -1312,9 +1312,11 @@ tool_pony() {
 	case "$_act" in
 		status)
 			_t_t=$( [ -n "${PN_SESSION_FILE:-}" ] && [ -f "$PN_SESSION_FILE" ] && session_preview "$PN_SESSION_FILE" || printf '%s' '-' )
-			printf 'model: %s\nprovider: %s\nvariant: %s\nmode: %s\nsession: %s\ntitle: %s\n' \
-				"$PONY_MODEL" "$PONY_PROVIDER" "${PONY_VARIANT:-(none)}" \
-				"${PONY_MODE:-build}" "${PN_SESSION_NAME:--}" "$_t_t"
+			printf 'PONY_MODEL=%s\nPONY_VARIANT=%s\nPONY_PROVIDER=%s\nPONY_MODEL_CONTEXT=%s\nPONY_COMPACT=%s\nPONY_MODE=%s\nPONY_VERSION=%s\nPONY_SESSION_DIR=%s\nPONY_SESSION=%s\nPONY_PID=%s\nPONY_TITLE=%s\n' \
+				"$PONY_MODEL" "${PONY_VARIANT:-}" "$PONY_PROVIDER" \
+				"${PONY_MODEL_CONTEXT:-${PN_MODEL_CTX:-0}}" "${PONY_COMPACT:-auto}" \
+				"${PONY_MODE:-build}" "${PONY_VERSION:-$PN_VERSION}" \
+				"$PWD" "${PN_SESSION_NAME:-}" "${PONY_PID:-$$}" "$_t_t"
 			;;
 		reload)
 			if ! config_reload; then
@@ -1329,15 +1331,13 @@ tool_pony() {
 			;;
 		model)
 			if [ -z "$_val" ]; then printf 'pony: missing value for model\n'; return 1; fi
-			if ! config_switch_model "$_val"; then printf 'model switch failed\n'; return 1; fi
-			printf 'model: %s%s (wire %s, provider %s)\n' \
-				"$PONY_MODEL" "${PONY_VARIANT:+#$PONY_VARIANT}" \
-				"${PN_MODEL_WIRE:-$PONY_MODEL}" "$PONY_PROVIDER"
+			if ! pn_switch_run config_switch_model "$_val"; then printf 'model switch failed\n'; return 1; fi
+			pn_report_switch
 			;;
 		variant)
 			if [ -z "$_val" ]; then printf 'pony: missing value for variant\n'; return 1; fi
-			if ! config_switch_variant "$_val"; then printf 'variant switch failed\n'; return 1; fi
-			printf 'variant: %s\n' "${PONY_VARIANT:-(none)}"
+			if ! pn_switch_run config_switch_variant "$_val"; then printf 'variant switch failed\n'; return 1; fi
+			pn_report_switch
 			;;
 		compact)
 			if [ "${PN_IN_AGENT_TURN:-0}" = 1 ]; then
@@ -1370,17 +1370,17 @@ tool_pony() {
 			;;
 		provider)
 			if [ -z "$_val" ]; then printf 'pony: missing value for provider\n'; return 1; fi
-			if ! config_switch_provider "$_val"; then printf 'provider switch failed\n'; return 1; fi
-			printf 'provider: %s (%s) %s\n' "$PONY_PROVIDER" "${PN_PROVIDER_KIND:-?}" "$(llm_url)"
+			if ! pn_switch_run config_switch_provider "$_val"; then printf 'provider switch failed\n'; return 1; fi
+			pn_report_switch
 			;;
 		mode)
 			if [ -z "$_val" ]; then printf 'pony: missing value for mode\n'; return 1; fi
-			if ! mode_set "$_val"; then printf 'mode switch failed\n'; return 1; fi
-			printf 'mode: %s\n' "$PONY_MODE"
+			if ! pn_switch_run mode_set "$_val"; then printf 'mode switch failed\n'; return 1; fi
+			pn_report_switch
 			;;
 		limit)
 			if [ -z "$_val" ]; then
-				limits_show
+				limits_show_env
 				return 0
 			fi
 			_tp_f=0
@@ -1398,6 +1398,7 @@ tool_pony() {
 						_lf_f=max-iter; _lf_v=$1 ;;
 				esac
 			fi
+			_pc_lbefore=$(pn_switch_snapshot)
 			case "$_lf_f" in
 				off | none | unlimited | 0)
 					limit_set_field max-tokens-in off
@@ -1412,7 +1413,8 @@ tool_pony() {
 					fi
 					;;
 			esac
-			limits_show
+			PN_SWITCH_REPORT=$(pn_switch_changes "$_pc_lbefore" "$(pn_switch_snapshot)")
+			pn_report_switch
 			;;
 		title)
 			if [ -z "$_val" ]; then

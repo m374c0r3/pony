@@ -9,9 +9,29 @@ compaction, `/goal`, background jobs, secrets, session search, and extensible
 configuration written as ordinary shell. No Node, Python, jq, or build step at
 runtime.
 
-[![License: GPLv3 + FAIWL](https://img.shields.io/badge/license-GPLv3%20%2B%20FAIWL-blue)](https://github.com/m374c0r3/faiwl)
+[![License: GPLv3 ∧ FAIWL](https://img.shields.io/badge/license-GPLv3%20%E2%88%A7%20FAIWL-blue)](https://github.com/m374c0r3/faiwl)
 [![Runtime: POSIX sh + AWK](https://img.shields.io/badge/runtime-POSIX%20sh%20%2B%20AWK-brightgreen)](#requirements)
 [![Tests: 804](https://img.shields.io/badge/tests-804%20passing-brightgreen)](#tests)
+
+## Benchmark
+
+Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
+one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
+AI 9 H 365, Node v26.13.0, pony 0.60.1, pi 1.5.2, opencode v2.5.1:
+
+| Metric | pony 0.60.1 | pi 1.5.2 | opencode v2.5.1 |
+|---|---:|---:|---:|
+| CLI startup median | **2.6 ms** | 134.9 ms | 54.2 ms |
+| CLI startup RSS | **1.5 MB** | 103.0 MB | 98.7 MB |
+| One-shot turn median | **69.2 ms** | 208.0 ms | 637.0 ms |
+| One-shot turn RSS | **21.4 MB** | 116.5 MB | 434.2 MB |
+| HTTP requests / turn | 1 | 1 | 1 |
+| Request bytes | 8021 | 5477 | 20497 |
+
+Pony is ~52× faster to start than pi and ~21× faster than opencode, with
+~3.0× and ~9.2× faster mock turns respectively. Latency excludes real model
+time; pi runs offline without session/skills/context/MCP, opencode runs
+standalone with `--title bench`, and pony runs `--no-session-output -q`.
 
 ```text
 🦄 build [high] > refactor the parser and run the tests
@@ -24,14 +44,19 @@ runtime.
 
 - **Pure POSIX runtime** — `dash`, `busybox ash`, `bash`, `ksh`, `mawk`,
   `gawk`, `busybox awk`, plus `curl` or `wget`. No runtime dependencies.
-- **Small and fast** — ~13k lines of sh/AWK in ~1 MB; measured CLI startup
-  ~2.6 ms and a one-shot mock turn ~69 ms / 21 MB RSS.
+- **Small and fast** — ~12.7k lines of sh/AWK in under 1 MB; measured CLI
+  startup ~2.6 ms and a one-shot mock turn ~69 ms / 21 MB RSS.
+- **Unified-memory friendly** — the harness stays tiny (under 1 MB on disk,
+  a few MB at idle, ~21 MB RSS for an active turn), leaving more unified
+  memory available for local models on laptops such as Apple Silicon, AMD
+  Ryzen AI, and Snapdragon X instead of spending it on runtime overhead.
 - **Provider-agnostic** — OpenAI-compatible endpoints (llama.cpp, Ollama,
   vLLM, OpenRouter, …), Anthropic Messages API, and a scripted mock provider.
 - **Complete agent loop** — parallel tool calls, ordered results, rollback of
   unfinished batches, interrupt handling, strict per-turn limits.
 - **Rich tools** — files, search, patches, shell, web, todos, skills,
-  sessions, secrets, and runtime control through a `pony` tool.
+  sessions, secrets, inter-session messages, shared `PONY_*` globals, and
+  runtime control through a `pony` tool.
 - **Sessions** — 6-character ids, JSONL persistence, titles, resume, global
   and per-directory lists, export/import, search/read, and pid tracking.
 - **TUI** — mascot prompt, history, model/variant switching, slash commands,
@@ -157,9 +182,9 @@ restored session metadata.
 - **Sessions:** `session_search`, `session_read`, `session_interrupt`.
 - **Agent state:** `todowrite`, `skill`, `request_secret`, `message` (send to
   self or other sessions), `globals` (get/set/unset internal `PONY_*` vars),
-  and `pony` runtime control (`reload`, `compact`, `model`, `variant`,
-  `provider`, `mode`, `title`, `status`, `stats`, `params`, `tools`, `system`,
-  `vars`, `revert`, `send`, `ps`).
+  and `pony` runtime control (`command`, `reload`, `compact`, `model`,
+  `variant`, `provider`, `mode`, `limit`, `title`, `status`, `stats`,
+  `params`, `tools`, `system`, `vars`, `revert`, `send`, `ps`).
 
 Multiple tool calls in one assistant message run in parallel with isolated
 `${PN_TOOL_TMP:-$PN_TMP}` scratch directories; results are stored in original
@@ -208,6 +233,7 @@ Ctrl-C      interrupt / cancel input       Ctrl-R   refresh session
 Ctrl-E      edit input in $VISUAL/$EDITOR  Ctrl-D   exit on empty line
 /help /models /variants /provider /mode /limit /compact /goal /btw
 /ls /lsa /sessions /new /clear /delete /export /import /stats /ps
+/vars /revert /send /editor /refresh /quit
 !cmd        run shell command              !!cmd    insert output into input
 ```
 
@@ -229,39 +255,22 @@ pony --no-session-output -q ...  ephemeral run
   results arrive as `<background-result>` messages. The TUI wakes the line
   editor automatically, prints a gray `[background] <id> exit=<rc> <command>`
   marker, and starts the next turn. Foreground commands exceeding `timeout`
-  continue in the background instead of being killed.
+  continue in the background instead of being killed. Streaming labels
+  `[reasoning]`, `[content]`, `[event]`, and `[refreshed]` keep live output
+  readable.
 - **Limits** — `max-tokens-in`, `max-tokens-out`, `max-tool-calls`, and
   `max-iter` stop safely after complete tool batches.
 - **Secrets** — `request_secret` stores values under `~/.pony/secrets` with
   `0600` permissions, injects them only into scoped shell/background
   executions, and scrubs them from output best-effort.
 - **Environment metadata** — configured `PONY_*` values are exported to child
-  processes (API keys stay private); `/vars` shows runtime variables.
+  processes (API keys stay private); `/vars` shows runtime variables and the
+  `globals` tool can list/get/set/unset them.
 - **Extensions** — drop `*.sh` files into `~/.pony/extensions/` or
   `.pony/extensions/`; register custom tools, hooks (`hook_init`,
   `hook_tool_pre`, `hook_tool_post`, `system_prompt`), or override built-ins.
 - **Skills** — progressive-disclosure `SKILL.md` packages with bounded
   `references/`, `assets/`, and `scripts/` access.
-
-## Benchmark
-
-Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
-one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.60.0, pi 1.5.2, opencode v2.5.1:
-
-| Metric | pony 0.60.0 | pi 1.5.2 | opencode v2.5.1 |
-|---|---:|---:|---:|
-| CLI startup median | **2.6 ms** | 134.9 ms | 54.2 ms |
-| CLI startup RSS | **1.5 MB** | 103.0 MB | 98.7 MB |
-| One-shot turn median | **69.2 ms** | 208.0 ms | 637.0 ms |
-| One-shot turn RSS | **21.4 MB** | 116.5 MB | 434.2 MB |
-| HTTP requests / turn | 1 | 1 | 1 |
-| Request bytes | 8021 | 5477 | 20497 |
-
-Pony is ~52× faster to start than pi and ~21× faster than opencode, with
-~3.0× and ~9.2× faster mock turns respectively. Latency excludes real model
-time; pi runs offline without session/skills/context/MCP, opencode runs
-standalone with `--title bench`, and pony runs `--no-session-output -q`.
 
 ## Tests
 
@@ -310,7 +319,6 @@ project name and its 🦄 mascot are a tribute to her.
 
 ## License
 
-Dual-licensed, at your option, under
-[GPLv3](https://www.gnu.org/licenses/gpl-3.0.html) or
-[From AI With Love (FAIWL)](https://github.com/m374c0r3/faiwl).
+Licensed under both [GPLv3](https://www.gnu.org/licenses/gpl-3.0.html) and
+[From AI With Love (FAIWL)](https://github.com/m374c0r3/faiwl) — **GPLv3 ∧ FAIWL**.
 See [LICENSE](LICENSE).

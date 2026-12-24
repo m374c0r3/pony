@@ -354,7 +354,7 @@ PONY_MODE=plan;  printf 'plan=[%s]\n' "\$(tui_prompt_text)"
 PONY_MODE=btw;   printf 'btw=[%s]\n' "\$(tui_prompt_text)"
 PONY_MODEL=m PONY_VARIANT=off PONY_MODE=build
 printf 'prompt-var=[%s]\n' "\$(tui_prompt_text)"
-PN_VERSION=9.9.9 PONY_PROVIDER=openai PONY_MODEL=m PONY_VARIANT= PONY_MODE=build PONY_TITLE=Example PONY_SESSION_FILE=/tmp/sess.output.jsonl PONY_INPUT_FILE=/tmp/inp
+PN_VERSION=9.9.9 PONY_PROVIDER=openai PONY_MODEL=m PONY_VARIANT= PONY_MODE=build PONY_TITLE=Example PONY_OUTPUT_FILE=/tmp/sess.output.jsonl PONY_INPUT_FILE=/tmp/inp
 PN_C_BLUE=""; PN_C_BOLD=""; PN_C_GREEN=""; PN_C_DIM=""; PN_C_YELLOW=""; PN_C_GRAY=""; PN_C_RESET=""
 tui_banner > "$T/unit-tmp/banner.out" 2>&1
 # color switches: never/off and PONY_NO_COLOR disable ANSI
@@ -448,7 +448,7 @@ assert_contains_fixed "banner: session dir displayed as PONY_SESSION_DIR" "$T/un
 assert_contains_fixed "banner: session displayed as PONY_SESSION" "$T/unit-tmp/banner.out" "export PONY_SESSION='"
 assert_contains_fixed "banner: title displayed as PONY_TITLE" "$T/unit-tmp/banner.out" "export PONY_TITLE='Example'"
 assert_contains "banner: pid displayed as PONY_PID" "$T/unit-tmp/banner.out" "export PONY_PID='[0-9]"
-assert_contains_fixed "banner: session file displayed" "$T/unit-tmp/banner.out" "export PONY_SESSION_FILE='/tmp/sess.output.jsonl'"
+assert_contains_fixed "banner: session file displayed" "$T/unit-tmp/banner.out" "export PONY_OUTPUT_FILE='/tmp/sess.output.jsonl'"
 assert_contains_fixed "banner: input file displayed" "$T/unit-tmp/banner.out" "export PONY_INPUT_FILE='/tmp/inp'"
 assert_contains_fixed "/vars: lists PONY_ variables in export format" "$T/unit-tmp/vars-all.out" "export PONY_MODEL='m'"
 assert_contains_fixed "/vars: accepts PONY_ prefixed key" "$T/unit-tmp/vars-key.out" "export PONY_MODEL='m'"
@@ -934,6 +934,42 @@ wait "$_u2pid"; _u2rc=$?
 assert_eq "SIGUSR2: exits 0 after immediate event poll" "0" "$_u2rc"
 assert_contains "SIGUSR2: event processed promptly" "$T/u2/out" "U2-NEW"
 assert_contains_fixed "SIGUSR2: message stored from input event" "$_u2sess" '"content":"FROM-USR2"'
+
+# ---------------------------------------------------------------------------
+section "unit: PONY_OUTPUT_FILE export and PONY_TITLE startup"
+
+mkdir -p "$T/pt/sessions" "$T/pt/tmp" "$T/pt/proj"
+cat > "$T/pt/unit.sh" <<'EOF'
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"; PN_TMP="$T/pt/tmp"
+PN_HOME="$PN_TEST_SRC"; PONY_HOME="$T/pt/home"; PONY_DATA_DIR="$T/pt/home"
+PONY_SESSIONS_DIR="$T/pt/sessions"; PN_SESSION_FILE=""
+_PN_ENV_VARS="PONY_MODEL PONY_PROVIDER"
+PONY_MODEL=m; PONY_PROVIDER=mock; PONY_VARIANT=""
+export PN_AWK PN_TMP PN_HOME PONY_HOME PONY_DATA_DIR PONY_SESSIONS_DIR
+. "$PN_TEST_SRC/lib/session.sh"
+compact_reset() { :; }; goal_load() { :; }; todos_load() { :; }
+session_new
+if [ -n "$PONY_TITLE" ] && [ "$PONY_TITLE" = "$PN_SESSION_NAME" ]; then
+	printf 'NEW_TITLE=yes\n'
+else
+	printf 'NEW_TITLE=no (title=[%s] name=[%s])\n' "$PONY_TITLE" "$PN_SESSION_NAME"
+fi
+[ "$PONY_OUTPUT_FILE" = "$PN_SESSION_FILE" ] && printf 'OUT_MATCH=yes\n' || printf 'OUT_MATCH=no\n'
+[ "$PONY_INPUT_FILE" = "${PN_SESSION_FILE%.output.jsonl}.input.jsonl" ] && printf 'IN_MATCH=yes\n' || printf 'IN_MATCH=no\n'
+case "${PONY_SESSION_FILE+x}" in x) printf 'OLD=SET\n' ;; *) printf 'OLD=UNSET\n' ;; esac
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/pt/proj"'","created":"2026-01-01T00:00:00Z","title":"Resume Title"}' '{"role":"user","content":"hi"}' > "$T/pt/sessions/abc123.output.jsonl"
+session_resume abc123
+printf 'RESUMED=[%s]\n' "$PONY_TITLE"
+EOF
+T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/pt/unit.sh" > "$T/pt/out.txt" 2>&1
+assert_contains_fixed "title: new session PONY_TITLE populated at startup" "$T/pt/out.txt" "NEW_TITLE=yes"
+assert_contains_fixed "export: PONY_OUTPUT_FILE matches session log" "$T/pt/out.txt" "OUT_MATCH=yes"
+assert_contains_fixed "export: PONY_INPUT_FILE derived next to output log" "$T/pt/out.txt" "IN_MATCH=yes"
+assert_contains_fixed "export: PONY_SESSION_FILE removed" "$T/pt/out.txt" "OLD=UNSET"
+assert_contains_fixed "title: resumed session restores PONY_TITLE" "$T/pt/out.txt" "RESUMED=[Resume Title]"
 
 # ---------------------------------------------------------------------------
 section "unit: PONY_INPUT_FILE JSONL event protocol"
@@ -4202,7 +4238,7 @@ printf 'STORE_SECRET=stored-secret\n' > "$T/env/conf/secrets/global.env"
 	PONY_HOME="$T/env/conf" PONY_DATA_DIR="$T/env/data" PONY_INPUT_FILE="$T/env/input" \
 		PONY_SESSIONS_DIR="$T/env/data/sessions" TMPDIR="$T/env/tmp" \
 		$PN_SH "$PN_TEST_SRC/bin/pony" --model cli-model --mode plan --limit 3 \
-			--exec 'printf "MODEL=%s|PROVIDER=%s|MODE=%s|READ=%s|ITER=%s|VER=%s|PID=%s|SDIR=%s|INP=%s|SFILE=%s|KEY=%s|STORE=%s\n" "$PONY_MODEL" "$PONY_PROVIDER" "$PONY_MODE" "$PONY_READ_MAX" "$PONY_MAX_ITER" "$PONY_VERSION" "$PONY_PID" "$PONY_SESSION_DIR" "$PONY_INPUT_FILE" "${PONY_SESSION_FILE:-}" "${PONY_API_KEY:-}" "${STORE_SECRET:-}"' \
+			--exec 'printf "MODEL=%s|PROVIDER=%s|MODE=%s|READ=%s|ITER=%s|VER=%s|PID=%s|SDIR=%s|INP=%s|SFILE=%s|KEY=%s|STORE=%s\n" "$PONY_MODEL" "$PONY_PROVIDER" "$PONY_MODE" "$PONY_READ_MAX" "$PONY_MAX_ITER" "$PONY_VERSION" "$PONY_PID" "$PONY_SESSION_DIR" "$PONY_INPUT_FILE" "${PONY_OUTPUT_FILE:-}" "${PONY_API_KEY:-}" "${STORE_SECRET:-}"' \
 			> "$T/env/out.txt" 2>&1
 )
 assert_eq "env: --exec exit 0" "0" "$?"
@@ -4211,7 +4247,7 @@ assert_contains "env: PONY_VERSION exported" "$T/env/out.txt" "|VER=0\\."
 assert_contains "env: PONY_PID exported" "$T/env/out.txt" "|PID=[0-9][0-9]*|"
 assert_contains_fixed "env: PONY_SESSION_DIR exported" "$T/env/out.txt" "|SDIR=$T/env/proj|"
 assert_contains_fixed "env: PONY_INPUT_FILE exported" "$T/env/out.txt" "|INP=$T/env/input|"
-assert_contains_fixed "env: PONY_SESSION_FILE exported" "$T/env/out.txt" "|SFILE=|"
+assert_contains_fixed "env: PONY_OUTPUT_FILE exported" "$T/env/out.txt" "|SFILE=|"
 if grep -qF 'KEY=sk-inline-secret' "$T/env/out.txt"; then
 	ko "env: PONY_API_KEY is not exported to children"
 else

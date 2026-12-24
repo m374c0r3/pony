@@ -24,6 +24,23 @@
 # nested includes resolve relative paths correctly. Plain `.` / `source` also
 # work (resolved against cwd) if you prefer.
 
+# _conf_canon_path PATH — canonicalize PATH into _conf_canon (dir + basename)
+# using shell parameter expansion and cd/PWD builtins; no dirname/basename forks.
+_conf_canon_path() {
+	_ccp_path=$1
+	case "$_ccp_path" in
+		*/*) _ccp_dir=${_ccp_path%/*}; _ccp_base=${_ccp_path##*/} ;;
+		*)   _ccp_dir=.; _ccp_base=$_ccp_path ;;
+	esac
+	[ -n "$_ccp_dir" ] || _ccp_dir=/
+	_ccp_old=$PWD
+	cd "$_ccp_dir" 2>/dev/null || { cd "$_ccp_old" 2>/dev/null || :; return 1; }
+	_ccp_abs=$PWD
+	cd "$_ccp_old" 2>/dev/null || :
+	_conf_canon="$_ccp_abs/$_ccp_base"
+	return 0
+}
+
 # include [FILE|DIR] — source a config file or all *.sh of a directory.
 include() {
 	case "$1" in
@@ -49,11 +66,11 @@ include() {
 
 	# canonical path for cycle detection (also handles aliases like ./x and
 	# dir/../x); directory and basename canonicalization needs no readlink -f
-	_inc_dir=$(cd "$(dirname "$_inc_path")" 2>/dev/null && pwd) || {
+	_conf_canon_path "$_inc_path" || {
 		pn_warn "include: cannot resolve: $_inc_path"
 		return 1
 	}
-	_inc_canon="$_inc_dir/$(basename "$_inc_path")"
+	_inc_canon=$_conf_canon
 	case "$_PN_CONF_VISITED" in
 		*"$PN_NL$_inc_canon$PN_NL"*) return 0 ;;
 	esac
@@ -63,7 +80,10 @@ include() {
 	# are restored automatically on return and are not clobbered by recursive
 	# include calls (unlike global _prev_dir/_prev_file variables).
 	set -- "$1" "${PONY_CONF_DIR:-}" "${PONY_CONF_FILE:-}" "$_inc_canon"
-	PONY_CONF_DIR=$(dirname "$4")
+	case "$4" in
+		*/*) PONY_CONF_DIR=${4%/*}; [ -n "$PONY_CONF_DIR" ] || PONY_CONF_DIR=/ ;;
+		*)   PONY_CONF_DIR=. ;;
+	esac
 	PONY_CONF_FILE=$4
 	# shellcheck disable=SC1090
 	. "$4"
@@ -78,11 +98,16 @@ source_conf() { include "$1"; }
 # source one top-level config file with its dir set.
 _conf_source() { # FILE
 	[ -f "$1" ] || return 0
-	set -- "$1" "${PONY_CONF_DIR:-}" "${PONY_CONF_FILE:-}"
-	PONY_CONF_DIR=$(cd "$(dirname "$1")" 2>/dev/null && pwd)
-	PONY_CONF_FILE=$1
+	_conf_canon_path "$1" || return 0
+	_inc_canon=$_conf_canon
+	set -- "$1" "${PONY_CONF_DIR:-}" "${PONY_CONF_FILE:-}" "$_inc_canon"
+	case "$4" in
+		*/*) PONY_CONF_DIR=${4%/*}; [ -n "$PONY_CONF_DIR" ] || PONY_CONF_DIR=/ ;;
+		*)   PONY_CONF_DIR=. ;;
+	esac
+	PONY_CONF_FILE=$4
 	# shellcheck disable=SC1090
-	. "$1"
+	. "$4"
 	PONY_CONF_DIR=$2
 	PONY_CONF_FILE=$3
 }
@@ -197,13 +222,19 @@ config_defaults() {
 	: "${PONY_WEBSEARCH_TIMEOUT:=30}"    # seconds
 	: "${PONY_WEBSEARCH_MAX_BYTES:=1048576}" # max raw HTML downloaded for search
 	if [ -z "${PONY_SECRETS_DIR:-}" ]; then
-		if [ -d "$PONY_HOME/secrets" ] && [ -n "$(ls -A "$PONY_HOME/secrets" 2>/dev/null)" ]; then
-			PONY_SECRETS_DIR="$PONY_HOME/secrets"
-		elif [ -d "$PONY_DATA_DIR/secrets" ] && [ -n "$(ls -A "$PONY_DATA_DIR/secrets" 2>/dev/null)" ]; then
-			PONY_SECRETS_DIR="$PONY_DATA_DIR/secrets"
-		else
-			PONY_SECRETS_DIR="$PONY_HOME/secrets"
-		fi
+		PONY_SECRETS_DIR="$PONY_HOME/secrets"
+		for _sec_d in "$PONY_HOME/secrets" "$PONY_DATA_DIR/secrets"; do
+			[ -d "$_sec_d" ] || continue
+			_sec_has=0
+			for _sec_f in "$_sec_d"/* "$_sec_d"/.*; do
+				case "${_sec_f##*/}" in . | ..) continue ;; esac
+				[ -e "$_sec_f" ] && { _sec_has=1; break; }
+			done
+			if [ "$_sec_has" = 1 ]; then
+				PONY_SECRETS_DIR=$_sec_d
+				break
+			fi
+		done
 	fi
 	: "${PONY_BG_DIR:=$PONY_DATA_DIR/bg}" # background/deferred job records
 	: "${PONY_BG_OUTPUT_MAX:=8192}"      # max background output in notification
@@ -526,8 +557,15 @@ config_load() {
 	# 7. tools selection + schemas; hook_init may register more tools
 	tools_finalize
 	if command -v hook_init >/dev/null 2>&1; then
+		_cfg_rev=${PN_TOOLS_REV:-0}
+		_cfg_mode=${PONY_MODE:-}
+		_cfg_en=${PONY_TOOLS_ENABLE:-}
+		_cfg_dis=${PONY_TOOLS_DISABLE:-}
 		hook_init
-		tools_finalize
+		if [ "${PN_TOOLS_REV:-0}" != "$_cfg_rev" ] || [ "${PONY_MODE:-}" != "$_cfg_mode" ] || \
+			[ "${PONY_TOOLS_ENABLE:-}" != "$_cfg_en" ] || [ "${PONY_TOOLS_DISABLE:-}" != "$_cfg_dis" ]; then
+			tools_finalize
+		fi
 	fi
 	command -v skills_scan >/dev/null 2>&1 && skills_scan
 	pn_export_pony_env

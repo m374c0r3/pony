@@ -8,8 +8,19 @@
 # cannot trap Ctrl-C / kill -INT sent to PONY_PID).
 pn_restore_sigint() {
 	[ -r "/proc/$$/status" ] || return 0
-	_psi_ign=$(sed -n 's/^SigIgn:[[:space:]]*//p' "/proc/$$/status" 2>/dev/null)
-	_psi_last=$(printf '%s' "$_psi_ign" | sed 's/.*\(.\)$/\1/')
+	_psi_ign=""
+	while IFS= read -r _psi_l; do
+		case "$_psi_l" in
+			SigIgn:*) _psi_ign=${_psi_l#SigIgn:} ;;
+		esac
+	done < "/proc/$$/status" 2>/dev/null
+	while :; do
+		case "$_psi_ign" in
+			[[:space:]]*) _psi_ign=${_psi_ign#?} ;;
+			*) break ;;
+		esac
+	done
+	_psi_last=${_psi_ign#"${_psi_ign%?}"}
 	case "$_psi_last" in
 		[2367ABEFabef]) ;;
 		*) return 0 ;;
@@ -21,9 +32,12 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.41.1"
+PN_VERSION="0.42.0"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
+case "${1:-}" in
+	--version) printf 'pony %s\n' "$PN_VERSION"; exit 0 ;;
+esac
 
 # ---------------------------------------------------------------------------
 # locate PN_HOME (follow symlinks, like readlink -f, portably)
@@ -31,24 +45,42 @@ PONY_PID="$$"
 pn_resolve_home() {
 	_src=$0
 	case "$_src" in
-	*\ /*) ;;
-	*)     _src=$(command -v -- "$0" 2>/dev/null) || _src=$0 ;;
+		*/*) ;;
+		*)   _src=$(command -v -- "$0" 2>/dev/null) || _src=$0 ;;
 	esac
 	_i=0
 	while [ -L "$_src" ] && [ "$_i" -lt 16 ]; do
 		_tgt=$(readlink "$_src" 2>/dev/null) || break
 		case "$_tgt" in
-		/*)   _src=$_tgt ;;
-		*)    _src=$(dirname "$_src")/$_tgt ;;
+			/*) _src=$_tgt ;;
+			*)  case "$_src" in
+					*/*) _src=${_src%/*}/$_tgt ;;
+					*)   _src=$_tgt ;;
+				esac
+				;;
 		esac
 		_i=$((_i + 1))
 	done
-	_dir=$(dirname "$_src")
-	_dir=$(cd "$_dir" 2>/dev/null && pwd) || return 1
-	printf '%s' "$(cd "$_dir/.." && pwd)"
+	case "$_src" in
+		*/*) _dir=${_src%/*} ;;
+		*)   _dir=. ;;
+	esac
+	[ -n "$_dir" ] || _dir=/
+	_old_pwd=$PWD
+	cd "$_dir" 2>/dev/null || { cd "$_old_pwd" 2>/dev/null || :; return 1; }
+	case "$PWD" in
+		*/*) _up=${PWD%/*} ;;
+		*)   _up=/ ;;
+	esac
+	[ -n "$_up" ] || _up=/
+	cd "$_up" 2>/dev/null || { cd "$_old_pwd" 2>/dev/null || :; return 1; }
+	PN_HOME=$PWD
+	cd "$_old_pwd" 2>/dev/null || :
+	return 0
 }
 
-PN_HOME=$(pn_resolve_home) || PN_HOME=""
+PN_HOME=""
+pn_resolve_home || PN_HOME=""
 if [ -z "$PN_HOME" ]; then
 	printf '%s\n' "pony: cannot resolve home" >&2
 	exit 1
@@ -262,11 +294,13 @@ PN_TMP=$(mktemp -d "${TMPDIR:-/tmp}/pony.XXXXXX") || \
 : > "$PN_TMP/mock_turn"
 printf '0\n' > "$PN_TMP/context_tokens"
 trap 'session_pid_unregister 2>/dev/null; pn_cleanup' EXIT
-trap 'PN_INTERRUPTED=1' INT
+PN_POLL_PID=""
+PN_POLL_WAKE=0
+trap 'PN_INTERRUPTED=1; PN_POLL_WAKE=1; [ -n "${PN_POLL_PID:-}" ] && kill "$PN_POLL_PID" 2>/dev/null' INT
 PN_SIGNAL_USR1=0
 PN_SIGNAL_USR2=0
-trap 'PN_SIGNAL_USR1=1; : > "$PN_TMP/sig.usr1"' USR1
-trap 'if [ -f "$PN_TMP/sse.done" ]; then :; else PN_SIGNAL_USR2=1; : > "$PN_TMP/sig.usr2"; fi' USR2
+trap 'PN_SIGNAL_USR1=1; : > "$PN_TMP/sig.usr1"; PN_POLL_WAKE=1; [ -n "${PN_POLL_PID:-}" ] && kill "$PN_POLL_PID" 2>/dev/null' USR1
+trap 'if [ -f "$PN_TMP/sse.done" ]; then :; else PN_SIGNAL_USR2=1; : > "$PN_TMP/sig.usr2"; fi; PN_POLL_WAKE=1; [ -n "${PN_POLL_PID:-}" ] && kill "$PN_POLL_PID" 2>/dev/null' USR2
 
 # ---------------------------------------------------------------------------
 # config
@@ -307,7 +341,10 @@ if [ -n "${PN_DO_INIT:-}" ]; then
 		chmod 700 "$_init_dir" 2>/dev/null || :
 	done
 	if [ -n "${PONY_HISTORY_FILE:-}" ]; then
-		_init_hist_dir=$(dirname "$PONY_HISTORY_FILE")
+		case "$PONY_HISTORY_FILE" in
+			*/*) _init_hist_dir=${PONY_HISTORY_FILE%/*}; [ -n "$_init_hist_dir" ] || _init_hist_dir=/ ;;
+			*)   _init_hist_dir=. ;;
+		esac
 		( umask 077 && mkdir -p "$_init_hist_dir" ) 2>/dev/null || \
 			pn_die "cannot create history dir: $_init_hist_dir"
 		chmod 700 "$_init_hist_dir" 2>/dev/null || :
@@ -404,6 +441,7 @@ if [ -n "$PN_SESSION_ARG" ]; then
 elif [ -n "${PN_NO_SESSION:-}" ] || \
 	{ [ -n "${PN_BTW_ARG:-}" ] && [ -z "${PN_GOAL_ARG:-}" ] && [ -z "${PN_RENAME_SET:-}" ]; }; then
 	PN_SESSION_NAME="ephemeral"
+	PONY_TITLE=$PN_SESSION_NAME
 	PN_SESSION_FILE=""
 	: > "$PN_TMP/messages.jsonl"
 	compact_reset

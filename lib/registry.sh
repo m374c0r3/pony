@@ -102,29 +102,23 @@ model_modalities() {
 		\{*)
 			# opencode-style capabilities object:
 			#   {"input":["text","image"],"output":["text"]}
-			_mm_in_norm=$(_model_modality_json_list "$_mm_in" input)
-			case "${3:-}" in
-				'') _mm_out_norm=$(_model_modality_json_list "$_mm_in" output) ;;
-				\{*) _mm_out_norm=$(_model_modality_json_list "$3" output) ;;
-				*) _mm_out_norm=$(_model_modality_norm "$3") ;;
-			esac
+			_mm_in_raw=$(_model_modality_json_list "$_mm_in" input)
 			;;
-		*)
-			_mm_in_norm=$(_model_modality_norm "$_mm_in") || {
-				pn_warn "model_modalities: invalid input modalities: $_mm_in"
-				return 1
-			}
-			case "${3:-}" in
-				'') _mm_out_norm=text ;;
-				\{*) _mm_out_norm=$(_model_modality_json_list "$3" output) ;;
-				*) _mm_out_norm=$(_model_modality_norm "$3") ;;
-			esac
-			;;
+		*) _mm_in_raw=$_mm_in ;;
 	esac
-	_mm_out_norm=$(printf '%s' "${_mm_out_norm:-text}" | tr -d ' \t')
-	_mm_in_norm=$(printf '%s' "${_mm_in_norm:-}" | tr -d ' \t')
-	_mm_out_norm=$(_model_modality_norm "$_mm_out_norm" 2>/dev/null) || _mm_out_norm=""
-	_mm_in_norm=$(_model_modality_norm "$_mm_in_norm" 2>/dev/null) || _mm_in_norm=""
+	case "${3:-}" in
+		'')
+			if [ "${_mm_in#\{}" != "$_mm_in" ]; then
+				_mm_out_raw=$(_model_modality_json_list "$_mm_in" output)
+			else
+				_mm_out_raw=text
+			fi
+			;;
+		\{*) _mm_out_raw=$(_model_modality_json_list "$3" output) ;;
+		*) _mm_out_raw=$3 ;;
+	esac
+	_mm_in_norm=$(_model_modality_norm "$_mm_in_raw" 2>/dev/null) || _mm_in_norm=""
+	_mm_out_norm=$(_model_modality_norm "$_mm_out_raw" 2>/dev/null) || _mm_out_norm=""
 	[ -n "$_mm_out_norm" ] || _mm_out_norm=text
 	if [ -z "$_mm_in_norm" ] || [ -z "$_mm_out_norm" ]; then
 		pn_warn "model_modalities: empty or invalid modality list"
@@ -139,13 +133,15 @@ model_capabilities() { model_modalities "$@"; }
 
 model_modalities_input() {
 	_mmi_model=${1:-}
-	if [ -n "$_mmi_model" ] && [ -f "$PN_TMP/modalities.tsv" ]; then
-		if _mmi_v=$(pn_reg_get "$PN_TMP/modalities.tsv" "$_mmi_model" 2); then
-			printf '%s' "$_mmi_v"
-			return 0
-		fi
+	if [ -n "$_mmi_model" ] && pn_reg_row "$PN_TMP/modalities.tsv" "$_mmi_model"; then
+		pn_tsv_col "$PN_REG_ROW" 2
+		printf '%s' "$PN_TSV_VAL"
+		return 0
 	fi
 	_mmi_raw=${PONY_MODEL_INPUT_MODALITIES:-text,image}
+	case "$_mmi_raw" in
+		text,image) printf 'text,image'; return 0 ;;
+	esac
 	if _mmi_norm=$(_model_modality_norm "$_mmi_raw" 2>/dev/null) && [ -n "$_mmi_norm" ]; then
 		printf '%s' "$_mmi_norm"
 	else
@@ -179,10 +175,11 @@ config_apply_provider() {
 	_cp_base=""
 	_cp_key=""
 	_cp_tmo=0
-	if _cp_kind=$(pn_reg_get "$PN_TMP/provreg" "$_cp_name" 2); then
-		_cp_base=$(pn_reg_get "$PN_TMP/provreg" "$_cp_name" 3)
-		_cp_key=$(pn_reg_get "$PN_TMP/provreg" "$_cp_name" 4)
-		_cp_tmo=$(pn_reg_get "$PN_TMP/provreg" "$_cp_name" 5)
+	if pn_reg_row "$PN_TMP/provreg" "$_cp_name"; then
+		pn_tsv_col "$PN_REG_ROW" 2; _cp_kind=$PN_TSV_VAL
+		pn_tsv_col "$PN_REG_ROW" 3; _cp_base=$PN_TSV_VAL
+		pn_tsv_col "$PN_REG_ROW" 4; _cp_key=$PN_TSV_VAL
+		pn_tsv_col "$PN_REG_ROW" 5; _cp_tmo=$PN_TSV_VAL
 	else
 		case "$_cp_name" in
 			openai | anthropic | mock) _cp_kind=$_cp_name ;;
@@ -220,11 +217,11 @@ config_apply_model() {
 	_cm_wire=""
 	_cm_ctx=0
 	_cm_out=0
-	if pn_reg_get "$PN_TMP/modelreg" "$_cm_name" 1 >/dev/null; then
-		PN_MODEL_PROVIDER=$(pn_reg_get "$PN_TMP/modelreg" "$_cm_name" 2)
-		_cm_wire=$(pn_reg_get "$PN_TMP/modelreg" "$_cm_name" 3)
-		_cm_ctx=$(pn_reg_get "$PN_TMP/modelreg" "$_cm_name" 4)
-		_cm_out=$(pn_reg_get "$PN_TMP/modelreg" "$_cm_name" 5)
+	if pn_reg_row "$PN_TMP/modelreg" "$_cm_name"; then
+		pn_tsv_col "$PN_REG_ROW" 2; PN_MODEL_PROVIDER=$PN_TSV_VAL
+		pn_tsv_col "$PN_REG_ROW" 3; _cm_wire=$PN_TSV_VAL
+		pn_tsv_col "$PN_REG_ROW" 4; _cm_ctx=$PN_TSV_VAL
+		pn_tsv_col "$PN_REG_ROW" 5; _cm_out=$PN_TSV_VAL
 	fi
 	PONY_MODEL=$_cm_name
 	PN_MODEL_WIRE=${_cm_wire:-$PONY_MODEL}
@@ -317,9 +314,39 @@ config_first_model() {
 	_models_sorted | LC_ALL=C awk -F "$PN_TAB" 'NR == 1 { print $1; found = 1; exit } END { exit !found }'
 }
 
-# config_first_variant MODEL — first variant in sorted variant order.
+# config_first_variant MODEL — first variant in sorted variant order (standard
+# effort variants first; shell-only fast path avoids spawning awk at startup).
 config_first_variant() {
-	model_variant_ids "${1:-$PONY_MODEL}" | LC_ALL=C awk 'NR == 1 { print; found = 1; exit } END { exit !found }'
+	_cfv_model=${1:-$PONY_MODEL}
+	[ -f "$PN_TMP/modeltune.tsv" ] || return 1
+	_cfv_best=""
+	_cfv_rank=99
+	_cfv_custom=0
+	while IFS="$PN_TAB" read -r _cfv_m _cfv_v _cfv_k _cfv_j || [ -n "$_cfv_m" ]; do
+		[ "$_cfv_m" = "$_cfv_model" ] || continue
+		case "$_cfv_v" in "" | -) continue ;; esac
+		case "$_cfv_v" in
+			low) _cfv_r=1 ;;
+			medium) _cfv_r=2 ;;
+			high) _cfv_r=3 ;;
+			xhigh) _cfv_r=4 ;;
+			off) _cfv_r=5 ;;
+			*) _cfv_r=10 ;;
+		esac
+		if [ "$_cfv_r" -lt "$_cfv_rank" ]; then
+			_cfv_rank=$_cfv_r
+			_cfv_best=$_cfv_v
+		fi
+		[ "$_cfv_r" -eq 10 ] && _cfv_custom=1
+	done < "$PN_TMP/modeltune.tsv"
+	if [ "$_cfv_rank" -lt 10 ]; then
+		printf '%s' "$_cfv_best"
+		return 0
+	fi
+	[ "$_cfv_custom" = 1 ] || return 1
+	_cfv_out=$(model_variant_ids "$_cfv_model" | LC_ALL=C awk 'NR == 1 { print; found = 1; exit } END { exit !found }') || return 1
+	[ -n "$_cfv_out" ] || return 1
+	printf '%s' "$_cfv_out"
 }
 
 # config_prepare_new_session — defaults for a freshly created session:
@@ -327,7 +354,7 @@ config_first_variant() {
 # built-in default) and the first variant when the model defines variants.
 config_prepare_new_session() {
 	if [ "${PONY_MODEL:-gpt-4o-mini}" = "gpt-4o-mini" ] && [ -s "$PN_TMP/modelreg" ]; then
-		if ! pn_reg_get "$PN_TMP/modelreg" "gpt-4o-mini" 1 >/dev/null 2>&1; then
+		if ! pn_reg_row "$PN_TMP/modelreg" "gpt-4o-mini"; then
 			_cpn_model=$(config_first_model 2>/dev/null) || _cpn_model=""
 			if [ -n "$_cpn_model" ]; then
 				config_apply_model "$_cpn_model" 2>/dev/null || :
@@ -523,13 +550,15 @@ model_variant_ids() {
 	' "$PN_TMP/modeltune.tsv" 2>/dev/null
 }
 
-# model_has_variant MODEL VARIANT
+# model_has_variant MODEL VARIANT (pure shell; hot on startup/resume)
 model_has_variant() {
 	[ -f "$PN_TMP/modeltune.tsv" ] || return 1
-	LC_ALL=C awk -F "$PN_TAB" -v m="${1:-}" -v v="${2:-}" '
-		$1 == m && $2 == v { found = 1; exit }
-		END { exit !found }
-	' "$PN_TMP/modeltune.tsv" 2>/dev/null
+	_mhv_m=$1
+	_mhv_v=$2
+	while IFS="$PN_TAB" read -r _mhv_1 _mhv_2 _mhv_rest || [ -n "$_mhv_1" ]; do
+		[ "$_mhv_1" = "$_mhv_m" ] && [ "$_mhv_2" = "$_mhv_v" ] && return 0
+	done < "$PN_TMP/modeltune.tsv"
+	return 1
 }
 
 # model_params_write OUTFILE — write merged wire-ready params JSON for the
@@ -540,11 +569,15 @@ model_params_write() {
 		printf '{}\n' > "$_mpw_out"
 		return 0
 	fi
+	case "${PN_PROVIDER_KIND:-${PONY_PROVIDER:-openai}}" in
+		anthropic) _mpw_format=anthropic ;;
+		*) _mpw_format=openai ;;
+	esac
 	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/model-params.awk" \
 		-v TUNE="$PN_TMP/modeltune.tsv" \
 		-v MODEL="${PONY_MODEL:-}" \
 		-v VARIANT="${PONY_VARIANT:-}" \
-		-v FORMAT="$(llm_flavor 2>/dev/null || printf 'openai')" \
+		-v FORMAT="$_mpw_format" \
 		> "$_mpw_out"
 }
 

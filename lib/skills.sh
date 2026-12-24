@@ -39,7 +39,7 @@ skills_scan() {
 		set -f
 		for _sd_extra in $PONY_SKILLS_DIRS; do
 			case "$_sd_extra" in
-				"~/"*) _sd_extra="${HOME:-}/$(printf '%s' "$_sd_extra" | sed 's#^~/\(.*\)#\1#')" ;;
+				"~/"*) _sd_extra="${HOME:-}/${_sd_extra#\~/}" ;;
 			esac
 			_skills_add_dir "$_sd_extra"
 		done
@@ -64,7 +64,8 @@ _skills_scan_dir() {
 	if [ "$_sd_depth" -eq 1 ]; then
 		for _sd_f in "$_sd_d"/*.md; do
 			[ -f "$_sd_f" ] || continue
-			_sd_id=$(basename "$_sd_f" .md)
+			_sd_id=${_sd_f##*/}
+			_sd_id=${_sd_id%.md}
 			case "$_sd_id" in
 				README | README.*) continue ;;
 			esac
@@ -74,7 +75,7 @@ _skills_scan_dir() {
 	for _sd_sub in "$_sd_d"/*/; do
 		[ -d "$_sd_sub" ] || continue
 		_sd_path=${_sd_sub%/}
-		_sd_id=$(basename "$_sd_path")
+		_sd_id=${_sd_path##*/}
 		case "$_sd_id" in
 			.* | node_modules) continue ;;
 		esac
@@ -127,18 +128,25 @@ _skill_lookup() {
 			fi
 			;;
 	esac
-	_skl_path=$(pn_reg_get "$PN_TMP/skills.tsv" "$_skl_id" 4) || {
+	pn_reg_row "$PN_TMP/skills.tsv" "$_skl_id" || {
 		pn_warn "skill not found: $_skl_id"
 		return 1
 	}
+	pn_tsv_col "$PN_REG_ROW" 4
+	_skl_path=$PN_TSV_VAL
 	return 0
 }
 
 # _skill_root PATH — skill base directory for directory skills (SKILL.md), or
 # empty for legacy flat <id>.md files.
 _skill_root() {
-	case "$(basename "$1")" in
-		SKILL.md) dirname "$1" ;;
+	case "${1##*/}" in
+		SKILL.md)
+			case "$1" in
+				*/*) printf '%s' "${1%/*}" ;;
+				*)   printf '.' ;;
+			esac
+			;;
 		*) printf '' ;;
 	esac
 }
@@ -193,8 +201,9 @@ _skill_resource_path() {
 	_skrp_full="$_skrp_root/$_skrp_rel"
 	[ -f "$_skrp_full" ] || return 1
 	[ -L "$_skrp_full" ] && return 1
+	pn_path_dir "$_skrp_full"; _skrp_pdir=$PN_DIR
 	_skrp_root_real=$(cd "$_skrp_root" 2>/dev/null && pwd -P) || return 1
-	_skrp_parent_real=$(cd "$(dirname "$_skrp_full")" 2>/dev/null && pwd -P) || return 1
+	_skrp_parent_real=$(cd "$_skrp_pdir" 2>/dev/null && pwd -P) || return 1
 	case "$_skrp_parent_real" in
 		"$_skrp_root_real" | "$_skrp_root_real"/*) ;;
 		*) return 1 ;;
@@ -219,7 +228,7 @@ skills_prompt() {
 	[ -s "$PN_TMP/skills.tsv" ] || return 0
 	printf '\n\n## Skills\n\n'
 	printf 'Available skills (call the `skill` tool with {"id":"<id>"} to load SKILL.md when a task matches; use action "list"/"read"/"run" for bundled resources only when needed):\n\n'
-	_skills_sorted | while IFS="$PN_TAB" read -r _sp_id _sp_name _sp_desc _sp_path; do
+	while IFS="$PN_TAB" read -r _sp_id _sp_name _sp_desc _sp_path; do
 		[ -n "$_sp_id" ] || continue
 		printf '%s' "- $_sp_id"
 		if [ -n "$_sp_name" ] && [ "$_sp_name" != "$_sp_id" ]; then
@@ -229,7 +238,7 @@ skills_prompt() {
 			printf ': %s' "$_sp_desc"
 		fi
 		printf '\n'
-	done
+	done < "$PN_TMP/skills.tsv"
 }
 
 # skill_get ID — level 2: print skill header + body + resource names.
@@ -237,7 +246,7 @@ skill_get() {
 	_skill_lookup "$1" || return 1
 	_sg_id=$_skl_id
 	_sg_path=$_skl_path
-	_sg_dir=$(dirname "$_sg_path")
+	pn_path_dir "$_sg_path"; _sg_dir=$PN_DIR
 	_sg_root=$(_skill_root "$_sg_path")
 	printf 'Skill: %s\nPath: %s\nDirectory: %s\n\n' "$_sg_id" "$_sg_path" "$_sg_dir"
 	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/skill-parse.awk" \
@@ -269,8 +278,7 @@ skill_read() {
 	}
 	_skrd_max="${PONY_SKILL_RESOURCE_MAX:-${PONY_READ_MAX:-262144}}"
 	case "$_skrd_max" in '' | *[!0-9]* | 0) _skrd_max=262144 ;; esac
-	_skrd_sz=$(wc -c < "$_skrd_path" 2>/dev/null | tr -d ' ')
-	case "$_skrd_sz" in '' | *[!0-9]*) _skrd_sz=0 ;; esac
+	pn_file_size "$_skrd_path"; _skrd_sz=$PN_SIZE
 	printf 'Skill resource: %s\nPath: %s\n\n' "$_skrd_rel" "$_skrd_path"
 	head -c "$_skrd_max" "$_skrd_path" 2>/dev/null
 	if [ "$_skrd_sz" -gt "$_skrd_max" ]; then
@@ -328,8 +336,7 @@ skill_run() {
 	_skrun_max="${PONY_EXEC_MAX:-262144}"
 	case "$_skrun_max" in '' | *[!0-9]* | 0) _skrun_max=262144 ;; esac
 	head -c "$_skrun_max" "$_skrun_out" 2>/dev/null
-	_skrun_sz=$(wc -c < "$_skrun_out" 2>/dev/null | tr -d ' ')
-	case "$_skrun_sz" in '' | *[!0-9]*) _skrun_sz=0 ;; esac
+	pn_file_size "$_skrun_out"; _skrun_sz=$PN_SIZE
 	if [ "$_skrun_sz" -gt "$_skrun_max" ]; then
 		printf '\n... [truncated: %s bytes total]\n' "$_skrun_sz"
 	fi

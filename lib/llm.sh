@@ -62,8 +62,12 @@ llm_key() {
 
 # llm_mode_prompt — append the active-mode prompt (plan mode is read-only).
 llm_mode_prompt() {
-	_mpf=$(mode_prompt_file)
-	if [ -n "$_mpf" ]; then
+	case "${PONY_MODE:-build}" in
+		plan) _mpf="${PONY_PLAN_PROMPT_FILE:-$PN_HOME/prompts/plan.md}" ;;
+		btw)  _mpf="${PONY_BTW_PROMPT_FILE:-$PN_HOME/prompts/btw.md}" ;;
+		*) return 0 ;;
+	esac
+	if [ -f "$_mpf" ]; then
 		printf '\n\n'
 		cat "$_mpf"
 	fi
@@ -154,7 +158,7 @@ llm_system_prompt() {
 	_ag_max="${PONY_AGENTS_MAX:-32768}"
 	for _ag in "${PONY_HOME:-}/AGENTS.md" "./AGENTS.md"; do
 		[ -f "$_ag" ] || continue
-		_ag_sz=$(wc -c < "$_ag" | tr -d ' ')
+		pn_file_size "$_ag"; _ag_sz=$PN_SIZE
 		printf '\n\n## Instructions from %s\n\n' "$_ag"
 		head -c "$_ag_max" "$_ag"
 		if [ "$_ag_sz" -gt "$_ag_max" ] 2>/dev/null; then
@@ -185,23 +189,27 @@ llm_build_request() {
 		llm_system_prompt > "$_req_sys_file"
 	fi
 	_req_model="${PN_REQ_MODEL:-${PN_MODEL_WIRE:-$PONY_MODEL}}"
+	case "${PN_PROVIDER_KIND:-${PONY_PROVIDER:-openai}}" in
+		anthropic) _req_flavor=anthropic ;;
+		*) _req_flavor=openai ;;
+	esac
 	# Explicit output limit (one-shot override, PONY_MAX_TOKENS_OUT or the
 	# deprecated PONY_MAX_TOKENS alias) takes precedence over model params.
 	_req_max=""
 	_req_force=0
 	if [ -n "${PN_REQ_MAX_TOKENS:-}" ]; then
-		_m=$(pn_limit_num "$PN_REQ_MAX_TOKENS")
-		if [ "$_m" -gt 0 ]; then _req_max=$_m; _req_force=1; fi
+		pn_limit_num_set "$PN_REQ_MAX_TOKENS"
+		if [ "$PN_LIMIT_NUM" -gt 0 ]; then _req_max=$PN_LIMIT_NUM; _req_force=1; fi
 	fi
 	if [ "$_req_force" = 0 ]; then
-		_m=$(pn_limit_num "${PONY_MAX_TOKENS_OUT:-off}")
-		if [ "$_m" -gt 0 ]; then _req_max=$_m; _req_force=1; fi
+		pn_limit_num_set "${PONY_MAX_TOKENS_OUT:-off}"
+		if [ "$PN_LIMIT_NUM" -gt 0 ]; then _req_max=$PN_LIMIT_NUM; _req_force=1; fi
 	fi
 	if [ "$_req_force" = 0 ]; then
-		_m=$(pn_limit_num "${PONY_MAX_TOKENS:-off}")
-		if [ "$_m" -gt 0 ]; then _req_max=$_m; _req_force=1; fi
+		pn_limit_num_set "${PONY_MAX_TOKENS:-off}"
+		if [ "$PN_LIMIT_NUM" -gt 0 ]; then _req_max=$PN_LIMIT_NUM; _req_force=1; fi
 	fi
-	if [ "$_req_force" = 0 ] && [ "$(llm_flavor)" = anthropic ]; then
+	if [ "$_req_force" = 0 ] && [ "$_req_flavor" = anthropic ]; then
 		_req_max=8192
 	fi
 	model_params_write "$PN_TMP/params.json" 2>/dev/null || printf '{}\n' > "$PN_TMP/params.json"
@@ -212,7 +220,7 @@ llm_build_request() {
 	fi
 	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/build-request.awk" \
 		-v MODEL="$_req_model" \
-		-v FORMAT="$(llm_flavor)" \
+		-v FORMAT="$_req_flavor" \
 		-v MAX_TOKENS="$_req_max" \
 		-v FORCE_MAX="$_req_force" \
 		-v TOOLS_FILE="$_req_tools" \
@@ -220,14 +228,17 @@ llm_build_request() {
 		-v PARAMS_FILE="$PN_TMP/params.json" \
 		-v MEDIA_MAP="$_media_map" \
 		"$_req_msgs" > "$PN_TMP/req.json"
-	pn_debug "request built: $(wc -c < "$PN_TMP/req.json") bytes, model=$_req_model"
+	if [ -n "${PONY_DEBUG:-}" ]; then
+		pn_file_size "$PN_TMP/req.json"
+		pn_debug "request built: $PN_SIZE bytes, model=$_req_model"
+	fi
 }
 
 # llm_parse — pipe a raw SSE stream into the provider parser.
 PN_HAVE_FFLUSH=""
 llm_have_fflush() {
-	[ -z "$PN_HAVE_FFLUSH" ] || return 0
-	if awk 'BEGIN{fflush("")}' 2>/dev/null; then
+	[ -n "$PN_HAVE_FFLUSH" ] && return 0
+	if LC_ALL=C awk 'BEGIN{fflush("")}' >/dev/null 2>&1; then
 		PN_HAVE_FFLUSH=1
 	else
 		PN_HAVE_FFLUSH=0
@@ -242,20 +253,42 @@ PN_AWK_CMD=""
 PN_AWK_CMD_SET=""
 llm_awk_cmd() {
 	[ -z "$PN_AWK_CMD_SET" ] || return 0
-	if awk -W interactive 'BEGIN{}' 2>/dev/null && \
-		! awk -W interactive 'BEGIN{}' 2>&1 | grep -q 'ignored'; then
-		PN_AWK_CMD="awk -W interactive"
-	elif pn_have stdbuf && awk --version 2>/dev/null | grep -qi 'GNU Awk'; then
-		PN_AWK_CMD="stdbuf -i0 -o0 awk"
-	else
-		PN_AWK_CMD="awk"
-	fi
+	# Probe once per process in the parent shell; subshells inherit the result.
+	_lea_tmp="${PN_TMP:-/tmp}/awk.probe.$$"
+	LC_ALL=C awk --version > "$_lea_tmp" 2>&1 || :
+	_lea_ver=""
+	IFS= read -r _lea_ver < "$_lea_tmp" 2>/dev/null || :
+	case "$_lea_ver" in
+		*'GNU Awk'*)
+			# gawk always supports fflush; avoid a separate probe process.
+			[ -n "$PN_HAVE_FFLUSH" ] || PN_HAVE_FFLUSH=1
+			if pn_have stdbuf; then
+				PN_AWK_CMD="stdbuf -i0 -o0 awk"
+			else
+				PN_AWK_CMD="awk"
+			fi
+			;;
+		*)
+			LC_ALL=C awk -W interactive 'BEGIN{}' > "$_lea_tmp" 2>&1 || :
+			_lea_out=""
+			while IFS= read -r _lea_l || [ -n "$_lea_l" ]; do
+				_lea_out="$_lea_out $_lea_l"
+			done < "$_lea_tmp"
+			case "$_lea_out" in
+				*ignored* | *unrecognized* | *unknown* | *illegal*) PN_AWK_CMD="awk" ;;
+				*) PN_AWK_CMD="awk -W interactive" ;;
+			esac
+			;;
+	esac
+	rm -f "$_lea_tmp" 2>/dev/null || :
 	PN_AWK_CMD_SET=1
 }
 
 llm_parse() {
-	llm_have_fflush
+	_lp_bg=0
+	[ "${1:-}" = bg ] && _lp_bg=1
 	llm_awk_cmd
+	llm_have_fflush
 	_live=${PN_LIVE:-1}
 	_rawout=0
 	if pn_is_raw; then
@@ -271,8 +304,33 @@ llm_parse() {
 		_th_open=$PN_C_DIM
 		_th_close=$PN_C_RESET
 	fi
+	case "${PN_PROVIDER_KIND:-${PONY_PROVIDER:-openai}}" in
+		anthropic) _lp_parser=$PN_AWK/sse-anthropic.awk ;;
+		*) _lp_parser=$PN_AWK/sse-openai.awk ;;
+	esac
+	if [ "$_lp_bg" = 1 ]; then
+		# Background parser: exec awk directly so no wrapper shell lingers
+		# during the stream; awk writes sse.done/sse.rc and signals USR2.
+		# shellcheck disable=SC2086
+		exec $PN_AWK_CMD -f "$PN_AWK/jsonlib.awk" -f "$_lp_parser" \
+			-v OUT_CONTENT="$PN_TMP/content.txt" \
+			-v OUT_THINK="$PN_TMP/thinking.txt" \
+			-v OUT_TOOLS="$PN_TMP/toolcalls.jsonl" \
+			-v OUT_FINISH="$PN_TMP/finish.txt" \
+			-v OUT_USAGE="$PN_TMP/usage.txt" \
+			-v OUT_RAW="$PN_TMP/sse.raw" \
+			-v LIVE="$_live" \
+			-v RAWOUT="$_rawout" \
+			-v FLUSH="$PN_HAVE_FFLUSH" \
+			-v THINK_OPEN="$_th_open" \
+			-v THINK_CLOSE="$_th_close" \
+			-v OUT_DONE="$PN_TMP/sse.done" \
+			-v OUT_RC="$PN_TMP/sse.rc" \
+			-v SIGNAL_PID="$$" \
+			-v SPIN_MARKER="$PN_TMP/llm.spin"
+	fi
 	# shellcheck disable=SC2086
-	LC_ALL=C $PN_AWK_CMD -f "$PN_AWK/jsonlib.awk" -f "$(llm_parser)" \
+	LC_ALL=C $PN_AWK_CMD -f "$PN_AWK/jsonlib.awk" -f "$_lp_parser" \
 		-v OUT_CONTENT="$PN_TMP/content.txt" \
 		-v OUT_THINK="$PN_TMP/thinking.txt" \
 		-v OUT_TOOLS="$PN_TMP/toolcalls.jsonl" \
@@ -292,7 +350,9 @@ llm_write_curl_cfg() {
 	_cfgf=$1
 	_cfgmode=$2
 	_cfgkey=$3
-	_ck=$(printf '%s' "$_cfgkey" | tr -d '\r\n' | sed 's/\\/\\\\/g; s/"/\\"/g')
+	_ck=$_cfgkey
+	case "$_ck" in *"$PN_NL"* | *"$PN_CR"*) _ck=$(printf '%s' "$_ck" | tr -d '\r\n') ;; esac
+	case "$_ck" in *\\* | *\"*) _ck=$(printf '%s' "$_ck" | sed 's/\\/\\\\/g; s/"/\\"/g') ;; esac
 	(
 		umask 077
 		if [ "$_cfgmode" = anthropic ]; then
@@ -308,6 +368,10 @@ llm_write_curl_cfg() {
 # 130 when stopped by signal/input (PN_INTERRUPTED is left set).
 _llm_wait_done() {
 	_lwd_stop=0
+	_lwd_spin=1
+	: > "$PN_TMP/llm.spin" 2>/dev/null || :
+	pn_now_ms_set
+	_lwd_start=$PN_NOW_MS
 	while [ ! -f "$PN_TMP/sse.done" ]; do
 		if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "$PN_TMP/sig.usr1" ]; then
 			rm -f "$PN_TMP/sig.usr1" 2>/dev/null || :
@@ -341,11 +405,24 @@ _llm_wait_done() {
 				break
 			fi
 			if [ "${PN_PAUSED:-0}" = 1 ]; then
+				rm -f "$PN_TMP/llm.spin" 2>/dev/null || :
 				pn_poll_sleep
 				continue
 			fi
 		fi
-		if command -v pn_event_poll >/dev/null 2>&1 && pn_event_poll; then
+		if command -v pn_poll_due >/dev/null 2>&1; then
+			if pn_poll_due; then
+				if command -v pn_event_poll >/dev/null 2>&1 && pn_event_poll; then
+					if [ "${PN_PAUSED:-0}" = 1 ]; then
+						pn_wait_until_cont
+					fi
+					if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
+						_lwd_stop=1
+						break
+					fi
+				fi
+			fi
+		elif command -v pn_event_poll >/dev/null 2>&1 && pn_event_poll; then
 			if [ "${PN_PAUSED:-0}" = 1 ]; then
 				pn_wait_until_cont
 			fi
@@ -354,12 +431,25 @@ _llm_wait_done() {
 				break
 			fi
 		fi
+		if [ -n "${_lse_ppid:-}" ] && ! kill -0 "$_lse_ppid" 2>/dev/null && [ ! -f "$PN_TMP/sse.done" ]; then
+			_lwd_stop=1
+			break
+		fi
+		if [ "$_lwd_spin" = 1 ]; then
+			pn_now_ms_set
+			if [ $((PN_NOW_MS - _lwd_start)) -lt 30 ]; then
+				continue
+			fi
+			_lwd_spin=0
+			rm -f "$PN_TMP/llm.spin" 2>/dev/null || :
+		fi
 		if command -v pn_poll_sleep >/dev/null 2>&1; then
 			pn_poll_sleep
 		else
 			sleep 10 2>/dev/null || sleep 10
 		fi
 	done
+	rm -f "$PN_TMP/llm.spin" 2>/dev/null || :
 	if [ "${PN_EVENT_USR1:-0}" = 1 ]; then
 		return 131
 	fi
@@ -369,7 +459,8 @@ _llm_wait_done() {
 	if command -v pn_event_poll >/dev/null 2>&1; then
 		pn_event_poll || :
 	fi
-	_lwd_rc=$(cat "$PN_TMP/sse.rc" 2>/dev/null)
+	_lwd_rc=""
+	[ -f "$PN_TMP/sse.rc" ] && IFS= read -r _lwd_rc < "$PN_TMP/sse.rc" 2>/dev/null || :
 	case "$_lwd_rc" in '' | *[!0-9]*) _lwd_rc=1 ;; esac
 	return "$_lwd_rc"
 }
@@ -385,13 +476,7 @@ llm_stream_exec() {
 		if mkfifo "$_lse_fifo" 2>/dev/null; then
 			"$@" > "$_lse_fifo" 2>> "$PN_TMP/sse.err" &
 			_lse_pid=$!
-			(
-				llm_parse < "$_lse_fifo" 2>> "$PN_TMP/sse.err"
-				_lse_prc=$?
-				printf '%s\n' "$_lse_prc" > "$PN_TMP/sse.rc"
-				: > "$PN_TMP/sse.done"
-				kill -USR2 "$$" 2>/dev/null || :
-			) &
+			llm_parse bg < "$_lse_fifo" 2>> "$PN_TMP/sse.err" &
 			_lse_ppid=$!
 			_llm_wait_done
 			_lse_rc=$?
@@ -506,6 +591,10 @@ llm_stream_exec() {
 # Returns non-zero on empty stream, HTTP error, or a stream that ended
 # without a finish/stop marker.
 llm_stream() {
+	# Probe streaming support in the parent shell so background parser
+	# subshells inherit the cached command/flush flags instead of re-probing.
+	llm_awk_cmd
+	llm_have_fflush
 	: > "$PN_TMP/content.txt"
 	: > "$PN_TMP/thinking.txt"
 	: > "$PN_TMP/toolcalls.jsonl"
@@ -517,12 +606,15 @@ llm_stream() {
 	: > "$PN_TMP/stream.error"
 	: > "$PN_TMP/tool_content"
 
-	_provider=$(llm_kind)
-	_timeout=$(pn_limit_num "${PONY_REQUEST_TIMEOUT:-0}")
+	_provider=${PN_PROVIDER_KIND:-${PONY_PROVIDER:-openai}}
+	pn_limit_num_set "${PONY_REQUEST_TIMEOUT:-0}"
+	_timeout=$PN_LIMIT_NUM
 
 	case "$_provider" in
 	mock)
-		_turn=$(cat "$PN_TMP/mock_turn" 2>/dev/null || printf '0')
+		_turn=0
+		[ -f "$PN_TMP/mock_turn" ] && { IFS= read -r _turn < "$PN_TMP/mock_turn" 2>/dev/null || :; }
+		case "$_turn" in '' | *[!0-9]*) _turn=0 ;; esac
 		_turn=$((_turn + 1))
 		printf '%s' "$_turn" > "$PN_TMP/mock_turn"
 		_mfile=""
@@ -537,17 +629,28 @@ llm_stream() {
 		llm_parse < "$_mfile"
 		;;
 	*)
-		_url=$(llm_url)
-		_key=$(llm_key | tr -d '\r\n')
-		if [ "$_provider" = anthropic ]; then _mode=anthropic; else _mode=openai; fi
-		_idle=$(pn_limit_num "${PONY_STREAM_IDLE_TIMEOUT:-300}")
+		case "$_provider" in
+			anthropic)
+				_url="${PONY_API_BASE:-https://api.anthropic.com}/messages"
+				_mode=anthropic
+				_key=${PONY_API_KEY:-${ANTHROPIC_API_KEY:-}}
+				;;
+			*)
+				_url="${PONY_API_BASE:-https://api.openai.com/v1}/chat/completions"
+				_mode=openai
+				_key=${PONY_API_KEY:-${OPENAI_API_KEY:-}}
+				;;
+		esac
+		pn_limit_num_set "${PONY_STREAM_IDLE_TIMEOUT:-300}"
+		_idle=$PN_LIMIT_NUM
 		if pn_have curl; then
 			llm_write_curl_cfg "$PN_TMP/curl.cfg" "$_mode" "$_key"
 			set -- -sS -N -X POST "$_url" \
 				-K "$PN_TMP/curl.cfg" \
 				--data-binary "@$PN_TMP/req.json" \
 				-D "$PN_TMP/headers.h"
-			_connect=$(pn_limit_num "${PONY_CONNECT_TIMEOUT:-30}")
+			pn_limit_num_set "${PONY_CONNECT_TIMEOUT:-30}"
+			_connect=$PN_LIMIT_NUM
 			[ "$_connect" -gt 0 ] && set -- "$@" --connect-timeout "$_connect"
 			[ "$_timeout" -gt 0 ] && set -- "$@" --max-time "$_timeout"
 			[ "$_idle" -gt 0 ] && set -- "$@" --speed-limit 1 --speed-time "$_idle"
@@ -582,7 +685,8 @@ llm_stream() {
 
 	# HTTP error status?
 	if [ -s "$PN_TMP/headers.h" ]; then
-		_http=$(LC_ALL=C awk 'NR == 1 { print $2 }' "$PN_TMP/headers.h" 2>/dev/null)
+		_http=""
+		IFS=' ' read -r _proto _http _hrest < "$PN_TMP/headers.h" 2>/dev/null || :
 		case "$_http" in
 			4[0-9][0-9] | 5[0-9][0-9])
 				printf 'HTTP %s\n' "$_http" > "$PN_TMP/stream.error"
@@ -605,7 +709,8 @@ llm_stream() {
 		printf 'stream ended without finish_reason\n' > "$PN_TMP/stream.error"
 		return 1
 	fi
-	_finish_val=$(cat "$PN_TMP/finish.txt" 2>/dev/null)
+	_finish_val=""
+	IFS= read -r _finish_val < "$PN_TMP/finish.txt" 2>/dev/null || :
 	case "$_finish_val" in
 		error)
 			printf 'stream error (finish_reason=error)\n' > "$PN_TMP/stream.error"

@@ -61,9 +61,10 @@ function utf8_cap(s, room,   n, i, b, need, avail) {
 
 # tool_register NAME DESC PARAMS_JSON — upsert a tool.
 # NAME must be a valid shell-function suffix ([A-Za-z0-9_.-]).
-# DESC is stored JSON-escaped and PARAMS_JSON compacted to one line, so tabs /
-# newlines in descriptions or pretty-printed schemas cannot corrupt the TSV
-# registry or the generated tool schema JSON.
+# DESC/PARAMS are kept raw on one TSV line (single-line builtin values need no
+# escaping fork); tools-schemas.awk JSON-escapes descriptions and compacts
+# parameters when generating schemas. Multiline descriptions are folded to
+# spaces and pretty-printed parameter JSON is compacted before storage.
 tool_register() {
 	_tr_name=$1
 	case "$_tr_name" in
@@ -77,15 +78,16 @@ tool_register() {
 		return 1
 	}
 	case "$2" in
-		*"$PN_NL"* | *"$PN_TAB"* | *"$PN_CR"*) _tr_desc=$(printf '%s' "$2" | json_esc) ;;
-		*) _tr_desc=$(printf '%s' "$2" | sed 's/\\/\\\\/g; s/"/\\"/g') ;;
+		*"$PN_NL"* | *"$PN_TAB"* | *"$PN_CR"*) _tr_desc=$(printf '%s' "$2" | tr '\t\n\r' '   ') ;;
+		*) _tr_desc=$2 ;;
 	esac
 	case "$3" in
-		*"$PN_NL"* | *"$PN_TAB"* | *"$PN_CR"*) _tr_params=$(printf '%s' "$3" | json_esc) ;;
-		*) _tr_params=$(printf '%s' "$3" | sed 's/\\/\\\\/g; s/"/\\"/g') ;;
+		*"$PN_NL"* | *"$PN_TAB"* | *"$PN_CR"*) _tr_params=$(printf '%s' "$3" | json_compact) ;;
+		*) _tr_params=$3 ;;
 	esac
 	pn_reg_remove "$PN_TMP/toolreg" "$_tr_name"
 	printf '%s\t%s\t%s\n' "$_tr_name" "$_tr_desc" "$_tr_params" >> "$PN_TMP/toolreg"
+	PN_TOOLS_REV=$((${PN_TOOLS_REV:-0} + 1))
 }
 
 # tool_enabled NAME
@@ -249,7 +251,7 @@ tools_init() {
 # tool_read — line-numbered content, offset/limit, size cap.
 tool_read() {
 	_a=$1
-	_p=$(json_get path "" "$_a")
+	json_bind "$_a" _p path s _o offset n _l limit n
 	if [ -z "$_p" ]; then printf 'read: missing path\n'; return 1; fi
 	if [ ! -f "$_p" ]; then printf 'read: not a file: %s\n' "$_p"; return 1; fi
 	if command -v media_mime_of >/dev/null 2>&1; then
@@ -260,8 +262,9 @@ tool_read() {
 				_rout="${PN_TOOL_TMP:-$PN_TMP}/attachments.jsonl"
 				if command -v media_attach_add >/dev/null 2>&1 && \
 					media_attach_add "$_rcat" "$_p" "$_rout"; then
+					pn_file_size "$_p"
 					printf 'read: attached %s (%s, %s bytes): %s\n' \
-						"$_rcat" "$_rmime" "$(wc -c < "$_p" | tr -d ' ')" "$_p"
+						"$_rcat" "$_rmime" "$PN_SIZE" "$_p"
 					return 0
 				fi
 				printf 'read: failed to attach %s: %s\n' "$_rcat" "$_p"
@@ -269,19 +272,11 @@ tool_read() {
 				;;
 		esac
 	fi
-	_o=$(json_get_num offset "$_a")
-	_l=$(json_get_num limit "$_a")
 	[ "$_o" -lt 1 ] 2>/dev/null && _o=1
 	_max="${PONY_READ_MAX:-262144}"
-	_sz=$(wc -c < "$_p")
-	{
-		LC_ALL=C awk -v s="$_o" -v e="$_l" '
-			NR >= s && (e <= 0 || NR < s + e) { printf "%6d| %s\n", NR, $0 }
-		' "$_p" | LC_ALL=C awk -v max="$_max" "$PN_CAP_AWK"
-		if [ "$_sz" -gt "$_max" ]; then
-			printf '\n... [truncated: %s bytes total]' "$_sz"
-		fi
-	}
+	pn_file_size "$_p"; _sz=$PN_SIZE
+	LC_ALL=C awk -v S="$_o" -v E="$_l" -v MAX="$_max" -v TOTAL="$_sz" \
+		-f "$PN_AWK/read.awk" "$_p"
 }
 
 # tool_write — exact content via OUT file (no shell var mangling). Writes to a
@@ -293,7 +288,7 @@ tool_write() {
 	if [ -z "$_p" ]; then printf 'write: missing path\n'; return 1; fi
 	if [ -d "$_p" ]; then printf 'write: is a directory: %s\n' "$_p"; return 1; fi
 	json_get content "${PN_TOOL_TMP:-$PN_TMP}/tool_content" "$_a"
-	_d=$(dirname "$_p")
+	pn_path_dir "$_p"; _d=$PN_DIR
 	[ -d "$_d" ] || mkdir -p "$_d"
 	_tmpf=$(mktemp "$_d/.pony-write.XXXXXX") || {
 		printf 'write: cannot create temp file in %s\n' "$_d"
@@ -310,18 +305,19 @@ tool_write() {
 		printf 'write: failed to replace %s\n' "$_p"
 		return 1
 	fi
-	printf 'wrote %s (%s bytes, %s lines)\n' \
-		"$_p" "$(wc -c < "$_p")" "$(wc -l < "$_p")"
+	pn_file_size "$_p"; _wsz=$PN_SIZE
+	pn_file_lines "$_p"; _wln=$PN_LINES
+	printf 'wrote %s (%s bytes, %s lines)\n' "$_p" "$_wsz" "$_wln"
 }
 
 # tool_edit — literal span replace, uniqueness check, trailing-newline safe.
 tool_edit() {
 	_a=$1
-	_p=$(json_get path "" "$_a")
+	json_bind "$_a" _p path s _ra replace_all f
 	if [ -z "$_p" ]; then printf 'edit: missing path\n'; return 1; fi
 	json_get old_text "${PN_TOOL_TMP:-$PN_TMP}/tool_old" "$_a"
 	json_get new_text "${PN_TOOL_TMP:-$PN_TMP}/tool_new" "$_a"
-	if json_flag replace_all "$_a"; then _all=true; else _all=false; fi
+	if [ "$_ra" = 1 ]; then _all=true; else _all=false; fi
 	if [ ! -f "$_p" ]; then printf 'edit: not a file: %s\n' "$_p"; return 1; fi
 	if [ ! -s "${PN_TOOL_TMP:-$PN_TMP}/tool_old" ]; then
 		printf 'edit: old_text is empty\n'
@@ -402,34 +398,35 @@ tool_exec() {
 	json_get command "$_tmp/tool_cmd" "$_a"
 	if [ ! -s "$_tmp/tool_cmd" ]; then printf 'exec: missing command\n'; return 1; fi
 	_cmd=$(cat "$_tmp/tool_cmd")
-	_t=$(json_get_num timeout "$_a")
+	json_bind "$_a" _t timeout n _bgflag background f
 	case "$_t" in '' | *[!0-9-]*) _t=-1 ;; esac
 	if [ "$_t" -lt 0 ] 2>/dev/null; then _t="${PONY_EXEC_TIMEOUT:-120}"; fi
 	case "$_t" in '' | *[!0-9]*) _t=120 ;; esac
 	_max="${PONY_EXEC_MAX:-262144}"
-	_bgflag=0
-	json_flag background "$_a" && _bgflag=1
 	if [ "$_bgflag" = 1 ]; then
 		_job=$(bg_start "$_cmd" "$PWD") || {
 			printf 'exec: failed to start background job\n'
 			return 1
 		}
+		bg_dir_set
 		printf 'started in the background: id=%s\noutput: %s\nIts result will arrive as a <background-result kind="shell" id="%s"> message when it finishes, even after your turn ends. Do other work or end your turn; do not poll or run it again. Use the cancel tool with ids=["%s"] to stop it.\n' \
-			"$_job" "$(pn_bg_dir)/$_job/out" "$_job" "$_job"
+			"$_job" "$PN_BG_DIR_PATH/$_job/out" "$_job" "$_job"
 		return 0
 	fi
 	_job=$(bg_start "$_cmd" "$PWD") || {
 		printf 'exec: failed to start command\n'
 		return 1
 	}
-	_jobdir="$(pn_bg_dir)/$_job"
-	_t0=$(pn_now_ms)
+	bg_dir_set
+	_jobdir="$PN_BG_DIR_PATH/$_job"
+	pn_now_ms_set
+	_t0=$PN_NOW_MS
 	_tms=$((_t * 1000))
 	_delay=0.01
 	while [ ! -f "$_jobdir/rc" ]; do
 		if [ "$_tms" -gt 0 ]; then
-			_now=$(pn_now_ms)
-			if [ $((_now - _t0)) -ge "$_tms" ]; then
+			pn_now_ms_set
+			if [ $((PN_NOW_MS - _t0)) -ge "$_tms" ]; then
 				_out="$_jobdir/out"
 				[ -f "$_out" ] || : > "$_out"
 				# Scrub a private copy: the job may still be appending to
@@ -470,26 +467,41 @@ secrets_dir() {
 	printf '%s' "${PONY_SECRETS_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-${PN_TMP:-/tmp}}}/secrets}"
 }
 
-secrets_global_file() { printf '%s/global.env' "$(secrets_dir)"; }
-secrets_project_file() { printf '%s/project-%s.env' "$(secrets_dir)" "$(pn_slug "$PWD")"; }
+# _secrets_paths — set _sp_global/_sp_project without subshells.
+_secrets_paths() {
+	_sp_dir=${PONY_SECRETS_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-${PN_TMP:-/tmp}}}/secrets}
+	pn_slug_set "$PWD"
+	_sp_global=$_sp_dir/global.env
+	_sp_project=$_sp_dir/project-$PN_SLUG.env
+}
+
+secrets_global_file() { _secrets_paths; printf '%s' "$_sp_global"; }
+secrets_project_file() { _secrets_paths; printf '%s' "$_sp_project"; }
 
 secrets_file_for_scope() {
+	_secrets_paths
 	case "${1:-project}" in
-		global | Global) printf '%s' "$(secrets_global_file)" ;;
-		*)               printf '%s' "$(secrets_project_file)" ;;
+		global | Global) printf '%s' "$_sp_global" ;;
+		*)               printf '%s' "$_sp_project" ;;
 	esac
 }
 
-secrets_get_from_file() {
+secrets_get_from_file_set() {
 	_sgf_f=$1
 	_sgf_n=$2
+	_sgv_val=""
 	[ -f "$_sgf_f" ] || return 1
 	while IFS= read -r _sgf_l || [ -n "$_sgf_l" ]; do
 		case "$_sgf_l" in
-			"$_sgf_n="*) printf '%s' "${_sgf_l#*=}"; return 0 ;;
+			"$_sgf_n="*) _sgv_val=${_sgf_l#*=}; return 0 ;;
 		esac
 	done < "$_sgf_f"
 	return 1
+}
+
+secrets_get_from_file() {
+	secrets_get_from_file_set "$1" "$2" || return 1
+	printf '%s' "$_sgv_val"
 }
 
 # secrets_find NAME — prints "scope<TAB>value" when the secret is set in the
@@ -502,12 +514,13 @@ secrets_find() {
 		printf 'env\t%s' "$_sf_val"
 		return 0
 	fi
-	if _sf_val=$(secrets_get_from_file "$(secrets_project_file)" "$_sf_name"); then
-		printf 'project\t%s' "$_sf_val"
+	_secrets_paths
+	if secrets_get_from_file_set "$_sp_project" "$_sf_name"; then
+		printf 'project\t%s' "$_sgv_val"
 		return 0
 	fi
-	if _sf_val=$(secrets_get_from_file "$(secrets_global_file)" "$_sf_name"); then
-		printf 'global\t%s' "$_sf_val"
+	if secrets_get_from_file_set "$_sp_global" "$_sf_name"; then
+		printf 'global\t%s' "$_sgv_val"
 		return 0
 	fi
 	return 1
@@ -517,8 +530,9 @@ secrets_find() {
 # An already-exported environment variable wins; otherwise project overrides
 # global (same precedence as secrets_find).
 secrets_export_all() {
+	_secrets_paths
 	_sea_skip=""
-	for _sea_f in "$(secrets_global_file)" "$(secrets_project_file)"; do
+	for _sea_f in "$_sp_global" "$_sp_project"; do
 		[ -f "$_sea_f" ] || continue
 		while IFS= read -r _sea_l || [ -n "$_sea_l" ]; do
 			case "$_sea_l" in
@@ -540,7 +554,7 @@ secrets_export_all() {
 			esac
 		done < "$_sea_f"
 	done
-	for _sea_f in "$(secrets_global_file)" "$(secrets_project_file)"; do
+	for _sea_f in "$_sp_global" "$_sp_project"; do
 		[ -f "$_sea_f" ] || continue
 		while IFS= read -r _sea_l || [ -n "$_sea_l" ]; do
 			case "$_sea_l" in
@@ -567,8 +581,9 @@ secrets_export_all() {
 secrets_scrub_file() {
 	_ssf_file=$1
 	[ -f "$_ssf_file" ] || return 0
-	_ssf_g=$(secrets_global_file)
-	_ssf_p=$(secrets_project_file)
+	_secrets_paths
+	_ssf_g=$_sp_global
+	_ssf_p=$_sp_project
 	[ -f "$_ssf_g" ] || [ -f "$_ssf_p" ] || return 0
 	_ssf_tmp=$(mktemp "${_ssf_file}.XXXXXX" 2>/dev/null) || return 0
 	if LC_ALL=C awk -v GFILE="$_ssf_g" -v PFILE="$_ssf_p" -f "$PN_AWK/secrets-scrub.awk" \
@@ -585,7 +600,8 @@ secrets_write() {
 	_sw_val=$3
 	case "$_sw_name" in '' | [0-9]* | *[!A-Za-z0-9_]*) return 1 ;; esac
 	case "$_sw_val" in *"$PN_NL"* | *"$(printf '\r')"*) return 1 ;; esac
-	( umask 077 && mkdir -p "$(dirname "$_sw_file")" ) 2>/dev/null || return 1
+	pn_path_dir "$_sw_file"
+	( umask 077 && mkdir -p "$PN_DIR" ) 2>/dev/null || return 1
 	_sw_tmp=$(mktemp "${_sw_file}.XXXXXX" 2>/dev/null) || return 1
 	{
 		if [ -f "$_sw_file" ]; then
@@ -604,12 +620,18 @@ secrets_write() {
 	return 0
 }
 
+bg_dir_set() {
+	PN_BG_DIR_PATH=${PONY_BG_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-${PN_TMP:-/tmp}}}/bg}
+}
+
 pn_bg_dir() {
-	printf '%s' "${PONY_BG_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-${PN_TMP:-/tmp}}}/bg}"
+	bg_dir_set
+	printf '%s' "$PN_BG_DIR_PATH"
 }
 
 bg_prune() {
-	_bp_base=$(pn_bg_dir)
+	bg_dir_set
+	_bp_base=$PN_BG_DIR_PATH
 	_bp_keep="${PONY_BG_KEEP:-50}"
 	case "$_bp_keep" in '' | *[!0-9]* | 0) _bp_keep=50 ;; esac
 	[ -d "$_bp_base" ] || return 0
@@ -626,7 +648,8 @@ bg_prune() {
 bg_start() {
 	_bg_bc=$1
 	_bg_bwd=${2:-$PWD}
-	_bg_base=$(pn_bg_dir)
+	bg_dir_set
+	_bg_base=$PN_BG_DIR_PATH
 	( umask 077 && mkdir -p "$_bg_base" ) 2>/dev/null || {
 		printf 'bg: cannot create %s\n' "$_bg_base"
 		return 1
@@ -685,18 +708,22 @@ bg_start() {
 # current session that were not reported yet. Sets PN_BG_COLLECTED.
 bg_collect() {
 	PN_BG_COLLECTED=0
-	_base=$(pn_bg_dir)
+	bg_dir_set
+	_base=$PN_BG_DIR_PATH
 	[ -d "$_base" ] || return 0
 	for _bc_dir in "$_base"/bg_*; do
 		[ -d "$_bc_dir" ] || continue
 		[ -f "$_bc_dir/notified" ] && continue
 		[ -f "$_bc_dir/rc" ] || continue
-		_bc_sess=$(cat "$_bc_dir/session" 2>/dev/null || :)
+		_bc_sess=""
+		IFS= read -r _bc_sess < "$_bc_dir/session" 2>/dev/null || :
 		[ "$_bc_sess" = "${PN_SESSION_NAME:-}" ] || continue
-		_bc_sfile=$(cat "$_bc_dir/session_file" 2>/dev/null || :)
+		_bc_sfile=""
+		IFS= read -r _bc_sfile < "$_bc_dir/session_file" 2>/dev/null || :
 		[ "$_bc_sfile" = "${PN_SESSION_FILE:-~$$}" ] || continue
-		_bc_id=$(basename "$_bc_dir")
-		_bc_rc=$(cat "$_bc_dir/rc" 2>/dev/null)
+		pn_path_base "$_bc_dir"; _bc_id=$PN_BASE
+		_bc_rc=""
+		IFS= read -r _bc_rc < "$_bc_dir/rc" 2>/dev/null || :
 		case "$_bc_rc" in '' | *[!0-9]*) _bc_rc=1 ;; esac
 		: > "$_bc_dir/notified"
 		[ -f "$_bc_dir/out" ] || : > "$_bc_dir/out"
@@ -714,7 +741,8 @@ bg_collect() {
 bg_cancel_id() {
 	_bci_id=$1
 	case "$_bci_id" in '' | *[!A-Za-z0-9_-]*) _bci_id="" ;; esac
-	_base=$(pn_bg_dir)
+	bg_dir_set
+	_base=$PN_BG_DIR_PATH
 	if [ -z "$_bci_id" ] || [ ! -d "$_base/$_bci_id" ]; then
 		printf 'No running background work with id %s.\n' "${_bci_id:-<empty>}"
 		return 0
@@ -754,9 +782,7 @@ bg_cancel_id() {
 # tool_request_secret — store a named secret in the local secret store.
 tool_request_secret() {
 	_a=$1
-	_rs_name=$(json_get name "" "$_a")
-	_rs_reason=$(json_get reason "" "$_a")
-	_rs_scope=$(json_get scope "" "$_a")
+	json_bind "$_a" _rs_name name s _rs_reason reason s _rs_scope scope s
 	[ -n "$_rs_scope" ] || _rs_scope=project
 	case "$_rs_name" in
 		'' | [0-9]* | *[!A-Z0-9_]*) printf 'request_secret: invalid environment variable name: %s\n' "${_rs_name:-<empty>}"; return 1 ;;
@@ -800,14 +826,10 @@ tool_request_secret() {
 # tool_glob — glob file search (ISO C glob subset, ** aware, capped).
 tool_glob() {
 	_a=$1
-	_gl_pat=$(json_get pattern "" "$_a")
+	json_bind "$_a" _gl_pat pattern s _gl_path path s _gl_hid hidden f _gl_lim limit n
 	[ -n "$_gl_pat" ] || { printf 'glob: missing pattern\n'; return 1; }
-	_gl_path=$(json_get path "" "$_a")
 	[ -n "$_gl_path" ] || _gl_path="."
 	[ -d "$_gl_path" ] || { printf 'glob: not a directory: %s\n' "$_gl_path"; return 1; }
-	_gl_hid=0
-	json_flag hidden "$_a" && _gl_hid=1
-	_gl_lim=$(json_get_num limit "$_a")
 	_gl_def="${PONY_GLOB_LIMIT:-100}"
 	_gl_max="${PONY_GLOB_MAX:-1000}"
 	case "$_gl_lim" in '' | -*) _gl_lim=$_gl_def ;; esac
@@ -844,7 +866,7 @@ tool_patch() {
 	_pt_file="$_pt_tmp/patch.txt"
 	json_get patchText "$_pt_file" "$_a"
 	if [ ! -s "$_pt_file" ]; then printf 'patch: missing patchText\n'; return 1; fi
-	_pt_sz=$(wc -c < "$_pt_file" | tr -d ' ')
+	pn_file_size "$_pt_file"; _pt_sz=$PN_SIZE
 	_pt_max="${PONY_PATCH_MAX:-262144}"
 	if [ "${_pt_sz:-0}" -gt "$_pt_max" ]; then
 		printf 'patch: patchText too large (%s > %s bytes)\n' "$_pt_sz" "$_pt_max"
@@ -871,7 +893,8 @@ tool_patch() {
 		case "$_pt_op" in
 			W)
 				[ -n "$_pt_path" ] && [ -f "$_pt_tf" ] || { printf 'patch: bad manifest entry\n'; return 1; }
-				mkdir -p "$(dirname "$_pt_path")" 2>/dev/null || { printf 'patch: cannot create directory for %s\n' "$_pt_path"; return 1; }
+				pn_path_dir "$_pt_path"
+				mkdir -p "$PN_DIR" 2>/dev/null || { printf 'patch: cannot create directory for %s\n' "$_pt_path"; return 1; }
 				cat "$_pt_tf" > "$_pt_path" 2>/dev/null || { printf 'patch: cannot write %s\n' "$_pt_path"; return 1; }
 				rm -f "$_pt_tf" 2>/dev/null || :
 				;;
@@ -900,7 +923,8 @@ tool_todowrite() {
 		[ -s "$_td_err" ] && cat "$_td_err"
 		return 1
 	fi
-	_td_norm=$(cat "$_td_json" 2>/dev/null)
+	_td_norm=""
+	IFS= read -r _td_norm < "$_td_json" 2>/dev/null || :
 	printf '%s' "$_td_norm" > "$PN_TMP/todos.json"
 	if command -v session_meta_set >/dev/null 2>&1; then
 		session_meta_set todos "$_td_norm" 2>/dev/null || :
@@ -913,8 +937,8 @@ tool_todowrite() {
 todos_load() {
 	: > "$PN_TMP/todos.json" 2>/dev/null || :
 	[ -n "${PN_SESSION_FILE:-}" ] && [ -f "$PN_SESSION_FILE" ] || return 0
-	_tl_hdr=$(head -n 1 "$PN_SESSION_FILE" 2>/dev/null)
-	_tl_js=$(printf '%s' "$_tl_hdr" | json_get todos 2>/dev/null)
+	_tl_js=""
+	json_bind_first "$PN_SESSION_FILE" _tl_js todos s
 	[ -n "$_tl_js" ] && printf '%s' "$_tl_js" > "$PN_TMP/todos.json"
 	return 0
 }
@@ -957,8 +981,8 @@ pn_http_download() {
 		return 127
 	fi
 	if [ "$_hd_rc" -eq 0 ] && [ -n "$_hd_cap" ] && [ "$_hd_cap" -gt 0 ] 2>/dev/null; then
-		_hd_sz=$(wc -c < "$_hd_out" 2>/dev/null | tr -d ' ')
-		if [ "${_hd_sz:-0}" -gt "$_hd_cap" ]; then
+		pn_file_size "$_hd_out"; _hd_sz=$PN_SIZE
+		if [ "$_hd_sz" -gt "$_hd_cap" ]; then
 			head -c "$_hd_cap" "$_hd_out" > "$_hd_out.cap" && mv "$_hd_out.cap" "$_hd_out"
 		fi
 	fi
@@ -968,7 +992,7 @@ pn_http_download() {
 # tool_webfetch — fetch HTTP(S) URL with curl/wget, convert HTML to text.
 tool_webfetch() {
 	_a=$1
-	_wf_url=$(json_get url "" "$_a")
+	json_bind "$_a" _wf_url url s _wf_fmt format s _wf_t timeout n
 	[ -n "$_wf_url" ] || { printf 'webfetch: missing url\n'; return 1; }
 	case "$_wf_url" in
 		[hH][tT][tT][pP]://* | [hH][tT][tT][pP][sS]://*) ;;
@@ -981,10 +1005,8 @@ tool_webfetch() {
 	case "$_wf_auth" in
 		*@*) printf 'webfetch: URL must not include credentials\n'; return 1 ;;
 	esac
-	_wf_fmt=$(json_get format "" "$_a")
 	[ -n "$_wf_fmt" ] || _wf_fmt=markdown
 	case "$_wf_fmt" in text | markdown | html) ;; *) printf 'webfetch: invalid format: %s\n' "$_wf_fmt"; return 1 ;; esac
-	_wf_t=$(json_get_num timeout "$_a")
 	case "$_wf_t" in '' | -*) _wf_t="${PONY_WEBFETCH_TIMEOUT:-30}" ;; esac
 	[ "$_wf_t" -lt 1 ] 2>/dev/null && _wf_t="${PONY_WEBFETCH_TIMEOUT:-30}"
 	[ "$_wf_t" -gt 120 ] && _wf_t=120
@@ -1014,7 +1036,7 @@ tool_webfetch() {
 			LC_ALL=C awk -f "$PN_AWK/html2text.awk" "$_wf_out" > "$_wf_out.txt" 2>/dev/null && mv "$_wf_out.txt" "$_wf_out"
 		fi
 	fi
-	_wf_sz=$(wc -c < "$_wf_out" 2>/dev/null | tr -d ' ')
+	pn_file_size "$_wf_out"; _wf_sz=$PN_SIZE
 	pn_trunc "$_wf_out" "$_wf_max"
 	cat "$_wf_out" 2>/dev/null
 	if [ "${_wf_sz:-0}" -gt "$_wf_max" ]; then
@@ -1102,7 +1124,8 @@ tool_session_interrupt() {
 		printf 'session_interrupt: session not found: %s\n' "$_si_sid"
 		return 1
 	}
-	_si_id=$(basename "$_si_file" .output.jsonl)
+	_si_id=${_si_file##*/}
+	_si_id=${_si_id%.output.jsonl}
 	if [ "$_si_id" = "${PN_SESSION_NAME:-}" ]; then
 		printf 'session_interrupt: cannot interrupt the current session\n'
 		return 1
@@ -1130,12 +1153,10 @@ tool_session_interrupt() {
 # tool_session_search — search session titles/messages (bounded).
 tool_session_search() {
 	_a=$1
-	_ss_q=$(json_get query "" "$_a")
-	_ss_scope=$(json_get scope "" "$_a"); [ -n "$_ss_scope" ] || _ss_scope=project
+	json_bind "$_a" _ss_q query s _ss_scope scope s _ss_dir directory s \
+		_ss_sid sessionID s _ss_lim limit n
+	[ -n "$_ss_scope" ] || _ss_scope=project
 	case "$_ss_scope" in project | all) ;; *) printf 'session_search: invalid scope: %s\n' "$_ss_scope"; return 1 ;; esac
-	_ss_dir=$(json_get directory "" "$_a")
-	_ss_sid=$(json_get sessionID "" "$_a")
-	_ss_lim=$(json_get_num limit "$_a")
 	if [ -n "$_ss_q" ]; then
 		[ "$_ss_lim" -ge 1 ] 2>/dev/null || _ss_lim="${PONY_SESSION_SEARCH_LIMIT:-5}"
 		[ "$_ss_lim" -gt 20 ] && _ss_lim=20
@@ -1151,8 +1172,9 @@ tool_session_search() {
 	if [ -z "$_ss_q" ]; then
 		while IFS= read -r _ss_f; do
 			[ -f "$_ss_f" ] || continue
-			_ss_meta=$(head -n 1 "$_ss_f" 2>/dev/null)
-			_ss_cwd=$(printf '%s' "$_ss_meta" | json_get cwd 2>/dev/null)
+			LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/session-list.awk" \
+				-v WIDTH=60 -v PAD=0 "$_ss_f" > "$_ss_tmp/session.slrow" 2>/dev/null
+			IFS="$PN_US" read -r _ss_cwd _ss_created _ss_cnt _ss_prev < "$_ss_tmp/session.slrow" 2>/dev/null || :
 			if [ "$_ss_scope" = project ] && [ "$_ss_cwd" != "$PWD" ]; then continue; fi
 			if [ -n "$_ss_dir" ]; then
 				case "$_ss_cwd" in
@@ -1160,18 +1182,17 @@ tool_session_search() {
 					*) continue ;;
 				esac
 			fi
-			_ss_id=$(basename "$_ss_f" .output.jsonl)
+			_ss_id=${_ss_f##*/}
+			_ss_id=${_ss_id%.output.jsonl}
 			if [ -n "$_ss_sid" ]; then
 				case "$_ss_id" in
 					"$_ss_sid"*) ;;
 					*) continue ;;
 				esac
 			fi
-			_ss_prev=$(session_preview "$_ss_f" 60 0)
 			_ss_mt=$(pn_mtime "$_ss_f")
 			_ss_upd=$(pn_fmt_utc "$_ss_mt")
-			_ss_cnt=$(($(wc -l < "$_ss_f") - 1))
-			[ "$_ss_cnt" -lt 0 ] && _ss_cnt=0
+			[ -n "$_ss_prev" ] || _ss_prev="—"
 			printf 'session %s | %s | %s | %s msgs\n' "$_ss_id" "$_ss_prev" "$_ss_upd" "$_ss_cnt" >> "$_ss_list"
 		done < "$_ss_files"
 		head -n "$_ss_lim" "$_ss_list"
@@ -1224,25 +1245,24 @@ tool_session_search() {
 # tool_session_read — read a bounded message window from a session file.
 tool_session_read() {
 	_a=$1
-	_sr_sid=$(json_get sessionID "" "$_a")
+	json_bind "$_a" _sr_sid sessionID s _sr_anchor messageID n \
+		_sr_dir direction s _sr_lim limit n _sr_full full f
 	if [ -z "$_sr_sid" ]; then printf 'session_read: missing sessionID\n'; return 1; fi
 	_sr_file=$(session_resolve_path "$_sr_sid" 2>/dev/null) || {
 		printf 'session_read: session not found: %s\n' "$_sr_sid"
 		return 1
 	}
-	_sr_id=$(basename "$_sr_file" .output.jsonl)
-	_sr_anchor=$(json_get_num messageID "$_a")
+	_sr_id=${_sr_file##*/}
+	_sr_id=${_sr_id%.output.jsonl}
 	[ "${_sr_anchor:-0}" -ge 1 ] 2>/dev/null || _sr_anchor=""
-	_sr_dir=$(json_get direction "" "$_a"); [ -n "$_sr_dir" ] || _sr_dir=around
+	[ -n "$_sr_dir" ] || _sr_dir=around
 	case "$_sr_dir" in around | before | after) ;; *) printf 'session_read: invalid direction: %s\n' "$_sr_dir"; return 1 ;; esac
-	_sr_lim=$(json_get_num limit "$_a")
 	[ "$_sr_lim" -ge 1 ] 2>/dev/null || _sr_lim="${PONY_SESSION_READ_LIMIT:-7}"
 	[ "$_sr_lim" -gt 50 ] && _sr_lim=50
-	if json_flag full "$_a"; then _sr_full=1; else _sr_full=0; fi
 	_sr_tmp="${PN_TOOL_TMP:-$PN_TMP}"
-	_sr_fsz=$(wc -c < "$_sr_file" 2>/dev/null | tr -d ' ')
+	pn_file_size "$_sr_file"; _sr_fsz=$PN_SIZE
 	_sr_fmax="${PONY_SESSION_READ_MAX_BYTES:-16777216}"
-	if [ "${_sr_fsz:-0}" -gt "$_sr_fmax" ]; then
+	if [ "$_sr_fsz" -gt "$_sr_fmax" ]; then
 		printf 'session_read: session file too large (%s > %s bytes)\n' "$_sr_fsz" "$_sr_fmax"
 		return 1
 	fi
@@ -1258,8 +1278,8 @@ tool_session_read() {
 		return "$_sr_rc"
 	fi
 	_sr_max="${PONY_SESSION_READ_MAX:-20000}"
-	_sr_sz=$(wc -c < "$_sr_out" 2>/dev/null | tr -d ' ')
-	if [ "${_sr_sz:-0}" -gt "$_sr_max" ]; then
+	pn_file_size "$_sr_out"; _sr_sz=$PN_SIZE
+	if [ "$_sr_sz" -gt "$_sr_max" ]; then
 		pn_trunc "$_sr_out" "$_sr_max"
 		cat "$_sr_out"
 		printf '\n... [truncated: %s bytes total]\n' "$_sr_sz"
@@ -1273,8 +1293,7 @@ tool_session_read() {
 # mode switching, session title, status, lists).
 tool_pony() {
 	_a=$1
-	_act=$(json_get action "" "$_a")
-	_val=$(json_get value "" "$_a")
+	json_bind "$_a" _act action s _val value s
 	# Command form: accept internal slash-command syntax without interrupting
 	# the current turn (e.g. {"action":"command","value":"/variant high"}).
 	if [ "$_act" = command ] || [ "$_act" = cmd ]; then
@@ -1319,7 +1338,6 @@ tool_pony() {
 	fi
 	case "$_act" in
 		status)
-			_t_t=$( [ -n "${PN_SESSION_FILE:-}" ] && [ -f "$PN_SESSION_FILE" ] && session_preview "$PN_SESSION_FILE" || printf '%s' '-' )
 			pn_export_line PONY_COMPACT "${PONY_COMPACT:-auto}"
 			pn_export_line PONY_INPUT_FILE "${PONY_INPUT_FILE:-}"
 			pn_export_line PONY_MODE "${PONY_MODE:-build}"
@@ -1329,8 +1347,8 @@ tool_pony() {
 			pn_export_line PONY_PROVIDER "$PONY_PROVIDER"
 			pn_export_line PONY_SESSION "${PN_SESSION_NAME:-}"
 			pn_export_line PONY_SESSION_DIR "$PWD"
-			pn_export_line PONY_SESSION_FILE "${PONY_SESSION_FILE:-${PN_SESSION_FILE:-}}"
-			pn_export_line PONY_TITLE "$_t_t"
+			pn_export_line PONY_OUTPUT_FILE "${PONY_OUTPUT_FILE:-${PN_SESSION_FILE:-}}"
+			pn_export_line PONY_TITLE "${PONY_TITLE:-}"
 			pn_export_line PONY_VARIANT "${PONY_VARIANT:-}"
 			pn_export_line PONY_VERSION "${PONY_VERSION:-$PN_VERSION}"
 			;;
@@ -1467,15 +1485,13 @@ tool_pony() {
 # Default action loads SKILL.md; list/read/run access bundled resources on demand.
 tool_skill() {
 	_a=$1
-	_sk=$(json_get id "" "$_a")
-	[ -n "$_sk" ] || _sk=$(json_get name "" "$_a")
+	json_bind "$_a" _sk id s _sk_name name s _sk_act action s \
+		_sk_file path s _sk_file2 file s _sk_res resource s \
+		_sk_script script s _sk_args args s
+	[ -n "$_sk" ] || _sk=$_sk_name
 	if [ -z "$_sk" ]; then printf 'skill: missing id\n'; return 1; fi
-	_sk_act=$(json_get action "" "$_a")
-	_sk_file=$(json_get path "" "$_a")
-	[ -n "$_sk_file" ] || _sk_file=$(json_get file "" "$_a")
-	[ -n "$_sk_file" ] || _sk_file=$(json_get resource "" "$_a")
-	_sk_script=$(json_get script "" "$_a")
-	_sk_args=$(json_get args "" "$_a")
+	[ -n "$_sk_file" ] || _sk_file=$_sk_file2
+	[ -n "$_sk_file" ] || _sk_file=$_sk_res
 	if [ -z "$_sk_act" ]; then
 		if [ -n "$_sk_script" ]; then
 			_sk_act=run
@@ -1533,8 +1549,7 @@ tool_ls() {
 # runs so a huge match set cannot fill the temp filesystem.
 tool_grep() {
 	_a=$1
-	_pat=$(json_get pattern "" "$_a")
-	_p=$(json_get path "" "$_a")
+	json_bind "$_a" _pat pattern s _p path s
 	if [ -z "$_pat" ]; then printf 'grep: missing pattern\n'; return 1; fi
 	[ -n "$_p" ] || _p="."
 	_tmp="${PN_TOOL_TMP:-$PN_TMP}"

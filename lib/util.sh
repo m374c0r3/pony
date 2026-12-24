@@ -2,6 +2,8 @@
 
 PN_TAB=$(printf '\t')
 PN_CR=$(printf '\r')
+PN_BS=$(printf '\b')
+PN_FF=$(printf '\f')
 PN_US=$(printf '\037')
 PN_NL='
 '
@@ -13,22 +15,42 @@ pn_have() { command -v -- "$1" >/dev/null 2>&1; }
 pn_warn() { printf 'pony: %s\n' "$1" >&2; }
 pn_die()  { printf 'pony: %s\n' "$1" >&2; exit 1; }
 
+# pn_path_dir PATH / pn_path_base PATH — set PN_DIR / PN_BASE without forks.
+pn_path_dir() {
+	case "$1" in
+		*/*) PN_DIR=${1%/*}; [ -n "$PN_DIR" ] || PN_DIR=/ ;;
+		*)   PN_DIR=. ;;
+	esac
+}
+pn_path_base() {
+	PN_BASE=${1##*/}
+	[ -n "$PN_BASE" ] || PN_BASE=$1
+}
+
 # pn_now_ms — monotonic milliseconds since boot when /proc/uptime is readable
 # (read builtin + arithmetic, no fork), otherwise epoch milliseconds via date.
 PN_DATE_MS=""
-pn_now_ms() {
+PN_NOW_MS=""
+# pn_now_ms_set — store monotonic milliseconds in PN_NOW_MS (no subshell fork).
+pn_now_ms_set() {
 	if [ -r /proc/uptime ]; then
 		IFS=' .' read -r _pn_s _pn_f _pn_r < /proc/uptime 2>/dev/null
 		case "${_pn_s:-}" in
 			'' | *[!0-9]*) ;;
 			*)
 				case "${_pn_f:-0}" in
-					'' | *[!0-9]*) _pn_f=0 ;;
-					0*) _pn_f=${_pn_f#0} ;;
+					'' | *[!0-9]*) _pn_f=00 ;;
+					?) _pn_f="${_pn_f}0" ;;
+					???*) _pn_f=${_pn_f%"${_pn_f#??}"} ;;
 				esac
+				while :; do
+					case "$_pn_f" in
+						0?*) _pn_f=${_pn_f#0} ;;
+						*) break ;;
+					esac
+				done
 				[ -n "$_pn_f" ] || _pn_f=0
-				if [ "${#_pn_f}" -eq 1 ]; then _pn_f="${_pn_f}0"; fi
-				printf '%s' "$((_pn_s * 1000 + _pn_f * 10))"
+				PN_NOW_MS=$((_pn_s * 1000 + _pn_f * 10))
 				return 0
 				;;
 		esac
@@ -41,16 +63,17 @@ pn_now_ms() {
 		esac
 	fi
 	if [ "$PN_DATE_MS" = 1 ]; then
-		date +%s%3N
+		PN_NOW_MS=$(date +%s%3N)
 	else
-		printf '%s000' "$(date +%s)"
+		PN_NOW_MS="$(date +%s)000"
 	fi
 }
+pn_now_ms() { pn_now_ms_set; printf '%s' "$PN_NOW_MS"; }
 
 # pn_ends_nl FILE — does FILE end with a newline? (0 = yes)
 pn_ends_nl() {
 	[ -s "$1" ] || return 1
-	[ "$(tail -c 1 "$1" | wc -l)" -eq 1 ]
+	[ -z "$(tail -c 1 "$1" 2>/dev/null)" ]
 }
 
 # pn_trunc FILE MAX — truncate FILE in place to MAX bytes. Never cuts inside
@@ -109,14 +132,42 @@ pn_reg_remove() {
 	done < "$1" > "$1.tmp" 2>/dev/null && mv "$1.tmp" "$1"
 }
 
+# pn_reg_row FILE KEY — set PN_REG_ROW to the last TSV row whose first field
+# equals KEY (last registration wins). Returns 1 when no such row exists.
+# Pure shell (no awk fork), so registry lookups on hot paths stay cheap.
+pn_reg_row() {
+	PN_REG_ROW=""
+	[ -f "$1" ] || return 1
+	_prr_k=$2
+	_prr_found=0
+	while IFS= read -r _prr_l || [ -n "$_prr_l" ]; do
+		[ "${_prr_l%%"$PN_TAB"*}" = "$_prr_k" ] || continue
+		PN_REG_ROW=$_prr_l
+		_prr_found=1
+	done < "$1"
+	[ "$_prr_found" = 1 ]
+}
+
+# pn_tsv_col ROW COL — set PN_TSV_VAL to the COL-th TAB-separated field of ROW.
+pn_tsv_col() {
+	_ptc_rest=$1
+	_ptc_i=1
+	while [ "$_ptc_i" -lt "$2" ]; do
+		case "$_ptc_rest" in
+			*"$PN_TAB"*) _ptc_rest=${_ptc_rest#*"$PN_TAB"} ;;
+			*) _ptc_rest=""; break ;;
+		esac
+		_ptc_i=$((_ptc_i + 1))
+	done
+	PN_TSV_VAL=${_ptc_rest%%"$PN_TAB"*}
+}
+
 # pn_reg_get FILE KEY COL — last TSV row's COL where first field == KEY.
 # Returns 1 when no such row exists (an empty column still counts as found).
 pn_reg_get() {
-	[ -f "$1" ] || return 1
-	LC_ALL=C awk -F "$PN_TAB" -v k="$2" -v c="$3" '
-		$1 == k { v = $c; found = 1 }
-		END { if (!found) exit 1; printf "%s", v }
-	' "$1"
+	pn_reg_row "$1" "$2" || return 1
+	pn_tsv_col "$PN_REG_ROW" "$3"
+	printf '%s' "$PN_TSV_VAL"
 }
 
 # limit_set_field FIELD VALUE — set a per-turn limit. Fields: max-tokens-in,
@@ -166,19 +217,23 @@ limit_set() {
 
 # limit_value_show VALUE — print off or the integer value.
 limit_value_show() {
+	limit_value_show_set "$1"
+	printf '%s' "$PN_LIMIT_SHOW"
+}
+
+# pn_limit_num_set VALUE — set PN_LIMIT_NUM to the numeric limit (0 for
+# off/none/unlimited/invalid) without a subshell fork.
+pn_limit_num_set() {
 	case "${1:-off}" in
-		'' | off | none | unlimited | 0) printf 'off' ;;
-		*[!0-9]*) printf 'off' ;;
-		*) printf '%s' "$1" ;;
+		'' | off | none | unlimited | *[!0-9]*) PN_LIMIT_NUM=0 ;;
+		*) PN_LIMIT_NUM=$1 ;;
 	esac
 }
 
 # pn_limit_num VALUE — numeric per-turn limit (0 for off/none/unlimited/invalid).
 pn_limit_num() {
-	case "${1:-off}" in
-		'' | off | none | unlimited | *[!0-9]*) printf '0' ;;
-		*) printf '%s' "$1" ;;
-	esac
+	pn_limit_num_set "$1"
+	printf '%s' "$PN_LIMIT_NUM"
 }
 
 # max_tokens_in_show / max_tokens_out_show / tool_calls_show / limit_show.
@@ -214,18 +269,20 @@ pn_vars_show() {
 
 # limits_show — print all four limit fields (machine-friendly label: value).
 limits_show() {
-	printf 'max-tokens-in: %s\n' "$(max_tokens_in_show)"
-	printf 'max-tokens-out: %s\n' "$(max_tokens_out_show)"
-	printf 'max-tool-calls: %s\n' "$(tool_calls_show)"
-	printf 'max-iter: %s\n' "$(limit_show)"
+	limit_value_show_set "${PONY_MAX_TOKENS_IN:-off}"; _ls_in=$PN_LIMIT_SHOW
+	limit_value_show_set "${PONY_MAX_TOKENS_OUT:-off}"; _ls_out=$PN_LIMIT_SHOW
+	limit_value_show_set "${PONY_MAX_TOOL_CALLS:-off}"; _ls_tc=$PN_LIMIT_SHOW
+	limit_value_show_set "${PONY_MAX_ITER:-off}"; _ls_it=$PN_LIMIT_SHOW
+	printf 'max-tokens-in: %s\nmax-tokens-out: %s\nmax-tool-calls: %s\nmax-iter: %s\n' \
+		"$_ls_in" "$_ls_out" "$_ls_tc" "$_ls_it"
 }
 
 # limits_show_env — print limit fields as shell export assignments.
 limits_show_env() {
-	pn_export_line PONY_MAX_TOKENS_IN "$(max_tokens_in_show)"
-	pn_export_line PONY_MAX_TOKENS_OUT "$(max_tokens_out_show)"
-	pn_export_line PONY_MAX_TOOL_CALLS "$(tool_calls_show)"
-	pn_export_line PONY_MAX_ITER "$(limit_show)"
+	limit_value_show_set "${PONY_MAX_TOKENS_IN:-off}"; pn_export_line PONY_MAX_TOKENS_IN "$PN_LIMIT_SHOW"
+	limit_value_show_set "${PONY_MAX_TOKENS_OUT:-off}"; pn_export_line PONY_MAX_TOKENS_OUT "$PN_LIMIT_SHOW"
+	limit_value_show_set "${PONY_MAX_TOOL_CALLS:-off}"; pn_export_line PONY_MAX_TOOL_CALLS "$PN_LIMIT_SHOW"
+	limit_value_show_set "${PONY_MAX_ITER:-off}"; pn_export_line PONY_MAX_ITER "$PN_LIMIT_SHOW"
 }
 
 # pn_is_quiet — true when PONY_QUIET is enabled (1/true/yes/on).
@@ -282,9 +339,32 @@ pn_rand_id() {
 	}'
 }
 
+# pn_slug_set STR — set PN_SLUG to a filesystem-safe short slug (40 chars).
+pn_slug_set() {
+	if [ "${PN_SLUG_SRC:-}" = "$1" ]; then
+		return 0
+	fi
+	_sl_in=$1
+	_sl_out=""
+	_sl_n=0
+	while [ -n "$_sl_in" ] && [ "$_sl_n" -lt 40 ]; do
+		_sl_c=${_sl_in%"${_sl_in#?}"}
+		_sl_in=${_sl_in#?}
+		case "$_sl_c" in
+			[A-Za-z0-9._-]) ;;
+			*) _sl_c=- ;;
+		esac
+		_sl_out="$_sl_out$_sl_c"
+		_sl_n=$((_sl_n + 1))
+	done
+	PN_SLUG_SRC=$1
+	PN_SLUG=$_sl_out
+}
+
 # pn_slug STR — filesystem-safe short slug.
 pn_slug() {
-	printf '%s' "$1" | sed 's/[^A-Za-z0-9._-]/-/g' | cut -c1-40
+	pn_slug_set "$1"
+	printf '%s' "$PN_SLUG"
 }
 
 # pn_preview FILE BYTES — first BYTES characters of FILE on one line.
@@ -353,9 +433,9 @@ pn_children_signal() {
 		pn_kill_tree "$_pcs_c" "$_pcs_sig"
 	done
 	# Also signal any active background job processes for this session.
-	if command -v pn_bg_dir >/dev/null 2>&1; then
-		_pcs_bg=$(pn_bg_dir)
-		for _pcs_d in "$_pcs_bg"/bg_*; do
+	if command -v bg_dir_set >/dev/null 2>&1; then
+		bg_dir_set
+		for _pcs_d in "$PN_BG_DIR_PATH"/bg_*; do
 			[ -d "$_pcs_d" ] || continue
 			[ -f "$_pcs_d/rc" ] && continue
 			_pcs_bsfile=$(cat "$_pcs_d/session_file" 2>/dev/null)
@@ -384,13 +464,11 @@ pn_export_pony_env() {
 	[ -n "${_PN_ENV_VARS:-}" ] || return 0
 	for _epe_n in $_PN_ENV_VARS; do
 		[ "$_epe_n" = PONY_API_KEY ] && continue
-		eval "_epe_set=\${$_epe_n+x}"
-		[ "$_epe_set" = x ] || continue
 		export "$_epe_n" 2>/dev/null || :
 	done
 	PONY_SESSION=${PN_SESSION_NAME:-}
 	PONY_SESSION_DIR=$PWD
-	PONY_SESSION_FILE=${PN_SESSION_FILE:-}
+	PONY_OUTPUT_FILE=${PN_SESSION_FILE:-}
 	if [ -n "${PN_SESSION_FILE:-}" ]; then
 		_pe_base=${PN_SESSION_FILE%.output.jsonl}
 		PONY_INPUT_FILE="${_pe_base}.input.jsonl"
@@ -412,7 +490,7 @@ pn_export_pony_env() {
 	[ -n "${PN_VERSION:-}" ] && PONY_VERSION=$PN_VERSION
 	[ -n "${PONY_PID:-}" ] || PONY_PID=$$
 	PONY_MODEL_WIRE=${PN_MODEL_WIRE:-$PONY_MODEL}
-	export PONY_SESSION PONY_SESSION_DIR PONY_SESSION_FILE PONY_TITLE PONY_PID PONY_MODEL_WIRE 2>/dev/null || :
+	export PONY_SESSION PONY_SESSION_DIR PONY_OUTPUT_FILE PONY_TITLE PONY_PID PONY_MODEL_WIRE 2>/dev/null || :
 	export PONY_INPUT_FILE 2>/dev/null || :
 	[ -n "${PONY_VERSION:-}" ] && export PONY_VERSION 2>/dev/null || :
 	return 0
@@ -423,7 +501,8 @@ pn_export_pony_env() {
 pn_input_init() {
 	_pii_f=${PONY_INPUT_FILE:-}
 	[ -n "$_pii_f" ] || return 0
-	( umask 077 && mkdir -p "$(dirname "$_pii_f")" ) 2>/dev/null || :
+	pn_path_dir "$_pii_f"
+	( umask 077 && mkdir -p "$PN_DIR" ) 2>/dev/null || :
 	if [ ! -f "$_pii_f" ]; then
 		( umask 077 && : > "$_pii_f" ) 2>/dev/null || :
 	fi
@@ -442,9 +521,19 @@ pn_poll_sleep() {
 	case "$_poll_t" in
 		'' | *[!0-9.]*) _poll_t=10 ;;
 	esac
+	# A signal trap may have already fired before this call; return promptly.
+	if [ "${PN_POLL_WAKE:-0}" = 1 ]; then
+		PN_POLL_WAKE=0
+		return 0
+	fi
 	sleep "$_poll_t" 2>/dev/null &
 	_poll_pid=$!
-	wait "$_poll_pid" 2>/dev/null || :
+	PN_POLL_PID=$_poll_pid
+	if [ "${PN_POLL_WAKE:-0}" != 1 ]; then
+		wait "$_poll_pid" 2>/dev/null || :
+	fi
+	PN_POLL_PID=""
+	PN_POLL_WAKE=0
 	kill "$_poll_pid" 2>/dev/null || :
 	wait "$_poll_pid" 2>/dev/null || :
 	return 0
@@ -453,7 +542,8 @@ pn_poll_sleep() {
 # pn_poll_due — true when the regular input poll interval has elapsed.
 pn_poll_due() {
 	update_next=${1:-1}
-	_pd_now=$(pn_now_ms)
+	pn_now_ms_set
+	_pd_now=$PN_NOW_MS
 	_pd_next=${PN_INPUT_NEXT_POLL_MS:-0}
 	_pd_iv=${PONY_INPUT_POLL_INTERVAL:-10}
 	case "$_pd_iv" in '' | *[!0-9.]*) _pd_iv=10 ;; esac
@@ -596,25 +686,25 @@ EOF
 		PN_INPUT_OFFSET=$_evp_off
 		return 1
 	fi
-	_evp_tmp="$PN_TMP/input.chunk.$$"
 	_evp_table="$PN_TMP/input.table.$$"
 	_evp_chunk_size=$((_evp_size - _evp_off))
-	tail -c +"$((_evp_off + 1))" "$_evp_f" > "$_evp_tmp" 2>/dev/null || {
-		rm -f "$_evp_tmp" 2>/dev/null
-		return 1
-	}
-	_evp_chunk_size=$(wc -c < "$_evp_tmp" 2>/dev/null)
-	case "$_evp_chunk_size" in '' | *[!0-9]*) _evp_chunk_size=0 ;; esac
-	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/events-parse.awk" "$_evp_tmp" > "$_evp_table" 2>/dev/null
+	tail -c +"$((_evp_off + 1))" "$_evp_f" 2>/dev/null | \
+		LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/events-parse.awk" > "$_evp_table" 2>/dev/null
 	_evp_handled=0
 	_evp_consumed=0
 	while IFS="$PN_US" read -r _evp_ev _evp_from_e _evp_data_e _evp_len || [ -n "$_evp_ev" ]; do
 		case "$_evp_len" in '' | *[!0-9]*) _evp_len=0 ;; esac
-		_evp_consumed=$((_evp_consumed + _evp_len))
+		_evp_consumed=$_evp_len
 		[ -n "$_evp_ev" ] || continue
 		if command -v json_unesc >/dev/null 2>&1; then
-			_evp_from=$(printf '%s' "$_evp_from_e" | json_unesc)
-			_evp_data=$(printf '%s' "$_evp_data_e" | json_unesc)
+			case "$_evp_from_e" in
+				*\\*) _evp_from=$(printf '%s' "$_evp_from_e" | json_unesc) ;;
+				*) _evp_from=$_evp_from_e ;;
+			esac
+			case "$_evp_data_e" in
+				*\\*) _evp_data=$(printf '%s' "$_evp_data_e" | json_unesc) ;;
+				*) _evp_data=$_evp_data_e ;;
+			esac
 		else
 			_evp_from=$_evp_from_e
 			_evp_data=$_evp_data_e
@@ -688,7 +778,7 @@ EOF
 	else
 		: > "$_evp_state_sig" 2>/dev/null || :
 	fi
-	rm -f "$_evp_tmp" "$_evp_table" 2>/dev/null || :
+	rm -f "$_evp_table" 2>/dev/null || :
 	[ "$_evp_handled" = 1 ] && return 0
 	return 1
 }
@@ -729,7 +819,7 @@ pn_print_exported_pony_env() {
 	{
 		for _ppe_n in PONY_MODEL PONY_VARIANT PONY_PROVIDER PONY_MODE \
 			PONY_COMPACT PONY_MODEL_CONTEXT PONY_MODEL_OUTPUT PONY_MODEL_WIRE \
-			PONY_SESSION PONY_SESSION_DIR PONY_SESSION_FILE PONY_INPUT_FILE \
+			PONY_SESSION PONY_SESSION_DIR PONY_OUTPUT_FILE PONY_INPUT_FILE \
 			PONY_TITLE PONY_PID PONY_VERSION $_PN_ENV_VARS; do
 			[ -n "$_ppe_n" ] && printf '%s\n' "$_ppe_n"
 		done
@@ -745,8 +835,109 @@ pn_print_exported_pony_env() {
 
 # pn_export_line NAME VALUE — print one shell-export assignment safely quoted.
 pn_export_line() {
-	_pel_v=$(printf '%s' "$2" | sed "s/'/'\\\\''/g")
+	_pel_v=$2
+	case "$_pel_v" in
+		*"'"*)
+			_pel_out=""
+			while :; do
+				case "$_pel_v" in
+					*"'"*)
+						_pel_out="$_pel_out${_pel_v%%"'"*}'\\''"
+						_pel_v=${_pel_v#*"'"}
+						;;
+					*)
+						_pel_out="$_pel_out$_pel_v"
+						break
+						;;
+				esac
+			done
+			_pel_v=$_pel_out
+			;;
+	esac
 	printf "export %s='%s'\n" "$1" "$_pel_v"
+	return 0
+}
+
+# pn_file_size FILE — set PN_SIZE to the byte size of FILE (0 when missing).
+# Uses a scratch file instead of command substitution to avoid a subshell fork.
+pn_file_size() {
+	_wn_dir=${PN_TOOL_TMP:-${PN_TMP:-}}
+	if [ -n "$_wn_dir" ] && [ -d "$_wn_dir" ]; then
+		wc -c < "$1" > "$_wn_dir/.wnum" 2>/dev/null || :
+		PN_SIZE=""
+		IFS= read -r PN_SIZE < "$_wn_dir/.wnum" 2>/dev/null || :
+	else
+		PN_SIZE=$(wc -c < "$1" 2>/dev/null) || PN_SIZE=0
+	fi
+	PN_SIZE=${PN_SIZE##* }
+	case "$PN_SIZE" in '' | *[!0-9]*) PN_SIZE=0 ;; esac
+}
+
+# pn_file_lines FILE — set PN_LINES to the line count of FILE (0 when missing).
+pn_file_lines() {
+	_wn_dir=${PN_TOOL_TMP:-${PN_TMP:-}}
+	if [ -n "$_wn_dir" ] && [ -d "$_wn_dir" ]; then
+		wc -l < "$1" > "$_wn_dir/.wnum" 2>/dev/null || :
+		PN_LINES=""
+		IFS= read -r PN_LINES < "$_wn_dir/.wnum" 2>/dev/null || :
+	else
+		PN_LINES=$(wc -l < "$1" 2>/dev/null) || PN_LINES=0
+	fi
+	PN_LINES=${PN_LINES##* }
+	case "$PN_LINES" in '' | *[!0-9]*) PN_LINES=0 ;; esac
+}
+
+# limit_value_show_set VALUE — set PN_LIMIT_SHOW to off or the integer value.
+limit_value_show_set() {
+	case "${1:-off}" in
+		'' | off | none | unlimited | 0 | *[!0-9]*) PN_LIMIT_SHOW=off ;;
+		*) PN_LIMIT_SHOW=$1 ;;
+	esac
+}
+
+# _pn_usage_field LINE KEY — set PN_USAGE_VAL to the non-negative number that
+# follows "KEY": in LINE, or -1 when absent.
+_pn_usage_field() {
+	_pu_val=""
+	case "$1" in
+		*"\"$2\":"*)
+			_pu_val=${1#*"\"$2\":"}
+			while :; do
+				case "$_pu_val" in
+					'' | [-0-9]*) break ;;
+					*) _pu_val=${_pu_val#?} ;;
+				esac
+			done
+			_pu_val=${_pu_val%%[!0-9]*}
+			;;
+	esac
+	[ -n "$_pu_val" ] || _pu_val=-1
+	PN_USAGE_VAL=$_pu_val
+}
+
+# pn_usage_read FILE — parse token usage from a usage JSON file into
+# PN_USAGE_IN / PN_USAGE_OUT (-1 when absent). Pure shell: no awk fork.
+pn_usage_read() {
+	PN_USAGE_IN=-1
+	PN_USAGE_OUT=-1
+	[ -s "$1" ] || return 0
+	_ur_line=""
+	IFS= read -r _ur_line < "$1" 2>/dev/null || :
+	[ -n "$_ur_line" ] || return 0
+	_pn_usage_field "$_ur_line" prompt_tokens
+	if [ "$PN_USAGE_VAL" -ge 0 ] 2>/dev/null; then
+		PN_USAGE_IN=$PN_USAGE_VAL
+	else
+		_pn_usage_field "$_ur_line" input_tokens
+		[ "$PN_USAGE_VAL" -ge 0 ] 2>/dev/null && PN_USAGE_IN=$PN_USAGE_VAL
+	fi
+	_pn_usage_field "$_ur_line" completion_tokens
+	if [ "$PN_USAGE_VAL" -ge 0 ] 2>/dev/null; then
+		PN_USAGE_OUT=$PN_USAGE_VAL
+	else
+		_pn_usage_field "$_ur_line" output_tokens
+		[ "$PN_USAGE_VAL" -ge 0 ] 2>/dev/null && PN_USAGE_OUT=$PN_USAGE_VAL
+	fi
 	return 0
 }
 

@@ -9,13 +9,26 @@
 # session stays consistent (a tool_result without its tool_call would corrupt
 # Anthropic requests, for example).
 
+# agent_msg_count — set PN_MSG_COUNT without a subshell when session helpers exist.
+agent_msg_count() {
+	if command -v msg_count_set >/dev/null 2>&1; then
+		msg_count_set
+	else
+		PN_MSG_COUNT=$(msg_count)
+	fi
+}
+
 # agent_user_message TEXT
 agent_user_message() {
 	command -v session_ensure_file >/dev/null 2>&1 && session_ensure_file || :
-	if [ "$(msg_count)" -eq 0 ]; then
-		session_set_title "$1"
+	if [ -n "${PN_SESSION_FILE:-}" ]; then
+		agent_msg_count
+		if [ "$PN_MSG_COUNT" -eq 0 ]; then
+			session_set_title "$1"
+		fi
 	fi
-	_esc=$(printf '%s' "$1" | json_esc)
+	json_esc_str "$1"
+	_esc=$PN_JSON_ESC
 	_att=""
 	if command -v media_pending_field >/dev/null 2>&1; then
 		_att=$(media_pending_field)
@@ -66,7 +79,8 @@ agent_turn() {
 		return 130
 	fi
 
-	_before=$(msg_count)
+	agent_msg_count
+	_before=$PN_MSG_COUNT
 	# rollback point: turn start, then advanced after every completed tool
 	# batch — a stream error later in the turn must not discard finished work,
 	# but an interrupt mid-batch rolls back past the dangling assistant
@@ -81,7 +95,8 @@ agent_turn() {
 		# deliver any background results that completed while we were working
 		bg_collect || :
 
-		_lim_out=$(pn_limit_num "${PONY_MAX_TOKENS_OUT:-off}")
+		pn_limit_num_set "${PONY_MAX_TOKENS_OUT:-off}"
+		_lim_out=$PN_LIMIT_NUM
 		if [ "$_lim_out" -gt 0 ]; then
 			PN_REQ_MAX_TOKENS=$_lim_out
 		else
@@ -93,21 +108,22 @@ agent_turn() {
 		unset PN_REQ_MAX_TOKENS 2>/dev/null || :
 		# chars/4 estimate: used for max-tokens-in and shown as the counter
 		# fallback when the provider omits usage from its stream.
-		_req_sz=$(wc -c < "$PN_TMP/req.json" 2>/dev/null | tr -d ' ')
-		case "$_req_sz" in '' | *[!0-9]*) _req_sz=0 ;; esac
-		_in_est=$(((_req_sz + 3) / 4))
+		pn_file_size "$PN_TMP/req.json"
+		_in_est=$(((PN_SIZE + 3) / 4))
 		PN_LAST_IN_TOKENS=$_in_est
-		_lim_in=$(pn_limit_num "${PONY_MAX_TOKENS_IN:-off}")
+		pn_limit_num_set "${PONY_MAX_TOKENS_IN:-off}"
+		_lim_in=$PN_LIMIT_NUM
 		if [ "$_lim_in" -gt 0 ] && [ "$_in_est" -ge "$_lim_in" ]; then
 			tui_note "max tokens in (${_lim_in})"
 			PN_LIMIT_REACHED=1
 			break
 		fi
-		_t0=$(pn_now_ms)
+		pn_now_ms_set
+		_t0=$PN_NOW_MS
 		llm_stream
 		_stream_rc=$?
-		_t1=$(pn_now_ms)
-		_ms=$((_t1 - _t0))
+		pn_now_ms_set
+		_ms=$((PN_NOW_MS - _t0))
 
 		# --- SIGUSR1: stop current generation, reload config, retry generation
 		if [ "${PN_EVENT_USR1:-0}" = 1 ]; then
@@ -155,7 +171,7 @@ agent_turn() {
 				PN_INTERRUPTED=0
 				tui_note "message received"
 				agent_user_message "$_agent_input"
-				_snap_m=$(msg_count)
+				agent_msg_count; _snap_m=$PN_MSG_COUNT
 				_snap_s=$((_snap_m + 1))
 				continue
 			fi
@@ -176,25 +192,31 @@ agent_turn() {
 			return 1
 		fi
 
-		# remember the real context size reported by the provider
-		compact_record_usage
-
-		# token limits: observed usage/finish reason and provider max_tokens
-		_fin=$(cat "$PN_TMP/finish.txt" 2>/dev/null)
-		_pt=$(json_get_num prompt_tokens "$PN_TMP/usage.txt")
-		case "$_pt" in '' | -*) _pt=$(json_get_num input_tokens "$PN_TMP/usage.txt") ;; esac
-		_ct=$(json_get_num completion_tokens "$PN_TMP/usage.txt")
-		case "$_ct" in '' | -*) _ct=$(json_get_num output_tokens "$PN_TMP/usage.txt") ;; esac
-		case "$_pt" in '' | -*) _pt="" ;; esac
-		case "$_ct" in '' | -*) _ct="" ;; esac
-		# output counter fallback estimate: content + tool-call payloads / 4
-		_out_sz=$(wc -c < "$PN_TMP/content.txt" 2>/dev/null | tr -d ' ')
-		_tc_sz=$(wc -c < "$PN_TMP/toolcalls.jsonl" 2>/dev/null | tr -d ' ')
-		case "$_out_sz" in '' | *[!0-9]*) _out_sz=0 ;; esac
-		case "$_tc_sz" in '' | *[!0-9]*) _tc_sz=0 ;; esac
-		PN_LAST_OUT_TOKENS=$(((_out_sz + _tc_sz + 3) / 4))
+		# token limits: observed usage/finish reason and provider max_tokens.
+		# Usage is parsed in pure shell (no awk forks) and also records the
+		# real context size for compaction.
+		_fin=""
+		IFS= read -r _fin < "$PN_TMP/finish.txt" 2>/dev/null || :
+		pn_usage_read "$PN_TMP/usage.txt"
+		_pt=$PN_USAGE_IN
+		_ct=$PN_USAGE_OUT
+		if [ "$_pt" -ge 0 ] 2>/dev/null; then
+			_ctu=$_ct
+			[ "$_ctu" -ge 0 ] 2>/dev/null || _ctu=0
+			printf '%s\n' "$((_pt + _ctu))" > "$PN_TMP/context_tokens"
+		else
+			_pt=""
+		fi
+		[ "$_ct" -ge 0 ] 2>/dev/null || _ct=""
 		[ -n "$_pt" ] && PN_LAST_IN_TOKENS=$_pt
-		[ -n "$_ct" ] && PN_LAST_OUT_TOKENS=$_ct
+		if [ -n "$_ct" ]; then
+			PN_LAST_OUT_TOKENS=$_ct
+		else
+			# output counter fallback estimate: content + tool-call payloads / 4
+			pn_file_size "$PN_TMP/content.txt"; _out_sz=$PN_SIZE
+			pn_file_size "$PN_TMP/toolcalls.jsonl"; _tc_sz=$PN_SIZE
+			PN_LAST_OUT_TOKENS=$(((_out_sz + _tc_sz + 3) / 4))
+		fi
 		if [ "$_lim_in" -gt 0 ] && [ -n "$_pt" ] && [ "$_pt" -ge "$_lim_in" ]; then
 			PN_MAX_TOKENS_IN_REACHED=1
 		fi
@@ -203,14 +225,20 @@ agent_turn() {
 			[ -n "$_ct" ] && [ "$_ct" -ge "$_lim_out" ] && PN_MAX_TOKENS_OUT_REACHED=1
 		fi
 
-		_nt=$(wc -l < "$PN_TMP/toolcalls.jsonl" 2>/dev/null | tr -d ' ')
-		_nt=${_nt:-0}
+		if [ -s "$PN_TMP/toolcalls.jsonl" ]; then
+			pn_file_lines "$PN_TMP/toolcalls.jsonl"; _nt=$PN_LINES
+		else
+			_nt=0
+		fi
 
 		# --- assistant message
 		_cesc=$(json_esc < "$PN_TMP/content.txt")
 		if [ "$_nt" -gt 0 ]; then
-			_tc=$(paste -sd, "$PN_TMP/toolcalls.jsonl" 2>/dev/null \
-				|| LC_ALL=C awk 'BEGIN{RS="\n"}{printf "%s%s", (NR>1?",":""), $0}' "$PN_TMP/toolcalls.jsonl")
+			_tc=""
+			while IFS= read -r _tcl || [ -n "$_tcl" ]; do
+				[ -n "$_tcl" ] || continue
+				_tc="${_tc:+$_tc,}$_tcl"
+			done < "$PN_TMP/toolcalls.jsonl"
 			msg_append "{\"role\":\"assistant\",\"content\":\"$_cesc\",\"tool_calls\":[$_tc]}"
 		else
 			msg_append "{\"role\":\"assistant\",\"content\":\"$_cesc\"}"
@@ -254,7 +282,7 @@ agent_turn() {
 				PN_INTERRUPTED=0
 				tui_note "message received"
 				agent_user_message "$_agent_input"
-				_snap_m=$(msg_count)
+				agent_msg_count; _snap_m=$PN_MSG_COUNT
 				_snap_s=$((_snap_m + 1))
 				continue
 			fi
@@ -267,7 +295,7 @@ agent_turn() {
 		fi
 
 		# batch finished cleanly -> new rollback point
-		_snap_m=$(msg_count)
+		agent_msg_count; _snap_m=$PN_MSG_COUNT
 		_snap_s=$((_snap_m + 1))
 
 		# compaction requested by the model via the pony tool is deferred until
@@ -281,7 +309,7 @@ agent_turn() {
 				PN_INTERRUPTED=0
 				return 130
 			fi
-			_snap_m=$(msg_count)
+			agent_msg_count; _snap_m=$PN_MSG_COUNT
 			_snap_s=$((_snap_m + 1))
 		fi
 
@@ -293,7 +321,7 @@ agent_turn() {
 			PN_INTERRUPTED=0
 			return 130
 		fi
-		_snap_m=$(msg_count)
+		agent_msg_count; _snap_m=$PN_MSG_COUNT
 		_snap_s=$((_snap_m + 1))
 
 		# per-turn limits, in priority order:
@@ -309,13 +337,15 @@ agent_turn() {
 			PN_LIMIT_REACHED=1
 			break
 		fi
-		_max_tools=$(pn_limit_num "${PONY_MAX_TOOL_CALLS:-off}")
+		pn_limit_num_set "${PONY_MAX_TOOL_CALLS:-off}"
+		_max_tools=$PN_LIMIT_NUM
 		if [ "$_max_tools" -gt 0 ] && [ "$PN_TOOL_CALLS_TOTAL" -ge "$_max_tools" ]; then
 			tui_note "max tool calls (${_max_tools})"
 			PN_LIMIT_REACHED=1
 			break
 		fi
-		_max_iter=$(pn_limit_num "${PONY_MAX_ITER:-off}")
+		pn_limit_num_set "${PONY_MAX_ITER:-off}"
+		_max_iter=$PN_LIMIT_NUM
 		if [ "$_max_iter" -gt 0 ] && [ "$PN_ITER" -ge "$_max_iter" ]; then
 			tui_note "max iterations (${_max_iter})"
 			PN_LIMIT_REACHED=1
@@ -358,10 +388,10 @@ agent_run_tools() {
 		_ard_dir="$_ard_root/$_ard_n"
 		mkdir -p "$_ard_dir"
 		printf '%s' "$_ard_tc" > "$_ard_dir/call.json"
-		printf '%s' "$_ard_tc" | json_get id > "$_ard_dir/id.txt"
-		_ard_name=$(printf '%s' "$_ard_tc" | json_get name)
-		printf '%s' "$_ard_name" > "$_ard_dir/name.txt"
-		printf '%s' "$_ard_tc" | json_get arguments "$_ard_dir/args.json"
+		LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/toolcall-parse.awk" \
+			-v DIR="$_ard_dir" "$_ard_dir/call.json" 2>/dev/null
+		_ard_name=""
+		IFS= read -r _ard_name < "$_ard_dir/name.txt" 2>/dev/null || :
 		[ -s "$_ard_dir/args.json" ] || printf '{}' > "$_ard_dir/args.json"
 		printf '%s\t%s\t%s\n' "$_ard_n" "$_ard_name" "$_ard_dir" >> "$_ard_plan"
 	done < "$PN_TMP/toolcalls.jsonl"
@@ -377,24 +407,24 @@ agent_run_tools() {
 		tui_tool_call "$_ard_name" "$_ard_dir/args.json"
 		if [ "$_ard_name" = pony ]; then
 			PN_TOOL_TMP="$_ard_dir"
-			_ard_t0=$(pn_now_ms)
+			pn_now_ms_set; _ard_t0=$PN_NOW_MS
 			tool_invoke "$_ard_name" "$_ard_dir/args.json" \
 				> "$_ard_dir/result.txt" 2> "$_ard_dir/err.txt"
 			_ard_prc=$?
-			_ard_t1=$(pn_now_ms)
+			pn_now_ms_set
 			printf '%s\n' "$_ard_prc" > "$_ard_dir/rc"
-			printf '%s\n' "$((_ard_t1 - _ard_t0))" > "$_ard_dir/ms"
+			printf '%s\n' "$((PN_NOW_MS - _ard_t0))" > "$_ard_dir/ms"
 			unset PN_TOOL_TMP
 		else
 			(
 				PN_TOOL_TMP="$_ard_dir"
-				_w_t0=$(pn_now_ms)
+				pn_now_ms_set; _w_t0=$PN_NOW_MS
 				tool_invoke "$_ard_name" "$_ard_dir/args.json" \
 					> "$_ard_dir/result.txt" 2> "$_ard_dir/err.txt"
 				_w_rc=$?
-				_w_t1=$(pn_now_ms)
+				pn_now_ms_set
 				printf '%s\n' "$_w_rc" > "$_ard_dir/rc"
-				printf '%s\n' "$((_w_t1 - _w_t0))" > "$_ard_dir/ms"
+				printf '%s\n' "$((PN_NOW_MS - _w_t0))" > "$_ard_dir/ms"
 			) &
 			_ard_pid=$!
 			_ard_pids="${_ard_pids} $_ard_pid"

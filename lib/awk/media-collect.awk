@@ -13,7 +13,7 @@ BEGIN { FS = "\t" }
 	for (i = 1; i <= n; i++) {
 		o = JO[i]
 		path = jgetstr(o, "path")
-		if (path == "") continue
+		if (path == "" || seen[path]++) continue
 		typ = jgetstr(o, "type")
 		mime = jgetstr(o, "mime")
 		name = jgetstr(o, "name")

@@ -86,10 +86,10 @@ session_ensure_file() {
 	[ "${PN_SESSION_LAZY:-0}" = 1 ] || return 0
 	[ -n "${PN_SESSION_FILE:-}" ] || return 0
 	if [ ! -f "$PN_SESSION_FILE" ]; then
-		_m=$(printf '%s' "$PONY_MODEL" | json_esc)
-		_p=$(printf '%s' "$PONY_PROVIDER" | json_esc)
-		_c=$(printf '%s' "$PWD" | json_esc)
-		_v=$(printf '%s' "${PONY_VARIANT:-(none)}" | json_esc)
+		json_esc_str "$PONY_MODEL"; _m=$PN_JSON_ESC
+		json_esc_str "$PONY_PROVIDER"; _p=$PN_JSON_ESC
+		json_esc_str "$PWD"; _c=$PN_JSON_ESC
+		json_esc_str "${PONY_VARIANT:-(none)}"; _v=$PN_JSON_ESC
 		( umask 077 && printf '{"type":"meta","version":1,"model":"%s","provider":"%s","cwd":"%s","created":"%s","title":"","variant":"%s"}\n' \
 			"$_m" "$_p" "$_c" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$_v" > "$PN_SESSION_FILE" ) || \
 			return 1
@@ -104,7 +104,7 @@ session_new() {
 	session_alloc_name
 	PN_SESSION_LAZY=1
 	PN_SESSION_TITLE_SET=0
-	PONY_TITLE=""
+	PONY_TITLE=$PN_SESSION_NAME
 	: > "$PN_TMP/messages.jsonl"
 	compact_reset
 	command -v goal_load >/dev/null 2>&1 && goal_load
@@ -174,10 +174,7 @@ session_meta_set() {
 # the session header (only when the header actually changes).
 session_sync_runtime_meta() {
 	[ -n "${PN_SESSION_FILE:-}" ] && [ -f "$PN_SESSION_FILE" ] || return 0
-	_ssm_hdr=$(head -n 1 "$PN_SESSION_FILE" 2>/dev/null)
-	_ssm_model=$(printf '%s' "$_ssm_hdr" | json_get model 2>/dev/null)
-	_ssm_prov=$(printf '%s' "$_ssm_hdr" | json_get provider 2>/dev/null)
-	_ssm_var=$(printf '%s' "$_ssm_hdr" | json_get variant 2>/dev/null)
+	json_bind_first "$PN_SESSION_FILE" _ssm_model model s _ssm_prov provider s _ssm_var variant s
 	_ssm_wantv=${PONY_VARIANT:-(none)}
 	[ "$_ssm_model" = "$PONY_MODEL" ] && [ "$_ssm_prov" = "$PONY_PROVIDER" ] && \
 		[ "$_ssm_var" = "$_ssm_wantv" ] && return 0
@@ -206,14 +203,20 @@ session_render_file() {
 # _session_title_refresh — sync exported PONY_TITLE from the session header
 # (falling back to the automatic first-prompt preview for old sessions).
 _session_title_refresh() {
+	if [ "$#" -ge 1 ]; then
+		PONY_TITLE=$1
+	else
+		PONY_TITLE=""
+		if [ -n "${PN_SESSION_FILE:-}" ] && [ -f "$PN_SESSION_FILE" ]; then
+			json_bind_first "$PN_SESSION_FILE" PONY_TITLE title s
+		fi
+	fi
 	if [ -n "${PN_SESSION_FILE:-}" ] && [ -f "$PN_SESSION_FILE" ]; then
-		PONY_TITLE=$(head -n 1 "$PN_SESSION_FILE" 2>/dev/null | json_get title 2>/dev/null)
 		if [ -z "$PONY_TITLE" ]; then
 			PONY_TITLE=$(session_preview "$PN_SESSION_FILE" 2>/dev/null)
 			[ "$PONY_TITLE" = "—" ] && PONY_TITLE=""
 		fi
-	else
-		PONY_TITLE=""
+		[ -n "$PONY_TITLE" ] || PONY_TITLE=${PN_SESSION_NAME:-}
 	fi
 	pn_export_pony_env
 }
@@ -332,7 +335,7 @@ session_follow() {
 	_sf_interval="${PONY_FOLLOW_INTERVAL:-0.5}"
 	while [ "${PN_INTERRUPTED:-0}" != 1 ]; do
 		[ -f "$PN_SESSION_FILE" ] || { pn_warn "follow: session file removed"; return 1; }
-		_sf_disk=$(($(wc -l < "$PN_SESSION_FILE" | tr -d ' ') - 1))
+		pn_file_lines "$PN_SESSION_FILE"; _sf_disk=$((PN_LINES - 1))
 		[ "$_sf_disk" -lt 0 ] && _sf_disk=0
 		if [ "$_sf_disk" -lt "$_sf_seen" ]; then
 			# session was rewritten/compacted or cleared; reload below
@@ -451,13 +454,15 @@ session_resume() {
 		return 1
 	fi
 	PN_SESSION_FILE=$_rs_file
-	PN_SESSION_NAME=$(basename "$PN_SESSION_FILE" .output.jsonl)
+	_rs_bn=${PN_SESSION_FILE##*/}
+	PN_SESSION_NAME=${_rs_bn%.output.jsonl}
 	PN_SESSION_LAZY=0
 	PN_SESSION_TITLE_SET=1
-	_rs_hdr=$(head -n 1 "$PN_SESSION_FILE" 2>/dev/null)
-	_rs_model=$(printf '%s' "$_rs_hdr" | json_get model 2>/dev/null)
-	_rs_provider=$(printf '%s' "$_rs_hdr" | json_get provider 2>/dev/null)
-	_rs_variant=$(printf '%s' "$_rs_hdr" | json_get variant 2>/dev/null)
+	json_bind_first "$PN_SESSION_FILE" \
+		_rs_model model s _rs_provider provider s _rs_variant variant s \
+		_rs_cwd cwd s _rs_title title s _rs_todos todos s \
+		_rs_goal goal s _rs_goal_status goal_status s \
+		_rs_goal_reason goal_reason s _rs_goal_rounds goal_rounds n
 	if [ -n "$_rs_model" ] && command -v config_apply_model >/dev/null 2>&1; then
 		config_apply_model "$_rs_model" 2>/dev/null || PONY_MODEL=$_rs_model
 		if [ -n "$_rs_provider" ] && command -v config_apply_provider >/dev/null 2>&1; then
@@ -486,7 +491,6 @@ session_resume() {
 	if [ -n "$_rs_variant" ]; then
 		PN_RT_VARIANT_SET=1
 	fi
-	_rs_cwd=$(printf '%s' "$_rs_hdr" | json_get cwd 2>/dev/null)
 	if [ -n "$_rs_cwd" ]; then
 		if [ -d "$_rs_cwd" ]; then
 			[ "$_rs_cwd" = "$PWD" ] || cd "$_rs_cwd" 2>/dev/null || \
@@ -497,12 +501,25 @@ session_resume() {
 	fi
 	tail -n +2 "$PN_SESSION_FILE" > "$PN_TMP/messages.jsonl"
 	compact_reset
-	_session_title_refresh
-	command -v goal_load >/dev/null 2>&1 && goal_load
-	command -v todos_load >/dev/null 2>&1 && todos_load
+	_session_title_refresh "$_rs_title"
+	# restore goal/todos from the already-parsed header (no extra reads)
+	PN_GOAL=$_rs_goal
+	PN_GOAL_STATUS=$_rs_goal_status
+	PN_GOAL_REASON=$_rs_goal_reason
+	PN_GOAL_NEXT=""
+	case "$_rs_goal_rounds" in '' | -* | *[!0-9]*) _rs_goal_rounds=0 ;; esac
+	PN_GOAL_ROUNDS=$_rs_goal_rounds
+	if [ -n "$_rs_todos" ]; then
+		printf '%s' "$_rs_todos" > "$PN_TMP/todos.json" 2>/dev/null || :
+	else
+		: > "$PN_TMP/todos.json" 2>/dev/null || :
+	fi
 	pn_export_pony_env
 	command -v pn_input_init >/dev/null 2>&1 && pn_input_init
-	pn_debug "session resume: $PN_SESSION_FILE ($(wc -l < "$PN_TMP/messages.jsonl") msgs)"
+	if [ -n "${PONY_DEBUG:-}" ]; then
+		pn_file_lines "$PN_TMP/messages.jsonl"
+		pn_debug "session resume: $PN_SESSION_FILE ($PN_LINES msgs)"
+	fi
 	return 0
 }
 
@@ -514,7 +531,8 @@ session_delete() {
 	if ! _sd_file=$(session_resolve_path "$_sd_id"); then
 		return 1
 	fi
-	_sd_name=$(basename "$_sd_file" .output.jsonl)
+	_sd_bn=${_sd_file##*/}
+	_sd_name=${_sd_bn%.output.jsonl}
 	_sd_in="${_sd_file%.output.jsonl}.input.jsonl"
 	rm -f "$_sd_file" "$_sd_file.pid" "$_sd_in" || {
 		pn_warn "delete: cannot remove session: $_sd_name"
@@ -540,32 +558,35 @@ session_latest() {
 # (both UTC "YYYY-MM-DD HH:MM"); dir is meta.cwd with $HOME shortened to ~.
 session_list() {
 	_sl_mode=${1:-all}
-	ls -1t "$PONY_SESSIONS_DIR"/*.output.jsonl 2>/dev/null | while IFS= read -r _f; do
-		_idx=$((${_idx:-0} + 1))
-		_n=$(wc -l < "$_f")
-		_meta=$(head -n 1 "$_f" 2>/dev/null)
-		_raw_cwd=$(printf '%s' "$_meta" | json_get cwd 2>/dev/null)
+	_sl_idx=0
+	while IFS= read -r _f; do
+		[ -n "$_f" ] || continue
+		_sl_idx=$((_sl_idx + 1))
+		LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/session-list.awk" \
+			-v WIDTH=15 -v PAD=15 "$_f" > "$PN_TMP/session.slrow" 2>/dev/null
+		IFS="$PN_US" read -r _raw_cwd _sl_created _sl_n _sl_prev < "$PN_TMP/session.slrow" 2>/dev/null || :
 		if [ "$_sl_mode" = cwd ] && [ "$_raw_cwd" != "$PWD" ]; then
 			continue
 		fi
-		_cwd=$_raw_cwd
+		_sl_cwd=$_raw_cwd
 		if [ -n "${HOME:-}" ]; then
-			case "$_cwd" in
-				"$HOME") _cwd="~" ;;
-				"$HOME"/*) _cwd="~/${_cwd#"$HOME"/}" ;;
+			case "$_sl_cwd" in
+				"$HOME") _sl_cwd="~" ;;
+				"$HOME"/*) _sl_cwd="~/${_sl_cwd#"$HOME"/}" ;;
 			esac
 		fi
-		_cwd=$(printf '%s' "$_cwd" | tr '\t\n\r' '   ')
-		[ -n "$_cwd" ] || _cwd="-"
-		_d=$(printf '%s' "$_meta" | json_get created 2>/dev/null)
-		_d=$(printf '%s' "$_d" | sed 's/T/ /; s/Z$//; s/\.[0-9][0-9]*$//; s/^\([0-9][0-9-]* [0-9][0-9]:[0-9][0-9]\).*/\1/')
-		_mt=$(pn_mtime "$_f")
-		[ -n "$_d" ] || _d=$(pn_fmt_utc "$_mt")
-		_upd=$(pn_fmt_utc "$_mt")
-		_prev=$(session_preview "$_f" 15 15)
+		[ -n "$_sl_cwd" ] || _sl_cwd="-"
+		_sl_mt=$(pn_mtime "$_f")
+		_sl_d=$_sl_created
+		[ -n "$_sl_d" ] || _sl_d=$(pn_fmt_utc "$_sl_mt")
+		_sl_upd=$(pn_fmt_utc "$_sl_mt")
+		[ -n "$_sl_prev" ] || _sl_prev="—"
+		_sl_bn=${_f##*/}
 		printf '%d | %s | %s | %s | %s | %s | %s\n' \
-			"$_idx" "$(basename "$_f" .output.jsonl)" "$_prev" "$_d" "$_upd" "$(( _n - 1 ))" "$_cwd"
-	done
+			"$_sl_idx" "${_sl_bn%.output.jsonl}" "$_sl_prev" "$_sl_d" "$_sl_upd" "$_sl_n" "$_sl_cwd"
+	done <<EOF
+$(ls -1t "$PONY_SESSIONS_DIR"/*.output.jsonl 2>/dev/null)
+EOF
 }
 
 # session_revert [N] — remove the last N messages (default 1) from live state
@@ -688,11 +709,18 @@ msg_append() {
 	fi
 }
 
+# msg_count_set — set PN_MSG_COUNT to the number of live messages (no subshell).
+msg_count_set() {
+	if [ -f "$PN_TMP/messages.jsonl" ]; then
+		pn_file_lines "$PN_TMP/messages.jsonl"
+		PN_MSG_COUNT=$PN_LINES
+	else
+		PN_MSG_COUNT=0
+	fi
+}
+
 # msg_count
 msg_count() {
-	if [ -f "$PN_TMP/messages.jsonl" ]; then
-		wc -l < "$PN_TMP/messages.jsonl" | tr -d ' '
-	else
-		printf '0'
-	fi
+	msg_count_set
+	printf '%s' "$PN_MSG_COUNT"
 }

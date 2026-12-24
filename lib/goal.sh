@@ -17,11 +17,9 @@ goal_load() {
 	if [ -z "${PN_SESSION_FILE:-}" ] || [ ! -f "$PN_SESSION_FILE" ]; then
 		return 0
 	fi
-	_hdr=$(head -n 1 "$PN_SESSION_FILE" 2>/dev/null)
-	PN_GOAL=$(printf '%s' "$_hdr" | json_get goal)
-	PN_GOAL_STATUS=$(printf '%s' "$_hdr" | json_get goal_status)
-	PN_GOAL_REASON=$(printf '%s' "$_hdr" | json_get goal_reason)
-	_gr=$(printf '%s' "$_hdr" | json_get_num goal_rounds)
+	json_bind_first "$PN_SESSION_FILE" \
+		PN_GOAL goal s PN_GOAL_STATUS goal_status s \
+		PN_GOAL_REASON goal_reason s _gr goal_rounds n
 	case "$_gr" in '' | -*) _gr=0 ;; esac
 	PN_GOAL_ROUNDS=$_gr
 	return 0

@@ -50,6 +50,50 @@ json_get_sub() { _pn_json_field sub "$1" "" "${2:-}"; }
 json_get_arr() { _pn_json_field arr "$1" "" "${2:-}"; }
 json_has()     { _pn_json_field has "$1" "" "${2:-}"; }
 
+# json_bind FILE VAR KEY MODE [VAR KEY MODE ...] — extract several fields from
+# one JSON file/value with a single awk process and assign them in the current
+# shell (mode: s string, n number, b bool, o object, a array, h has).
+json_bind() {
+	_jb_file=$1
+	shift
+	_jb_fields=""
+	while [ "$#" -ge 3 ]; do
+		_jb_fields="${_jb_fields:+$_jb_fields }$1:$2:$3"
+		shift 3
+	done
+	[ -n "$_jb_fields" ] || return 0
+	if [ "$_jb_file" = "-" ]; then
+		eval "$(LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/json-bind.awk" -v FIELDS="$_jb_fields")"
+	else
+		eval "$(LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/json-bind.awk" -v INFILE="$_jb_file" -v FIRST=0 -v FIELDS="$_jb_fields" </dev/null)"
+	fi
+}
+
+# json_bind_first FILE VAR KEY MODE ... — like json_bind but parses only the
+# first line of FILE (session meta header).
+json_bind_first() {
+	_jbf_file=$1
+	shift
+	_jbf_fields=""
+	while [ "$#" -ge 3 ]; do
+		_jbf_fields="${_jbf_fields:+$_jbf_fields }$1:$2:$3"
+		shift 3
+	done
+	[ -n "$_jbf_fields" ] || return 0
+	eval "$(LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/json-bind.awk" -v INFILE="$_jbf_file" -v FIRST=1 -v FIELDS="$_jbf_fields" </dev/null)"
+}
+
+# json_esc_str STR — set PN_JSON_ESC to the JSON-escaped body of STR. Plain
+# strings avoid spawning awk; characters requiring escaping use json_esc.
+json_esc_str() {
+	case "$1" in
+		*\\* | *\"* | *"$PN_NL"* | *"$PN_TAB"* | *"$PN_CR"* | *"$PN_BS"* | *"$PN_FF"*)
+			PN_JSON_ESC=$(printf '%s' "$1" | json_esc)
+			;;
+		*) PN_JSON_ESC=$1 ;;
+	esac
+}
+
 # json_flag KEY [FILE] — boolean-ish flag: JSON true/1 or string true/1/yes/on.
 json_flag() {
 	if [ "$(json_get_bool "$1" "${2:-}")" = 1 ]; then return 0; fi

@@ -64,7 +64,7 @@ tui_banner() {
 	pn_export_line PONY_PROVIDER "$PONY_PROVIDER"
 	pn_export_line PONY_SESSION "${PN_SESSION_NAME:-}"
 	pn_export_line PONY_SESSION_DIR "$PWD"
-	pn_export_line PONY_SESSION_FILE "${PONY_SESSION_FILE:-${PN_SESSION_FILE:-}}"
+	pn_export_line PONY_OUTPUT_FILE "${PONY_OUTPUT_FILE:-${PN_SESSION_FILE:-}}"
 	pn_export_line PONY_TITLE "${PONY_TITLE:-}"
 	pn_export_line PONY_VARIANT "${PONY_VARIANT:-}"
 	pn_export_line PONY_VERSION "${PONY_VERSION:-$PN_VERSION}"
@@ -86,7 +86,7 @@ tui_tool_call() {
 tui_tool_result() {
 	{ pn_is_quiet || pn_is_raw; } && return 0
 	_rc=$1
-	_sz=$(wc -c < "$3" 2>/dev/null | tr -d ' ')
+	pn_file_size "$3"; _sz=$PN_SIZE
 	if [ "$_rc" -eq 0 ]; then
 		printf '   %s- %sok%s %s(%s ms, %s bytes)%s\n' \
 			"$PN_C_DIM" "$PN_C_GREEN" "$PN_C_DIM" "$PN_C_DIM" "$2" "${_sz:-0}" "$PN_C_RESET"
@@ -99,12 +99,16 @@ tui_tool_result() {
 tui_turn_stats() { # MS ITER
 	{ pn_is_quiet || pn_is_raw; } && return 0
 	_stats_color=${PN_C_GRAY:-$PN_C_DIM}
+	limit_value_show_set "${PONY_MAX_ITER:-off}"; _ts_iter=$PN_LIMIT_SHOW
+	limit_value_show_set "${PONY_MAX_TOOL_CALLS:-off}"; _ts_tc=$PN_LIMIT_SHOW
+	limit_value_show_set "${PONY_MAX_TOKENS_IN:-off}"; _ts_in=$PN_LIMIT_SHOW
+	limit_value_show_set "${PONY_MAX_TOKENS_OUT:-off}"; _ts_out=$PN_LIMIT_SHOW
 	printf '\n%s[end] %s ms | iter %s/%s | calls %s/%s | in %s/%s | out %s/%s%s\n' \
 		"$_stats_color" "$1" \
-		"$2" "$(limit_show)" \
-		"${PN_TOOL_CALLS_TOTAL:-0}" "$(tool_calls_show)" \
-		"${PN_LAST_IN_TOKENS:-0}" "$(max_tokens_in_show)" \
-		"${PN_LAST_OUT_TOKENS:-0}" "$(max_tokens_out_show)" "$PN_C_RESET"
+		"$2" "$_ts_iter" \
+		"${PN_TOOL_CALLS_TOTAL:-0}" "$_ts_tc" \
+		"${PN_LAST_IN_TOKENS:-0}" "$_ts_in" \
+		"${PN_LAST_OUT_TOKENS:-0}" "$_ts_out" "$PN_C_RESET"
 }
 
 tui_stream_error() {
@@ -249,13 +253,14 @@ tui_history_add() {
 	_tha_file="${PONY_HISTORY_FILE:-${PONY_DATA_DIR:-$PONY_HOME}/history}"
 	_tha_max=${PONY_HISTORY_MAX:-500}
 	case "$_tha_max" in '' | *[!0-9]* | 0) _tha_max=500 ;; esac
-	( umask 077 && mkdir -p "$(dirname "$_tha_file")" 2>/dev/null )
+	pn_path_dir "$_tha_file"
+	( umask 077 && mkdir -p "$PN_DIR" 2>/dev/null )
 	if [ -f "$_tha_file" ] && [ "$(tail -n 1 "$_tha_file" 2>/dev/null)" = "$_tha_line" ]; then
 		return 0
 	fi
 	( umask 077 && printf '%s\n' "$_tha_line" >> "$_tha_file" ) 2>/dev/null || return 0
-	_tha_n=$(wc -l < "$_tha_file" 2>/dev/null || printf '0')
-	if [ "${_tha_n:-0}" -gt "$_tha_max" ]; then
+	pn_file_lines "$_tha_file"; _tha_n=$PN_LINES
+	if [ "$_tha_n" -gt "$_tha_max" ]; then
 		_tha_tmp=$(mktemp "${_tha_file}.XXXXXX" 2>/dev/null) || _tha_tmp=""
 		if [ -n "$_tha_tmp" ]; then
 			tail -n "$_tha_max" "$_tha_file" > "$_tha_tmp" 2>/dev/null && \

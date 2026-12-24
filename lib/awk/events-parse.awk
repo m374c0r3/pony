@@ -24,22 +24,32 @@ function jgetany(s, key,   i, n, c, start, v) {
 	return ""
 }
 
+function handled(e) {
+	return e == "signal.kill" || e == "signal.term" || e == "signal.int" ||
+	       e == "signal.stop" || e == "signal.cont" || e == "message.created"
+}
+
 {
 	raw = $0
 	line = raw
 	sub(/\r$/, "", line)
 	blen = length(raw) + 1
-	if (line ~ /^[ \t]*$/) {
-		printf "%c%c%c%d\n", 31, 31, 31, blen
-		next
-	}
+	seen += blen
+	if (line ~ /^[ \t]*$/) next
 	ev = jgetstr(line, "event")
-	if (ev == "") {
-		printf "%c%c%c%d\n", 31, 31, 31, blen
-		next
-	}
+	if (ev == "") next
+	if (!handled(ev)) next
 	from = jgetstr(line, "from")
 	data = jgetany(line, "data")
 	us = sprintf("%c", 31)
-	printf "%s%s%s%s%s%s%d\n", jesc(ev), us, jesc(from), us, jesc(data), us, blen
+	printf "%s%s%s%s%s%s%d\n", jesc(ev), us, jesc(from), us, jesc(data), us, seen
+	done = 1
+	exit 0
+}
+
+END {
+	if (!done) {
+		us = sprintf("%c", 31)
+		printf "%s%s%s%s%s%s%d\n", "", us, "", us, "", us, seen + 0
+	}
 }

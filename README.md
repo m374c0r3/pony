@@ -187,7 +187,7 @@ Python at runtime.
    ```
 
 9. **Offline deterministic agent development** — script SSE turns with the mock
-   provider, run the hermetic 673-check suite on three shells, and reproduce
+   provider, run the hermetic 678-check suite on three shells, and reproduce
    local benchmark numbers without API calls.
 
    ```sh
@@ -307,8 +307,10 @@ shell `export` form, e.g. `export PONY_PROVIDER='metacore'`; `/vars` (alias
 `/env`) lists all exported PONY_* runtime variables, and `/vars NAME` focuses
 one key (with or without the `PONY_` prefix). Runtime switch reports print only
 changed variables in the same `export PONY_*='value'` format. The banner also
-exports `PONY_SESSION_FILE` (`<id>.output.jsonl`, the session log) and
-`PONY_INPUT_FILE` (`<id>.input.jsonl`, the input event log). Both live next to
+exports `PONY_OUTPUT_FILE` (`<id>.output.jsonl`, the session log) and
+`PONY_INPUT_FILE` (`<id>.input.jsonl`, the input event log). `PONY_TITLE`
+holds the session title (falling back to the session id before the first
+prompt sets an automatic title). Both live next to
 each other in `$PONY_SESSIONS_DIR` (`~/.pony/sessions` by default); ephemeral
 runs use `$PN_TMP/input.jsonl`. Input events are JSONL objects (no legacy
 plain-text events):
@@ -808,7 +810,7 @@ over both.
 | `PONY_HOME` | `~/.pony` | Unified config/state directory |
 | `PONY_DATA_DIR` | `$PONY_HOME` (`~/.pony`) | Data/sessions directory (merged into `PONY_HOME`) |
 | `PONY_SESSIONS_DIR` | `$PONY_DATA_DIR/sessions` | Sessions |
-| `PONY_SESSION_FILE` | `$PONY_SESSIONS_DIR/<id>.output.jsonl` | Active session log (derived) |
+| `PONY_OUTPUT_FILE` | `$PONY_SESSIONS_DIR/<id>.output.jsonl` | Active session log (derived) |
 | `PONY_INPUT_FILE` | `<id>.input.jsonl` (ephemeral `$PN_TMP/input.jsonl`) | JSONL input events (derived) |
 | `PONY_INPUT_POLL_INTERVAL` | `10` | Input poll interval seconds |
 | `PONY_PROVIDER` | `openai` | Provider profile/protocol |
@@ -950,20 +952,20 @@ pony --provider mock --mock-dir mock -p "read it"
 OpenAI-compatible SSE server with isolated configurations (12 cold-start and 7
 one-shot runs, medians; no tools are executed). Reference run on Linux 7.3.4
 x86_64, AMD Ryzen AI 9 H 365 (20 threads), 29 GiB RAM, Node v26.13.0
-(2026-12-24), with pony 0.41.1, pi 1.5.2 and opencode v2.5.1:
+(2026-12-24), with pony 0.42.0, pi 1.5.2 and opencode v2.5.1:
 
-| Metric | pony 0.41.1 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.42.0 | pi 1.5.2 | opencode v2.5.1 |
 |---|---|---|---|
 | Runtime | POSIX sh + awk + curl/wget | Node.js | native binary (bundled) |
 | Installed footprint | ~0.7 MB repo (~9k LOC) | ~160 MB npm package | ~1.1 GB npm package (262 MB active Linux binary) |
-| CLI startup (`--version`), median | 13.0 ms | 900.6 ms | 332.1 ms |
-| CLI startup peak RSS | 5.9 MB | 100.2 MB | 89.7 MB |
-| One-shot mock turn, median | 181.3 ms | 1380.3 ms | 5981.3 ms |
-| One-shot mock turn peak RSS | 28.9 MB | 114.7 MB | 610.9 MB |
+| CLI startup (`--version`), median | 2.6 ms | 900.6 ms | 332.1 ms |
+| CLI startup peak RSS | 1.1 MB | 100.2 MB | 89.7 MB |
+| One-shot mock turn, median | 60.5 ms | 1380.3 ms | 5981.3 ms |
+| One-shot mock turn peak RSS | 23.6 MB | 114.7 MB | 610.9 MB |
 | HTTP requests per turn | 1 | 1 | 1 (`--title` set) |
 | Request bytes | 9724 | 5477 | 20497 |
 
-On the same host, pony 0.31.7 measured about 7.7 ms CLI startup / 3.6 MB RSS and 229 ms one-shot mock turn / 21 MB RSS (same prompt/config; 8940 request bytes). The newer version is faster on the one-shot turn despite the larger request, while paying ~5 ms more startup time and ~7 MB more turn RSS.
+On the same host, pony 0.31.7 measured about 8.1 ms CLI startup / 3.7 MB RSS and 226.5 ms one-shot mock turn / 21.5 MB RSS (same prompt/config; 8940 request bytes); pony 0.41.1 measured 13.0 ms / 5.9 MB and 181.3 ms / 28.9 MB. The 0.42.0 release is now faster and lighter on startup than 0.31.7 and ~3.7× faster on the one-shot turn, while using ~2 MB more turn RSS.
 
 Commands: `python3 tools/bench.py`. The mock server returns a fixed `OK`
 stream; latency excludes external API/model time. pi runs with `--offline
@@ -982,7 +984,7 @@ busybox sh test/run.sh
 ```
 
 The suite is hermetic (fake `PONY_HOME` with include chain/extensions, isolated
-project/data dirs, mock SSE turns) and currently has **673 checks** covering:
+project/data dirs, mock SSE turns) and currently has **678 checks** covering:
 JSON/SSE parsing, UTF-8 (Cyrillic, `\u` escapes, surrogate pairs, truncation),
 e2e read/write/edit/exec flows, hooks and extension tools, resume and session
 ids, provider/model registry and overrides, AGENTS.md, grep ignore, compaction

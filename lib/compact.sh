@@ -40,13 +40,11 @@ compact_reset() {
 # compact_record_usage — update context size from the last response usage.
 compact_record_usage() {
 	[ -s "$PN_TMP/usage.txt" ] || return 0
-	_pt=$(json_get_num prompt_tokens "$PN_TMP/usage.txt")
-	case "$_pt" in '' | -*) _pt=$(json_get_num input_tokens "$PN_TMP/usage.txt") ;; esac
-	[ "${_pt:--1}" -ge 0 ] 2>/dev/null || return 0
-	_ct=$(json_get_num completion_tokens "$PN_TMP/usage.txt")
-	case "$_ct" in '' | -*) _ct=$(json_get_num output_tokens "$PN_TMP/usage.txt") ;; esac
-	[ "${_ct:--1}" -ge 0 ] 2>/dev/null || _ct=0
-	printf '%s\n' "$((_pt + _ct))" > "$PN_TMP/context_tokens"
+	pn_usage_read "$PN_TMP/usage.txt"
+	[ "${PN_USAGE_IN:--1}" -ge 0 ] 2>/dev/null || return 0
+	_ct=${PN_USAGE_OUT:--1}
+	[ "$_ct" -ge 0 ] 2>/dev/null || _ct=0
+	printf '%s\n' "$((PN_USAGE_IN + _ct))" > "$PN_TMP/context_tokens"
 }
 
 # compact_estimate_file FILE — chars/4 token estimate for a messages JSONL.

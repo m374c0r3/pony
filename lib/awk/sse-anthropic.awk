@@ -114,6 +114,18 @@ function flush() {
 	if (OUT_THINK != "") close(OUT_THINK)
 	if (OUT_RAW != "") close(OUT_RAW)
 	if (LIVE != 0 && FLUSH != 0) fflush()
+
+	if (OUT_DONE != "") {
+		if (OUT_RC != "") { print "0" > OUT_RC; close(OUT_RC) }
+		print "" > OUT_DONE
+		close(OUT_DONE)
+		_skip_sig = 0
+		if (SPIN_MARKER != "") {
+			if ((getline _sm < SPIN_MARKER) >= 0) { close(SPIN_MARKER); _skip_sig = 1 }
+		}
+		if (!_skip_sig && SIGNAL_PID != "" && SIGNAL_PID != "0")
+			system("kill -USR2 " SIGNAL_PID " 2>/dev/null")
+	}
 }
 
 # raw mode: echo the untouched input line immediately

@@ -197,8 +197,7 @@ media_resize_image() {
 		set -- $(media_image_dimensions "$_mri_out")
 		_mri_w=$(_media_num "${1:-0}")
 		_mri_h=$(_media_num "${2:-0}")
-		_mri_sz=$(wc -c < "$_mri_out" 2>/dev/null | tr -d ' ')
-		_mri_sz=$(_media_num "$_mri_sz")
+		pn_file_size "$_mri_out"; _mri_sz=$PN_SIZE
 		_mri_b64=$(( ((_mri_sz + 2) / 3) * 4 ))
 		if [ "$_mri_w" -gt 0 ] && [ "$_mri_w" -le "$_mri_mw" ] && \
 			[ "$_mri_h" -le "$_mri_mh" ] && [ "$_mri_b64" -le "$_mri_mb" ]; then
@@ -255,8 +254,7 @@ media_attach_add() {
 		image|audio|video|pdf|text) ;;
 		*) pn_warn "media: unsupported media type: $_maa_mime"; return 1 ;;
 	esac
-	_maa_sz=$(wc -c < "$_maa_abs" 2>/dev/null | tr -d ' ')
-	_maa_sz=$(_media_num "$_maa_sz")
+	pn_file_size "$_maa_abs"; _maa_sz=$PN_SIZE
 	_maa_max=$(_media_num "$(_media_max_bytes)")
 	[ "$_maa_max" -gt 0 ] || _maa_max=20971520
 	if [ "$_maa_sz" -gt "$_maa_max" ]; then
@@ -282,14 +280,18 @@ media_attach_add() {
 	fi
 	_maa_name=${_maa_abs##*/}
 	[ -n "$_maa_name" ] || _maa_name=media
-	if command -v json_esc >/dev/null 2>&1; then
+	if command -v json_esc_str >/dev/null 2>&1; then
+		json_esc_str "$_maa_abs"; _maa_pjson=$PN_JSON_ESC
+		json_esc_str "$_maa_name"; _maa_njson=$PN_JSON_ESC
+	elif command -v json_esc >/dev/null 2>&1; then
 		_maa_pjson=$(printf '%s' "$_maa_abs" | json_esc)
 		_maa_njson=$(printf '%s' "$_maa_name" | json_esc)
 	else
 		_maa_pjson=$_maa_abs
 		_maa_njson=$_maa_name
 	fi
-	mkdir -p "$(dirname "$_maa_out")" 2>/dev/null || :
+	pn_path_dir "$_maa_out"
+	mkdir -p "$PN_DIR" 2>/dev/null || :
 	printf '{"type":"%s","mime":"%s","path":"%s","name":"%s"}\n' \
 		"$_maa_cat" "$_maa_mime" "$_maa_pjson" "$_maa_njson" >> "$_maa_out" || return 1
 	return 0
@@ -315,12 +317,14 @@ media_prepare_request() {
 	_mpr_map=$2
 	: > "$_mpr_map" 2>/dev/null || :
 	[ -n "${_mpr_msgs:-}" ] && [ -s "$_mpr_msgs" ] || return 0
+	# Fast path: most requests carry no attachments at all; avoid scanning the
+	# whole history with awk (or creating the base64 temp dir) in that case.
+	LC_ALL=C grep -q '"media":' "$_mpr_msgs" 2>/dev/null || return 0
 	_mpr_b64dir="$PN_TMP/media_b64"
 	rm -rf "$_mpr_b64dir" 2>/dev/null || :
-	mkdir -p "$_mpr_b64dir" 2>/dev/null || :
 	_mpr_list="$PN_TMP/media_list.tsv"
-	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/media-collect.awk" "$_mpr_msgs" 2>/dev/null | \
-		LC_ALL=C awk -F "$PN_TAB" '!seen[$4]++' > "$_mpr_list" 2>/dev/null || :
+	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/media-collect.awk" "$_mpr_msgs" > "$_mpr_list" 2>/dev/null || :
+	[ -s "$_mpr_list" ] || return 0
 	_mpr_i=0
 	_mpr_maxb=$(_media_num "$(_media_max_bytes)")
 	[ "$_mpr_maxb" -gt 0 ] || _mpr_maxb=20971520
@@ -345,8 +349,7 @@ media_prepare_request() {
 			_mpr_status=text
 			_mpr_data=$_mpr_path
 		else
-			_mpr_sz=$(wc -c < "$_mpr_path" 2>/dev/null | tr -d ' ')
-			_mpr_sz=$(_media_num "$_mpr_sz")
+			pn_file_size "$_mpr_path"; _mpr_sz=$PN_SIZE
 			_mpr_src=$_mpr_path
 			if [ "$_mpr_type" = image ]; then
 				set -- $(media_image_dimensions "$_mpr_path")
@@ -375,6 +378,7 @@ media_prepare_request() {
 					_mpr_status=toolarge
 				else
 					_mpr_i=$((_mpr_i + 1))
+					[ -d "$_mpr_b64dir" ] || mkdir -p "$_mpr_b64dir" 2>/dev/null || :
 					_mpr_bf="$_mpr_b64dir/$_mpr_i.b64"
 					if media_base64_file "$_mpr_src" > "$_mpr_bf" 2>/dev/null; then
 						_mpr_data=$_mpr_bf

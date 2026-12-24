@@ -105,16 +105,16 @@ goal_review() {
 	_gr_esc=$(json_esc < "$PN_TMP/goal_judge_prompt.txt")
 	printf '{"role":"user","content":"%s"}\n' "$_gr_esc" > "$PN_TMP/goal_judge_msgs.jsonl"
 
-	(
-		PN_REQ_MSGS="$PN_TMP/goal_judge_msgs.jsonl"
-		PN_REQ_SYS_FILE="${PONY_GOAL_JUDGE_FILE:-$PN_HOME/prompts/goal-judge.md}"
-		PN_REQ_TOOLS=""
-		PN_REQ_MAX_TOKENS="${PONY_GOAL_JUDGE_MAX_TOKENS:-1024}"
-		PN_LIVE=0
-		llm_build_request
-		llm_stream
-	)
+	llm_req_env_save
+	PN_REQ_MSGS="$PN_TMP/goal_judge_msgs.jsonl"
+	PN_REQ_SYS_FILE="${PONY_GOAL_JUDGE_FILE:-$PN_HOME/prompts/goal-judge.md}"
+	PN_REQ_TOOLS=""
+	PN_REQ_MAX_TOKENS="${PONY_GOAL_JUDGE_MAX_TOKENS:-1024}"
+	PN_LIVE=0
+	llm_build_request
+	llm_stream
 	_gr_rc=$?
+	llm_req_env_restore
 	if [ "$_gr_rc" -ne 0 ] || [ ! -s "$PN_TMP/content.txt" ]; then
 		PN_GOAL_STATUS=paused
 		PN_GOAL_REASON="reviewer failed"

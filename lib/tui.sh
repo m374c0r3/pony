@@ -354,18 +354,20 @@ tui_btw() {
 	printf '{"role":"user","content":"[Side question about the conversation above. Answer it briefly; do not call tools or modify files. This exchange is not saved to the session.]\\n%s"%s}\n' \
 		"$_tb_esc" "$_tb_att" >> "$PN_TMP/btw_msgs.jsonl"
 	[ -n "$_tb_att" ] && command -v media_pending_reset >/dev/null 2>&1 && media_pending_reset
-	tui_note "btw — answer is not saved to the session"
+	if ! pn_is_quiet && ! pn_is_raw; then
+		printf '\n%s[bwt]%s\n' "$PN_C_GRAY" "$PN_C_RESET"
+	fi
 	_tb_live=1
 	pn_is_quiet && _tb_live=0
-	(
-		PN_REQ_MSGS="$PN_TMP/btw_msgs.jsonl"
-		PN_REQ_TOOLS=""
-		PN_LIVE="$_tb_live"
-		unset PN_REQ_MAX_TOKENS 2>/dev/null || :
-		llm_build_request
-		llm_stream
-	)
+	llm_req_env_save
+	PN_REQ_MSGS="$PN_TMP/btw_msgs.jsonl"
+	PN_REQ_TOOLS=""
+	PN_LIVE="$_tb_live"
+	unset PN_REQ_MAX_TOKENS 2>/dev/null || :
+	llm_build_request
+	llm_stream
 	_tb_rc=$?
+	llm_req_env_restore
 	if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
 		PN_INTERRUPTED=0
 		tui_note "btw interrupted"

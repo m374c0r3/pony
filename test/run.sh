@@ -2353,7 +2353,12 @@ _bbefore=$(sha256sum "$_bsess" 2>/dev/null)
 btw_run -s latest -b "what is this?" > "$T/btw/out.txt" 2>&1
 assert_eq "btw: exit 0" "0" "$?"
 assert_contains "btw: answer streamed" "$T/btw/out.txt" "SIDE-ANSWER"
-assert_contains "btw: note shown" "$T/btw/out.txt" "not saved"
+assert_contains_fixed "btw: note shown as [bwt]" "$T/btw/out.txt" "[bwt]"
+if grep -qF 'answer is not saved to the session' "$T/btw/out.txt"; then
+	ko "btw: old note text removed"
+else
+	ok "btw: old note text removed"
+fi
 if grep -qF 'context question' "$T/btw/out.txt"; then
 	ko "btw: -s latest -b does not print history"
 else
@@ -2367,6 +2372,41 @@ else
 fi
 _bn=$(grep -c '"role"' "$_bsess")
 assert_eq "btw: session message count unchanged" "2" "$_bn"
+
+# slow HTTP stream in -s -b must wake promptly (regression: subshell poll hang)
+mkdir -p "$T/btwslow/conf" "$T/btwslow/sessions" "$T/btwslow/proj" "$T/btwslow/tmp" "$T/btwslow/bin"
+cat > "$T/btwslow/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="openai"
+PONY_API_BASE="http://slow.invalid/v1"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+PONY_AGENTS="off"
+EOF
+cat > "$T/btwslow/bin/curl" <<'EOF'
+#!/bin/sh
+sleep 0.3
+printf 'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"SLOW-BTW"},"finish_reason":"stop"}]}\n'
+printf 'data: [DONE]\n'
+EOF
+chmod +x "$T/btwslow/bin/curl"
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"openai","cwd":"'"$T/btwslow/proj"'","created":"2026-01-01T00:00:00Z","title":"slow"}' '{"role":"user","content":"hi"}' > "$T/btwslow/sessions/abc123.output.jsonl"
+_tb0=$(date +%s)
+(
+	cd "$T/btwslow/proj" || exit 1
+	PATH="$T/btwslow/bin:$PATH" PONY_HOME="$T/btwslow/conf" PONY_DATA_DIR="$T/btwslow/conf" \
+		PONY_SESSIONS_DIR="$T/btwslow/sessions" TMPDIR="$T/btwslow/tmp" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -s latest -b "slow question" > "$T/btwslow/out.txt" 2>&1
+)
+_tbrc=$?
+_tb1=$(date +%s)
+assert_eq "btw slow stream: exit 0" "0" "$_tbrc"
+assert_contains "btw slow stream: answer shown" "$T/btwslow/out.txt" "SLOW-BTW"
+if [ $((_tb1 - _tb0)) -le 4 ]; then
+	ok "btw slow stream: completes without polling hang"
+else
+	ko "btw slow stream: completes without polling hang ($((_tb1 - _tb0))s)"
+fi
 
 # --btw without -s must not create an empty session file
 (

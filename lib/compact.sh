@@ -117,15 +117,15 @@ compact_run() {
 	# one-off summarization call: same provider/model, no tools. Deltas are
 	# streamed live to the screen exactly like a normal assistant response
 	# (PN_LIVE is inherited: 0 in quiet/raw mode, live otherwise).
-	(
-		PN_REQ_MSGS="$PN_TMP/compact_msgs.jsonl"
-		PN_REQ_SYS_FILE="$PN_HOME/prompts/compact-system.md"
-		PN_REQ_TOOLS=""
-		PN_REQ_MAX_TOKENS="${PONY_COMPACT_MAX_TOKENS:-8192}"
-		llm_build_request
-		llm_stream
-	)
+	llm_req_env_save
+	PN_REQ_MSGS="$PN_TMP/compact_msgs.jsonl"
+	PN_REQ_SYS_FILE="$PN_HOME/prompts/compact-system.md"
+	PN_REQ_TOOLS=""
+	PN_REQ_MAX_TOKENS="${PONY_COMPACT_MAX_TOKENS:-8192}"
+	llm_build_request
+	llm_stream
 	_c_rc=$?
+	llm_req_env_restore
 	if compact_output_allowed && [ -s "$PN_TMP/content.txt" ] && ! pn_ends_nl "$PN_TMP/content.txt"; then
 		printf '\n'
 	fi

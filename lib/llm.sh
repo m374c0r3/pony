@@ -168,6 +168,33 @@ llm_system_prompt() {
 	done
 }
 
+# llm_req_env_save / llm_req_env_restore — preserve one-shot request overrides
+# around compact/btw/goal reviewer calls that run llm_stream in the main shell
+# (so signal traps and poll wakeups target the waiting process).
+llm_req_env_save() {
+	for _lre_n in PN_REQ_MSGS PN_REQ_SYS PN_REQ_SYS_FILE PN_REQ_TOOLS PN_REQ_MODEL PN_REQ_MAX_TOKENS PN_LIVE; do
+		eval "_lre_f=\${$_lre_n+x}"
+		if [ "$_lre_f" = x ]; then
+			eval "_LRE_SET_$_lre_n=1"
+			eval "_LRE_VAL_$_lre_n=\${$_lre_n-}"
+		else
+			eval "_LRE_SET_$_lre_n="
+		fi
+	done
+	return 0
+}
+llm_req_env_restore() {
+	for _lre_n in PN_REQ_MSGS PN_REQ_SYS PN_REQ_SYS_FILE PN_REQ_TOOLS PN_REQ_MODEL PN_REQ_MAX_TOKENS PN_LIVE; do
+		eval "_lre_f=\${_LRE_SET_$_lre_n:-}"
+		if [ "$_lre_f" = 1 ]; then
+			eval "$_lre_n=\${_LRE_VAL_$_lre_n-}"
+		else
+			unset "$_lre_n" 2>/dev/null || :
+		fi
+	done
+	return 0
+}
+
 # llm_build_request — messages + tools + system -> req.json.
 # PN_REQ_MSGS / PN_REQ_SYS / PN_REQ_TOOLS / PN_REQ_MODEL / PN_REQ_MAX_TOKENS
 # may be preset by callers (used by compaction) to build a one-off request.

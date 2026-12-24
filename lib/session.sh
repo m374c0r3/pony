@@ -714,7 +714,24 @@ session_send_event() {
 			;;
 	esac
 	[ -n "$_sse_event" ] || { pn_warn "send: empty event"; return 1; }
-	_sse_file=$(session_resolve_path "$_sse_id") || return 1
+	case "$_sse_id" in
+		self | me | current)
+			_sse_file=""
+			if [ -n "${PN_SESSION_FILE:-}" ] && [ -f "$PN_SESSION_FILE" ]; then
+				_sse_file=$PN_SESSION_FILE
+			elif [ -n "${PONY_OUTPUT_FILE:-}" ] && [ -f "$PONY_OUTPUT_FILE" ]; then
+				_sse_file=$PONY_OUTPUT_FILE
+			elif [ -n "${PN_SESSION_NAME:-}" ]; then
+				_sse_file=$(session_resolve_path "$PN_SESSION_NAME") || return 1
+			else
+				pn_warn "send: no active session for self"
+				return 1
+			fi
+			;;
+		*)
+			_sse_file=$(session_resolve_path "$_sse_id") || return 1
+			;;
+	esac
 	_sse_base=${_sse_file%.output.jsonl}
 	_sse_in="${_sse_base}.input.jsonl"
 	pn_path_dir "$_sse_in"

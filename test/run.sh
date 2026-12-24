@@ -3127,11 +3127,11 @@ assert_contains_fixed "variant: cycle wraps 3" "$T/vunit/variant-unit.out" "cyc3
 assert_contains_fixed "params: temperature/top_p/min_p/seed/textVerbosity mapped" \
 	"$T/vunit/variant-unit.out" '"temperature":0.7,"top_p":0.9,"min_p":0.1,"seed":42,"max_tokens":2048,"max_completion_tokens":4096,"verbosity":"low"'
 assert_contains_fixed "params: anthropic max_completion_tokens -> max_tokens" \
-	"$T/vunit/variant-unit.out" 'a={"max_tokens":1234,"top_p":0.8}' 
+	"$T/vunit/variant-unit.out" 'a={"max_tokens":1234,"top_p":0.8}'
 assert_contains_fixed "variant: effort variants ordered low..off" \
 	"$T/vunit/variant-unit.out" "eids=low,medium,high,xhigh,off,"
 assert_contains_fixed "variant: xhigh maps to reasoning_effort xhigh" \
-	"$T/vunit/variant-unit.out" 'e={"reasoning_effort":"xhigh"}' 
+	"$T/vunit/variant-unit.out" 'e={"reasoning_effort":"xhigh"}'
 
 mkdir -p "$T/vt/conf" "$T/vt/data/sessions" "$T/vt/mock" "$T/vt/proj" "$T/vt/tmp"
 cat > "$T/vt/conf/pony.conf" <<'EOF'
@@ -4397,8 +4397,8 @@ if [ "${_eff_sz:-0}" -gt 0 ] && [ "$_eff_sz" -le 1400 ] && [ "${_plan_sz:-0}" -l
 else
 	ko "prompts: effective system/plan prompts too large ($_eff_sz/$_plan_sz bytes)"
 fi
-if [ "${_schema_sz:-0}" -gt 0 ] && [ "$_schema_sz" -le 7800 ]; then
-	ok "prompts: tool schemas stay compact (<= 7800 bytes)"
+if [ "${_schema_sz:-0}" -gt 0 ] && [ "$_schema_sz" -le 9000 ]; then
+	ok "prompts: tool schemas stay compact (<= 9000 bytes)"
 else
 	ko "prompts: tool schemas too large ($_schema_sz bytes)"
 fi
@@ -4427,10 +4427,22 @@ if grep -q 'multimodal media' "$T/prompt-tools/tools.schemas.jsonl" && \
 else
 	ko "prompts: model is told read supports media modalities"
 fi
-if grep -q 'Use `pony` for runtime' "$T/prompt-tools/effective-build.txt"; then
+if grep -q '`pony`: runtime control' "$T/prompt-tools/effective-build.txt"; then
 	ok "prompts: internal pony tool rule present"
 else
 	ko "prompts: internal pony tool rule missing"
+fi
+if grep -q '"name":"message"' "$T/prompt-tools/tools.schemas.jsonl" && \
+	grep -q '"name":"globals"' "$T/prompt-tools/tools.schemas.jsonl"; then
+	ok "prompts: message/globals tools registered"
+else
+	ko "prompts: message/globals tools missing"
+fi
+if grep -Fq '`message`: send to self/other' "$T/prompt-tools/effective-build.txt" && \
+	grep -Fq '`globals`: PONY_* variables' "$T/prompt-tools/effective-build.txt"; then
+	ok "prompts: message/globals runtime rules present"
+else
+	ko "prompts: message/globals runtime rules missing"
 fi
 _pony_params=$(awk -F "$PN_TAB" '$1 == "pony" { print $3; exit }' "$T/prompt-tools/toolreg")
 if printf '%s' "$_pony_params" | grep -q '"send"' && \
@@ -4612,6 +4624,60 @@ assert_contains_fixed "tool: title changes session title" "$T/reload/tool-title.
 assert_contains_fixed "reload: PONY_TITLE exported to child process" "$T/reload/out.txt" "child_title=[Tool Title]"
 assert_contains_fixed "reload: syntax error aborts cleanly" "$T/reload/out.txt" "bad_rc=1 bad_model=m2"
 assert_contains "reload: syntax error reported" "$T/reload/bad.out" "syntax error"
+
+# ---------------------------------------------------------------------------
+section "unit: message and globals internal tools"
+
+mkdir -p "$T/msg/sessions" "$T/msg/tmp"
+cat > "$T/msg/test.sh" <<'EOF'
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+. "$PN_TEST_SRC/lib/session.sh"
+. "$PN_TEST_SRC/lib/tools.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"; PN_TMP="$T/msg/tmp"
+PONY_SESSIONS_DIR="$T/msg/sessions"; PONY_HOME="$T/msg"
+PONY_MODEL=m; PONY_PROVIDER=mock; PONY_MAX_ITER=off
+PN_SESSION_NAME=self1
+PN_SESSION_FILE="$PONY_SESSIONS_DIR/self1.output.jsonl"
+export PN_AWK PN_TMP PONY_SESSIONS_DIR PONY_HOME PN_SESSION_NAME PN_SESSION_FILE
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z","title":"self"}' > "$PN_SESSION_FILE"
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z","title":"other"}' > "$PONY_SESSIONS_DIR/other2.output.jsonl"
+printf '%s' '{"target":"self","text":"PRIVET","from":"agent"}' > "$PN_TMP/a1.json"
+tool_message "$PN_TMP/a1.json" > "$PN_TMP/out1" 2>&1
+printf 'MSG_SELF=%s\n' "$(cat "$PONY_SESSIONS_DIR/self1.input.jsonl" 2>/dev/null)"
+printf '%s' '{"target":"other2","text":"SECOND"}' > "$PN_TMP/a2.json"
+tool_message "$PN_TMP/a2.json" > "$PN_TMP/out2" 2>&1
+printf 'MSG_OTHER=%s\n' "$(cat "$PONY_SESSIONS_DIR/other2.input.jsonl" 2>/dev/null)"
+PN_SESSION_FILE=""
+PONY_OUTPUT_FILE="$PONY_SESSIONS_DIR/self1.output.jsonl"
+printf '%s' '{"target":"self","text":"CHILD_SELF"}' > "$PN_TMP/a3.json"
+tool_message "$PN_TMP/a3.json" > "$PN_TMP/out3" 2>&1
+printf 'MSG_CHILD=%s\n' "$(tail -n 1 "$PONY_SESSIONS_DIR/self1.input.jsonl" 2>/dev/null)"
+printf '%s' '{"action":"list"}' > "$PN_TMP/g1.json"
+tool_globals "$PN_TMP/g1.json" > "$PN_TMP/glist" 2>&1
+printf '%s' '{"action":"get","name":"model"}' > "$PN_TMP/g2.json"
+tool_globals "$PN_TMP/g2.json" > "$PN_TMP/gget" 2>&1
+printf '%s' '{"action":"set","name":"PONY_TEST_FLAG","value":"hello world"}' > "$PN_TMP/g3.json"
+tool_globals "$PN_TMP/g3.json" > "$PN_TMP/gset" 2>&1
+printf 'CHILD_GLOBAL=[%s]\n' "$(/bin/sh -c 'printf "%s" "$PONY_TEST_FLAG"')"
+printf '%s' '{"action":"set","name":"PONY_MAX_ITER","value":"7"}' > "$PN_TMP/g4.json"
+tool_globals "$PN_TMP/g4.json" > "$PN_TMP/glimit" 2>&1
+printf '%s' '{"action":"unset","name":"PONY_TEST_FLAG"}' > "$PN_TMP/g5.json"
+tool_globals "$PN_TMP/g5.json" > "$PN_TMP/gunset" 2>&1
+printf '%s' '{"action":"get","name":"PONY_TEST_FLAG"}' > "$PN_TMP/g6.json"
+tool_globals "$PN_TMP/g6.json" > "$PN_TMP/gafter" 2>&1 || :
+EOF
+T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/msg/test.sh" > "$T/msg/out.txt" 2>&1
+assert_contains_fixed "message: self target appends message.created" "$T/msg/out.txt" 'MSG_SELF={"event":"message.created","from":"agent","data":"PRIVET"}'
+assert_contains_fixed "message: other pony target appends message.created" "$T/msg/out.txt" 'MSG_OTHER={"event":"message.created","from":"self1","data":"SECOND"}'
+assert_contains_fixed "message: child-env self target resolves via PONY_OUTPUT_FILE" "$T/msg/out.txt" 'MSG_CHILD={"event":"message.created","from":"self1","data":"CHILD_SELF"}'
+assert_contains_fixed "globals: list includes runtime PONY_* vars" "$T/msg/tmp/glist" "export PONY_MODEL='m'"
+assert_contains_fixed "globals: get resolves short name" "$T/msg/tmp/gget" "export PONY_MODEL='m'"
+assert_contains_fixed "globals: set exports custom PONY_* value" "$T/msg/out.txt" "CHILD_GLOBAL=[hello world]"
+assert_contains_fixed "globals: set updates runtime limit" "$T/msg/tmp/glimit" "export PONY_MAX_ITER='7'"
+assert_contains_fixed "globals: unset reports removal" "$T/msg/tmp/gunset" "unset PONY_TEST_FLAG"
+assert_contains_fixed "globals: get after unset reports unknown" "$T/msg/tmp/gafter" "unknown variable"
 
 # ---------------------------------------------------------------------------
 section "skills: progressive disclosure and bundled resources"

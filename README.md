@@ -11,7 +11,7 @@ runtime.
 
 [![License: GPLv3 + FAIWL](https://img.shields.io/badge/license-GPLv3%20%2B%20FAIWL-blue)](https://github.com/m374c0r3/faiwl)
 [![Runtime: POSIX sh + AWK](https://img.shields.io/badge/runtime-POSIX%20sh%20%2B%20AWK-brightgreen)](#requirements)
-[![Tests: 777](https://img.shields.io/badge/tests-777%20passing-brightgreen)](#tests)
+[![Tests: 788](https://img.shields.io/badge/tests-788%20passing-brightgreen)](#tests)
 
 ```text
 🦄 build [high] > refactor the parser and run the tests
@@ -25,7 +25,7 @@ runtime.
 - **Pure POSIX runtime** — `dash`, `busybox ash`, `bash`, `ksh`, `mawk`,
   `gawk`, `busybox awk`, plus `curl` or `wget`. No runtime dependencies.
 - **Small and fast** — ~13k lines of sh/AWK in ~1 MB; measured CLI startup
-  ~2.6 ms and a one-shot mock turn ~63 ms / 21 MB RSS.
+  ~2.6 ms and a one-shot mock turn ~74 ms / 21 MB RSS.
 - **Provider-agnostic** — OpenAI-compatible endpoints (llama.cpp, Ollama,
   vLLM, OpenRouter, …), Anthropic Messages API, and a scripted mock provider.
 - **Complete agent loop** — parallel tool calls, ordered results, rollback of
@@ -146,9 +146,11 @@ restored session metadata.
   background job trees.
 - **Web:** `webfetch` (`text`/`markdown`/`html`) and `websearch`.
 - **Sessions:** `session_search`, `session_read`, `session_interrupt`.
-- **Agent state:** `todowrite`, `skill`, `request_secret`, and `pony` runtime
-  control (`reload`, `compact`, `model`, `variant`, `provider`, `mode`,
-  `title`, `status`, `stats`, `params`, `tools`, `system`, `vars`, `revert`).
+- **Agent state:** `todowrite`, `skill`, `request_secret`, `message` (send to
+  self or other sessions), `globals` (get/set/unset internal `PONY_*` vars),
+  and `pony` runtime control (`reload`, `compact`, `model`, `variant`,
+  `provider`, `mode`, `title`, `status`, `stats`, `params`, `tools`, `system`,
+  `vars`, `revert`, `send`, `ps`).
 
 Multiple tool calls in one assistant message run in parallel with isolated
 `${PN_TOOL_TMP:-$PN_TMP}` scratch directories; results are stored in original
@@ -236,19 +238,19 @@ pony --no-session-output -q ...  ephemeral run
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.56.4, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.56.5, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.56.4 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.56.5 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
-| CLI startup median | **2.6 ms** | 131.4 ms | 49.5 ms |
-| CLI startup RSS | **1.7 MB** | 101.5 MB | 96.4 MB |
-| One-shot turn median | **62.6 ms** | 192.0 ms | 615.9 ms |
-| One-shot turn RSS | **21.4 MB** | 117.1 MB | 426.9 MB |
+| CLI startup median | **2.6 ms** | 132.3 ms | 49.8 ms |
+| CLI startup RSS | **1.6 MB** | 102.8 MB | 98.7 MB |
+| One-shot turn median | **74.3 ms** | 197.9 ms | 629.5 ms |
+| One-shot turn RSS | **21.4 MB** | 118.7 MB | 435.6 MB |
 | HTTP requests / turn | 1 | 1 | 1 |
-| Request bytes | 9723 | 5477 | 20497 |
+| Request bytes | 10917 | 5477 | 20497 |
 
-Pony is ~50× faster to start than pi and ~19× faster than opencode, with
-~3.1× and ~9.8× faster mock turns respectively. Latency excludes real model
+Pony is ~51× faster to start than pi and ~19× faster than opencode, with
+~2.7× and ~8.5× faster mock turns respectively. Latency excludes real model
 time; pi runs offline without session/skills/context/MCP, opencode runs
 standalone with `--title bench`, and pony runs `--no-session-output -q`.
 
@@ -260,7 +262,7 @@ bash test/run.sh
 busybox sh test/run.sh
 ```
 
-The hermetic suite currently has **777 checks** (same result on all three
+The hermetic suite currently has **788 checks** (same result on all three
 shells) covering JSON/SSE parsing, UTF-8 including Cyrillic and emoji,
 read/write/edit/patch/exec flows, hooks/extensions, sessions, resume/follow,
 variants and model parameters, AGENTS.md, compaction, streaming labels,

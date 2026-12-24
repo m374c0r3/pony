@@ -210,6 +210,14 @@ tools_register_builtins() {
 	tool_register pony \
 		"Control pony runtime in-turn: reload, compact, model/provider/variant/mode/limit/title, send events, ps, status/stats/lists/params, or internal slash command." \
 		'{"type":"object","properties":{"action":{"type":"string","enum":["reload","compact","command","model","variant","provider","mode","limit","title","status","stats","models","providers","variants","skills","params","tools","system","vars","revert","send","ps"],"description":"runtime action"},"value":{"type":"string","description":"action argument"}},"required":["action"]}'
+
+	tool_register message \
+		"Send a message.created event to self (current session) or another pony session (id/index/latest). Combine with background exec sleep for deferred or repeating messages." \
+		'{"type":"object","properties":{"target":{"type":"string","description":"self, session id, index, or latest (default self)"},"text":{"type":"string","description":"message text"},"from":{"type":"string","description":"sender label (default current session)"}},"required":["text"]}'
+
+	tool_register globals \
+		"Read or update internal PONY_* runtime variables (list/get/set/unset). Use set to change runtime state or custom PONY_* globals." \
+		'{"type":"object","properties":{"action":{"type":"string","enum":["list","get","set","unset"],"description":"operation"},"name":{"type":"string","description":"PONY_* variable name (prefix optional)"},"value":{"type":"string","description":"value for set"}},"required":["action"]}'
 }
 # tools_finalize — apply enable/disable selection and regenerate schemas.
 # Called after extensions/config and again after hook_init (which may register
@@ -1330,6 +1338,115 @@ tool_session_read() {
 	else
 		cat "$_sr_out"
 	fi
+	return 0
+}
+
+# tool_message — append a message.created event to self or another session.
+tool_message() {
+	_a=$1
+	json_bind "$_a" _tm_target target s _tm_text text s _tm_from from s
+	[ -n "$_tm_text" ] || { printf 'message: missing text\n'; return 1; }
+	[ -n "$_tm_target" ] || _tm_target=self
+	[ -n "$_tm_from" ] || _tm_from=${PN_SESSION_NAME:-agent}
+	json_esc_str "$_tm_text"; _tm_te=$PN_JSON_ESC
+	json_esc_str "$_tm_from"; _tm_fe=$PN_JSON_ESC
+	_tm_ev="{\"event\":\"message.created\",\"from\":\"$_tm_fe\",\"data\":\"$_tm_te\"}"
+	if ! session_send_event "$_tm_target" "$_tm_ev"; then
+		printf 'message: failed to send to %s\n' "$_tm_target"
+		return 1
+	fi
+	printf 'sent message to %s (%s)\n' "$_tm_target" "$_tm_ev"
+}
+
+# tool_globals — read/update internal PONY_* runtime variables.
+tool_globals() {
+	_a=$1
+	json_bind "$_a" _pg_act action s _pg_nm name s _pg_val value s
+	[ -n "$_pg_act" ] || { printf 'globals: missing action\n'; return 1; }
+	_pg_norm() {
+		_pg_u=$(printf '%s' "$1" | tr 'a-z' 'A-Z')
+		case "$_pg_u" in
+			PONY_*) ;;
+			*) _pg_u=PONY_$_pg_u ;;
+		esac
+		case "$_pg_u" in
+			PONY_*) ;;
+			*) printf 'globals: invalid variable: %s\n' "$1"; return 1 ;;
+		esac
+		case "$_pg_u" in
+			*[!A-Z0-9_]*) printf 'globals: invalid variable: %s\n' "$1"; return 1 ;;
+		esac
+		_pg_name=$_pg_u
+		return 0
+	}
+	case "$_pg_act" in
+		list)
+			{
+				pn_print_exported_pony_env
+				if [ -f "$PN_TMP/global_names" ]; then
+					while IFS= read -r _pg_n; do
+						[ -n "$_pg_n" ] || continue
+						[ "$_pg_n" = PONY_API_KEY ] && continue
+						eval "_pg_s=\${$_pg_n+x}"
+						[ "$_pg_s" = x ] || continue
+						eval "_pg_v=\${$_pg_n-}"
+						pn_export_line "$_pg_n" "$_pg_v"
+					done < "$PN_TMP/global_names"
+				fi
+			} | LC_ALL=C sort -u
+			;;
+		get)
+			[ -n "$_pg_nm" ] || { printf 'globals: missing name\n'; return 1; }
+			_pg_norm "$_pg_nm" || return 1
+			pn_vars_show "$_pg_name"
+			return $?
+			;;
+		set)
+			[ -n "$_pg_nm" ] || { printf 'globals: missing name\n'; return 1; }
+			_pg_norm "$_pg_nm" || return 1
+			case "$_pg_name" in
+				PONY_MODE)
+					if command -v mode_set >/dev/null 2>&1; then mode_set "$_pg_val" || return 1; else PONY_MODE=$_pg_val; fi ;;
+				PONY_MODEL)
+					if command -v config_switch_model >/dev/null 2>&1; then config_switch_model "$_pg_val" || return 1; else PONY_MODEL=$_pg_val; fi ;;
+				PONY_VARIANT)
+					if command -v config_switch_variant >/dev/null 2>&1; then config_switch_variant "$_pg_val" || return 1; else PONY_VARIANT=$_pg_val; fi ;;
+				PONY_PROVIDER)
+					if command -v config_switch_provider >/dev/null 2>&1; then config_switch_provider "$_pg_val" || return 1; else PONY_PROVIDER=$_pg_val; fi ;;
+				PONY_TITLE)
+					if command -v session_rename >/dev/null 2>&1; then session_rename "$_pg_val" || return 1; else PONY_TITLE=$_pg_val; fi ;;
+				PONY_MAX_ITER) limit_set_field max-iter "$_pg_val" || return 1 ;;
+				PONY_MAX_TOOL_CALLS) limit_set_field max-tool-calls "$_pg_val" || return 1 ;;
+				PONY_MAX_TOKENS_IN) limit_set_field max-tokens-in "$_pg_val" || return 1 ;;
+				PONY_MAX_TOKENS_OUT) limit_set_field max-tokens-out "$_pg_val" || return 1 ;;
+				*)
+					eval "$(pn_export_line "$_pg_name" "$_pg_val")" || return 1
+					export "$_pg_name" 2>/dev/null || :
+					;;
+			esac
+			if [ "$_pg_name" != PONY_API_KEY ] && [ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ]; then
+				grep -Fxq -- "$_pg_name" "$PN_TMP/global_names" 2>/dev/null || \
+					printf '%s\n' "$_pg_name" >> "$PN_TMP/global_names" 2>/dev/null || :
+			fi
+			eval "_pg_out=\${$_pg_name-}"
+			pn_export_line "$_pg_name" "$_pg_out"
+			;;
+		unset)
+			[ -n "$_pg_nm" ] || { printf 'globals: missing name\n'; return 1; }
+			_pg_norm "$_pg_nm" || return 1
+			unset "$_pg_name" 2>/dev/null || :
+			if [ -f "$PN_TMP/global_names" ]; then
+				LC_ALL=C awk -v n="$_pg_name" '$0 != n' "$PN_TMP/global_names" > "$PN_TMP/global_names.tmp" 2>/dev/null && \
+					mv "$PN_TMP/global_names.tmp" "$PN_TMP/global_names" 2>/dev/null || \
+					rm -f "$PN_TMP/global_names.tmp" 2>/dev/null
+			fi
+			printf 'unset %s\n' "$_pg_name"
+			;;
+		*)
+			printf 'globals: unknown action: %s\n' "$_pg_act"
+			return 1
+			;;
+	esac
 	return 0
 }
 

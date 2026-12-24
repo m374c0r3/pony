@@ -403,7 +403,7 @@ agent_run_tools() {
 			hook_tool_pre "$_ard_name"
 		fi
 		tui_tool_call "$_ard_name" "$_ard_dir/args.json"
-		if [ "$_ard_name" = pony ]; then
+		if [ "$_ard_name" = pony ] || [ "$_ard_name" = globals ]; then
 			PN_TOOL_TMP="$_ard_dir"
 			pn_now_ms_set; _ard_t0=$PN_NOW_MS
 			tool_invoke "$_ard_name" "$_ard_dir/args.json" \

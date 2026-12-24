@@ -4789,7 +4789,7 @@ chmod 644 "$T/init/home/pony.conf" "$T/init/data/history"
 		$PN_SH "$PN_TEST_SRC/bin/pony" --init > "$T/init/out2.txt" 2>&1
 )
 assert_eq "--init: rerun exit 0" "0" "$?"
-assert_contains "--init: existing config reported" "$T/init/out2.txt" "already exists:"
+assert_contains_fixed "--init: existing config reported" "$T/init/out2.txt" "already exists: $T/init/home/pony.conf -> $T/init/home/pony.conf (exists)"
 assert_contains_fixed "--init: existing config preserved" "$T/init/home/pony.conf" "# user-marker"
 assert_eq "--init: rerun enforces dir mode 700" "700" "$(stat -c %a "$T/init/home/extensions" 2>/dev/null)"
 assert_eq "--init: rerun enforces secrets mode 700" "700" "$(stat -c %a "$T/init/home/secrets" 2>/dev/null)"

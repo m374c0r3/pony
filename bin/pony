@@ -32,7 +32,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.51.0"
+PN_VERSION="0.52.0"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -399,7 +399,7 @@ if [ -n "${PN_DO_INIT:-}" ]; then
 	for _init_cfg in pony.conf providers.conf models.conf AGENTS.md; do
 		_init_dst="$PONY_HOME/$_init_cfg"
 		if [ -f "$_init_dst" ]; then
-			printf 'already exists: %s/%s\n' "$PONY_HOME" "$_init_cfg"
+			printf 'already exists: %s -> %s (exists)\n' "$_init_dst" "$_init_dst"
 		else
 			( umask 077 && cp "$PN_HOME/config/$_init_cfg" "$_init_dst" ) || \
 				pn_die "cannot create $_init_dst"

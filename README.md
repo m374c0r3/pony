@@ -25,7 +25,7 @@ runtime.
 - **Pure POSIX runtime** — `dash`, `busybox ash`, `bash`, `ksh`, `mawk`,
   `gawk`, `busybox awk`, plus `curl` or `wget`. No runtime dependencies.
 - **Small and fast** — ~13k lines of sh/AWK in ~1 MB; measured CLI startup
-  ~2.6 ms and a one-shot mock turn ~74 ms / 21 MB RSS.
+  ~2.6 ms and a one-shot mock turn ~76 ms / 21 MB RSS.
 - **Provider-agnostic** — OpenAI-compatible endpoints (llama.cpp, Ollama,
   vLLM, OpenRouter, …), Anthropic Messages API, and a scripted mock provider.
 - **Complete agent loop** — parallel tool calls, ordered results, rollback of
@@ -242,15 +242,15 @@ AI 9 H 365, Node v26.13.0, pony 0.56.8, pi 1.5.2, opencode v2.5.1:
 
 | Metric | pony 0.56.8 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
-| CLI startup median | **2.6 ms** | 132.3 ms | 49.8 ms |
-| CLI startup RSS | **1.6 MB** | 102.8 MB | 98.7 MB |
-| One-shot turn median | **74.3 ms** | 197.9 ms | 629.5 ms |
-| One-shot turn RSS | **21.4 MB** | 118.7 MB | 435.6 MB |
+| CLI startup median | **2.6 ms** | 131.4 ms | 50.4 ms |
+| CLI startup RSS | **1.4 MB** | 102.7 MB | 98.7 MB |
+| One-shot turn median | **75.8 ms** | 195.5 ms | 636.1 ms |
+| One-shot turn RSS | **21.5 MB** | 116.4 MB | 433.2 MB |
 | HTTP requests / turn | 1 | 1 | 1 |
 | Request bytes | 10917 | 5477 | 20497 |
 
-Pony is ~51× faster to start than pi and ~19× faster than opencode, with
-~2.7× and ~8.5× faster mock turns respectively. Latency excludes real model
+Pony is ~50× faster to start than pi and ~19× faster than opencode, with
+~2.6× and ~8.4× faster mock turns respectively. Latency excludes real model
 time; pi runs offline without session/skills/context/MCP, opencode runs
 standalone with `--title bench`, and pony runs `--no-session-output -q`.
 

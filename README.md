@@ -256,7 +256,7 @@ AI 9 H 365, Node v26.13.0, pony 0.60.0, pi 1.5.2, opencode v2.5.1:
 | One-shot turn median | **69.2 ms** | 208.0 ms | 637.0 ms |
 | One-shot turn RSS | **21.4 MB** | 116.5 MB | 434.2 MB |
 | HTTP requests / turn | 1 | 1 | 1 |
-| Request bytes | 8041 | 5477 | 20497 |
+| Request bytes | 8021 | 5477 | 20497 |
 
 Pony is ~52× faster to start than pi and ~21× faster than opencode, with
 ~3.0× and ~9.2× faster mock turns respectively. Latency excludes real model

@@ -34,7 +34,7 @@ media_mime_of() {
 	_mmf_ext=$(media_ext_of "$_mmf_file")
 	_mmf_hex=""
 	if command -v od >/dev/null 2>&1; then
-		_mmf_hex=$(LC_ALL=C od -An -tx1 -N32 -- "$_mmf_file" 2>/dev/null | tr -d ' \t\n\r')
+		_mmf_hex=$(LC_ALL=C od -An -tx1 -N512 -- "$_mmf_file" 2>/dev/null | tr -d ' \t\n\r')
 	fi
 	case "$_mmf_hex" in
 		89504e470d0a1a0a*) _mmf_mime=image/png ;;
@@ -42,6 +42,7 @@ media_mime_of() {
 		47494638*)         _mmf_mime=image/gif ;;
 		52494646????????57454250*) _mmf_mime=image/webp ;;
 		424d*)             _mmf_mime=image/bmp ;;
+		49492a00*|4d4d002a*) _mmf_mime=image/tiff ;;
 		25504446*)         _mmf_mime=application/pdf ;;
 		494433*|fffb*|fff3*|fff2*|fffa*) _mmf_mime=audio/mpeg ;;
 		52494646????????57415645*) _mmf_mime=audio/wav ;;
@@ -70,6 +71,7 @@ media_mime_of() {
 			gif) _mmf_mime=image/gif ;;
 			webp) _mmf_mime=image/webp ;;
 			bmp) _mmf_mime=image/bmp ;;
+			tif|tiff) _mmf_mime=image/tiff ;;
 			svg) _mmf_mime=image/svg+xml ;;
 			pdf) _mmf_mime=application/pdf ;;
 			mp3|mpga) _mmf_mime=audio/mpeg ;;
@@ -211,7 +213,8 @@ media_resize_image() {
 # media_attach_add KIND PATH [OUTFILE] — validate and queue an attachment.
 # KIND is auto/image/audio/video/pdf/text (auto detects from content).
 media_attach_add() {
-	_maa_kind=${1:-auto}
+	# KIND is accepted for backwards compatibility; the type is always
+	# detected from the file content/name (no subtype/size/dimension checks).
 	_maa_path=${2:-}
 	_maa_out=${3:-${PN_TMP:-/tmp}/attachments.jsonl}
 	if [ -z "$_maa_path" ]; then
@@ -226,58 +229,9 @@ media_attach_add() {
 		pn_warn "media: not a readable file: $_maa_path"
 		return 1
 	fi
-	_maa_mime=$(media_mime_of "$_maa_abs") || {
-		pn_warn "media: cannot detect type: $_maa_path"
-		return 1
-	}
+	_maa_mime=$(media_mime_of "$_maa_abs" 2>/dev/null) || _maa_mime=""
+	[ -n "$_maa_mime" ] || _maa_mime=application/octet-stream
 	_maa_cat=$(media_category_of_mime "$_maa_mime")
-	if [ "$_maa_kind" = auto ] || [ -z "$_maa_kind" ]; then
-		_maa_kind=$_maa_cat
-	else
-		_maa_kind=$(printf '%s' "$_maa_kind" | tr 'A-Z' 'a-z')
-		case "$_maa_kind" in
-			image|audio|video|pdf|text) ;;
-			*) pn_warn "media: invalid kind: $_maa_kind"; return 1 ;;
-		esac
-		if [ "$_maa_kind" != "$_maa_cat" ]; then
-			case "$_maa_kind:$_maa_cat" in
-				pdf:pdf|text:text|image:image|audio:audio|video:video) ;;
-				pdf:binary|text:binary) _maa_cat=$_maa_kind ;;
-				*)
-					pn_warn "media: $_maa_path is $_maa_cat ($_maa_mime), not $_maa_kind"
-					return 1
-					;;
-			esac
-		fi
-	fi
-	case "$_maa_cat" in
-		image|audio|video|pdf|text) ;;
-		*) pn_warn "media: unsupported media type: $_maa_mime"; return 1 ;;
-	esac
-	pn_file_size "$_maa_abs"; _maa_sz=$PN_SIZE
-	_maa_max=$(_media_num "$(_media_max_bytes)")
-	[ "$_maa_max" -gt 0 ] || _maa_max=20971520
-	if [ "$_maa_sz" -gt "$_maa_max" ]; then
-		pn_warn "media: file too large: $_maa_path ($_maa_sz > $_maa_max bytes)"
-		return 1
-	fi
-	if [ "$_maa_cat" = image ]; then
-		_maa_auto=$(_media_image_auto_resize)
-		if ! _media_truthy "$_maa_auto"; then
-			_maa_mw=$(_media_num "$(_media_image_max_width)")
-			_maa_mh=$(_media_num "$(_media_image_max_height)")
-			_maa_mb=$(_media_num "$(_media_image_max_b64)")
-			set -- $(media_image_dimensions "$_maa_abs")
-			_maa_w=$(_media_num "${1:-0}")
-			_maa_h=$(_media_num "${2:-0}")
-			_maa_b64=$(( ((_maa_sz + 2) / 3) * 4 ))
-			if { [ "$_maa_w" -gt 0 ] && { [ "$_maa_w" -gt "$_maa_mw" ] || [ "$_maa_h" -gt "$_maa_mh" ]; }; } || \
-				[ "$_maa_b64" -gt "$_maa_mb" ]; then
-				pn_warn "media: image exceeds limits (${_maa_w}x${_maa_h}, base64 $_maa_b64 bytes): $_maa_path"
-				return 1
-			fi
-		fi
-	fi
 	_maa_name=${_maa_abs##*/}
 	[ -n "$_maa_name" ] || _maa_name=media
 	if command -v json_esc_str >/dev/null 2>&1; then

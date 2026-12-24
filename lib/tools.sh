@@ -1322,6 +1322,8 @@ tool_pony() {
 			/build)           _act=mode; _val=build ;;
 			/btw)             _act=mode; _val=btw ;;
 			/title | /rename) _act=title; _val=$_pc_val ;;
+			/send)            _act=send; _val=$_pc_val ;;
+			/ps)              _act=ps ;;
 			/status)          _act=status ;;
 			/stats)           _act=stats ;;
 			/tools)           _act=tools ;;
@@ -1449,6 +1451,23 @@ tool_pony() {
 			esac
 			PN_SWITCH_REPORT=$(pn_switch_changes "$_pc_lbefore" "$(pn_switch_snapshot)")
 			pn_report_switch
+			;;
+		send)
+			if [ -z "$_val" ]; then printf 'pony: usage: /send <session_id/index> <event_json>\n'; return 1; fi
+			_pc_sid=${_val%% *}
+			_pc_ev=${_val#* }
+			if [ "$_pc_ev" = "$_val" ] || [ -z "$_pc_ev" ]; then
+				printf 'pony: usage: /send <session_id/index> <event_json>\n'
+				return 1
+			fi
+			if ! session_send_event "$_pc_sid" "$_pc_ev"; then
+				printf 'pony: send failed\n'
+				return 1
+			fi
+			printf 'sent event to %s\n' "$_pc_sid"
+			;;
+		ps)
+			pn_ps_report
 			;;
 		title)
 			if [ -z "$_val" ]; then

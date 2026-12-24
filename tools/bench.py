@@ -180,7 +180,7 @@ def main():
     def commands(tool):
         if tool == 'pony':
             version = [PN_BIN, '--version']
-            turn = [PN_BIN, '--no-session', '-q', '-p', 'hi']
+            turn = [PN_BIN, '--no-session-output', '-q', '-p', 'hi']
         elif tool == 'pi':
             version = ['pi', '--version']
             turn = [

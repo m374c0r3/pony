@@ -469,13 +469,15 @@ pn_export_pony_env() {
 	PONY_SESSION=${PN_SESSION_NAME:-}
 	PONY_SESSION_DIR=$PWD
 	PONY_OUTPUT_FILE=${PN_SESSION_FILE:-}
-	if [ -n "${PN_SESSION_FILE:-}" ]; then
+	if [ "${PN_NO_SESSION_INPUT:-0}" = 1 ]; then
+		PONY_INPUT_FILE=""
+	elif [ -n "${PN_SESSION_FILE:-}" ]; then
 		_pe_base=${PN_SESSION_FILE%.output.jsonl}
 		PONY_INPUT_FILE="${_pe_base}.input.jsonl"
 	else
 		PONY_INPUT_FILE=${PONY_INPUT_FILE:-${PN_TMP:-/tmp}/input.jsonl}
 	fi
-	if [ "${PONY_INPUT_FILE:-}" != "${PN_INPUT_LAST_PATH:-}" ]; then
+	if [ "${PN_NO_SESSION_INPUT:-0}" != 1 ] && [ "${PONY_INPUT_FILE:-}" != "${PN_INPUT_LAST_PATH:-}" ]; then
 		PN_INPUT_LAST_PATH=$PONY_INPUT_FILE
 		PN_INPUT_META=""
 		PN_INPUT_OFFSET=0
@@ -499,6 +501,7 @@ pn_export_pony_env() {
 # pn_input_init — ensure the session input event file exists (mode 600 dir)
 # and initialize the incremental-read cursor state when absent.
 pn_input_init() {
+	[ "${PN_NO_SESSION_INPUT:-0}" = 1 ] && return 0
 	_pii_f=${PONY_INPUT_FILE:-}
 	[ -n "$_pii_f" ] || return 0
 	pn_path_dir "$_pii_f"
@@ -541,6 +544,7 @@ pn_poll_sleep() {
 
 # pn_poll_due — true when the regular input poll interval has elapsed.
 pn_poll_due() {
+	[ "${PN_NO_SESSION_INPUT:-0}" = 1 ] && return 1
 	update_next=${1:-1}
 	pn_now_ms_set
 	_pd_now=$PN_NOW_MS
@@ -622,6 +626,7 @@ pn_wait_until_cont() {
 #   {"event":"message.created","from":"...","data":"..."}
 # Unknown events and malformed lines are ignored.
 pn_event_poll() {
+	[ "${PN_NO_SESSION_INPUT:-0}" = 1 ] && return 1
 	_evp_force=${1:-0}
 	_evp_f=${PONY_INPUT_FILE:-}
 	[ -n "$_evp_f" ] && [ -f "$_evp_f" ] || return 1
@@ -978,6 +983,38 @@ pn_switch_run() {
 # pn_report_switch — print PN_SWITCH_REPORT (if any).
 pn_report_switch() {
 	[ -n "${PN_SWITCH_REPORT:-}" ] && printf '%s\n' "$PN_SWITCH_REPORT"
+	return 0
+}
+
+# pn_ps_report — print current pony pid and all descendant processes.
+pn_ps_report() {
+	printf 'PID\tPPID\tCMD\n'
+	printf '%s\t%s\t%s\n' "$$" "0" "${0##*/}"
+	_psrep_q=$$
+	_psrep_found=0
+	while [ -n "$_psrep_q" ]; do
+		set -- $_psrep_q
+		_psrep_parent=$1
+		shift
+		_psrep_q=$*
+		_psrep_kids=""
+		if [ -r "/proc/$_psrep_parent/task/$_psrep_parent/children" ]; then
+			IFS= read -r _psrep_kids < "/proc/$_psrep_parent/task/$_psrep_parent/children" 2>/dev/null || :
+		fi
+		for _psrep_c in $_psrep_kids; do
+			[ -n "$_psrep_c" ] || continue
+			_psrep_found=$((_psrep_found + 1))
+			_psrep_cmd=$(tr '\000' ' ' < "/proc/$_psrep_c/cmdline" 2>/dev/null) || _psrep_cmd=""
+			_psrep_cmd=${_psrep_cmd% }
+			if [ -z "$_psrep_cmd" ]; then
+				_psrep_cmd=""
+				IFS= read -r _psrep_cmd < "/proc/$_psrep_c/comm" 2>/dev/null || :
+			fi
+			printf '%s\t%s\t%s\n' "$_psrep_c" "$_psrep_parent" "$_psrep_cmd"
+			_psrep_q="$_psrep_q $_psrep_c"
+		done
+	done
+	[ "$_psrep_found" -gt 0 ] || printf '(no child processes)\n'
 	return 0
 }
 

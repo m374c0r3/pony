@@ -99,7 +99,7 @@ Python at runtime.
    ssh user@edge
    cd /opt/pony && chmod +x bin/pony
    PONY_API_BASE=http://192.168.1.20:8080/v1 \
-     ./bin/pony --provider openai -m qwen3-coder --no-session -q \
+     ./bin/pony --provider openai -m qwen3-coder --no-session-output -q \
      -p "summarize disk usage and list the largest directories"
    ```
 
@@ -108,7 +108,7 @@ Python at runtime.
    routers where Node/Python coding agents cannot be installed.
 
    ```sh
-   busybox sh ./bin/pony --mode plan --no-session -q \
+   busybox sh ./bin/pony --mode plan --no-session-output -q \
      --provider openai --api-base http://llm.lan:8080/v1 -m local \
      -p "inspect /etc and report unusual startup services"
    ```
@@ -131,7 +131,7 @@ Python at runtime.
    ```sh
    docker run --rm -e OPENAI_API_KEY -v "$PWD":/src -w /src alpine:3.20 sh -c '
      apk add --no-cache curl mawk >/dev/null
-     ./bin/pony --mode plan -q --no-session \
+     ./bin/pony --mode plan -q --no-session-output \
        --max-iter 6 --max-tool-calls 20 --max-tokens-in 100000 \
        -p "review this change for correctness and security risks"
    '
@@ -141,7 +141,7 @@ Python at runtime.
    and prevent runaway tool loops; `-q` emits only the final answer.
 
    ```sh
-   pony --no-session -q \
+   pony --no-session-output -q \
      --max-iter 4 --max-tool-calls 8 \
      --max-tokens-in 60000 --max-tokens-out 2048 \
      -p "summarize new alerts in logs/ and write reports/alerts.txt"
@@ -187,7 +187,7 @@ Python at runtime.
    ```
 
 9. **Offline deterministic agent development** — script SSE turns with the mock
-   provider, run the hermetic 678-check suite on three shells, and reproduce
+   provider, run the hermetic 703-check suite on three shells, and reproduce
    local benchmark numbers without API calls.
 
    ```sh
@@ -248,7 +248,7 @@ BusyBox ash.
 
 ```sh
 export OPENAI_API_KEY=sk-...
-pony "what files are in this project?"
+pony -p "what files are in this project?"
 ```
 
 Any OpenAI-compatible endpoint (llama.cpp, Ollama, vLLM, OpenRouter, etc.):
@@ -257,20 +257,20 @@ Any OpenAI-compatible endpoint (llama.cpp, Ollama, vLLM, OpenRouter, etc.):
 pony --provider openai \
   --api-base http://127.0.0.1:8080/v1 \
   -m qwen3-coder \
-  "read main.c and explain it"
+  -p "read main.c and explain it"
 ```
 
 Anthropic:
 
 ```sh
-pony --provider anthropic -m claude-sonnet-4-5 "fix the failing test"
+pony --provider anthropic -m claude-sonnet-4-5 -p "fix the failing test"
 ```
 
 One-shot, stdin pipe, interactive TUI, resume:
 
 ```sh
 pony -p "summarize README.md"
-cat error.log | pony "what's wrong?"
+cat error.log | pony -p
 pony
 pony -s latest
 ```
@@ -339,7 +339,8 @@ the reader tracks file metadata (size/inode/mtime) plus a byte offset, reads
 only newly appended bytes from the offset, never truncates the input file, and
 consumes one complete event per poll so queued messages are processed
 progressively in order. The default interval is `PONY_INPUT_POLL_INTERVAL=10`
-seconds. During interactive input the line-editor watcher only checks metadata
+seconds. `--no-session-input` disables creating the input file and all input
+polling (`PONY_INPUT_FILE` is empty). During interactive input the line-editor watcher only checks metadata
 versus the consumed offset, so idle typing is never interrupted; it interrupts
 the editor only when unread input bytes actually exist (or SIGUSR1/SIGUSR2
 arrives) and then handles the event immediately.
@@ -456,18 +457,17 @@ model_modalities "qwen4"   "text,image" "text"
 Adjust the alias names to match your registered/local models; explicit
 per-model entries always override the global fallback.
 
-Attach local files to a prompt with repeatable CLI flags:
+Attach local files to a prompt with the repeatable `-a` / `--attach` flag;
+the media type is detected from content/name automatically:
 
 ```sh
-pony --image diagram.png --audio clip.mp3 --video demo.mp4 --pdf report.pdf \
-  --media notes.txt -p "describe all attachments"
+pony -a diagram.png -a clip.mp3 -a demo.mp4 -a report.pdf -a notes.txt \
+  -p "describe all attachments"
 ```
 
-`--image/--audio/--video/--pdf` validate the detected kind; `--media`,
-`--attach` and `--file` auto-detect it. In the TUI use
-`/attach [image|audio|video|pdf|text] FILE` before the next prompt. The
-built-in `read` tool also recognizes image/audio/video/PDF files and attaches
-them to its tool result.
+In the TUI use `/attach <file>` before the next prompt. The built-in `read`
+tool also recognizes image/audio/video/PDF files and attaches them to its
+tool result.
 
 Attachments are stored as paths in message JSON (`"media":[...]`) and encoded
 to Base64 only when the request is built. OpenAI-compatible requests use
@@ -478,10 +478,11 @@ are replaced by a short note instead of failing the request.
 Limits: `PONY_MEDIA_MAX_BYTES` (20 MiB decoded per item),
 `PONY_IMAGE_AUTO_RESIZE` (`1`), `PONY_IMAGE_MAX_WIDTH` / `PONY_IMAGE_MAX_HEIGHT`
 (`2000`), `PONY_IMAGE_MAX_BASE64_BYTES` (`5242880`). Image metadata is read
-from PNG/JPEG/GIF/WebP/BMP headers; when ImageMagick (`magick`/`convert`) is
-available and auto-resize is enabled, oversized images are resized. If the
+from PNG/JPEG/GIF/WebP/BMP/TIFF headers; when ImageMagick (`magick`/`convert`)
+is available and auto-resize is enabled, oversized images are resized. If the
 resizer is unavailable the original image is passed through, matching
-opencode; with auto-resize disabled oversized images are rejected.
+opencode; with auto-resize disabled oversized images are omitted with a
+`media omitted (toolarge)` note in the request.
 
 ## Context compaction
 
@@ -602,7 +603,7 @@ batch finishes.
   by match count); without `query` lists recent sessions. Filters: `scope`
   (`project` default, `all`), `directory`, `sessionID` prefix, `limit`.
 - `session_read`: reads a window of messages from a session by `sessionID`
-  (id/prefix/index/`latest`), with optional 1-based `messageID` (from
+  (id/index/`latest`), with optional 1-based `messageID` (from
   session_search), `direction` (`around`/`before`/`after`), `limit` (default 7,
   max 50), and `full` (show raw tool input/output). Message ids are 1-based
   message indexes within the session file (as printed by session_search).
@@ -728,8 +729,10 @@ sidecar:
   transcript; external `kill -INT "$PONY_PID"` aborts an in-progress stream
   and rolls back partial output
 - `/goal <objective>`, `/goal [pause|resume|clear]`, `/btw <question>`
-- `/attach [image|audio|video|pdf|text] FILE` (queue an attachment), `/refresh` (Ctrl-R), `/skills`, `/skill <id|N>`, `/tools`, `/system`, `/stats` (session/context summary plus tokens in/out, steps and tool calls)
-- `/ls`, `/lsa`, `/sessions`, `/resume [N|id]`, `/new`, `/clear`
+- `/attach <file>` (queue an attachment; type auto-detected), `/refresh` (Ctrl-R), `/skills`, `/skill <id|N>`, `/tools`, `/system`, `/stats` (session/context summary plus tokens in/out, steps and tool calls)
+- `/send <session_id/index> <event_json>` — append a JSONL event to a session input log (`-` reads stdin)
+- `/ps` — list the current pony process and its subprocesses/PIDs
+- `/ls`, `/lsa`, `/sessions`, `/new`, `/clear`
 - `/delete [N|id]`, `/rm [N|id]` (without argument: list current-dir sessions
   and prompt for a choice), `/export [file]`, `/import <file>`
 - `/editor [text]` (Ctrl-X E), `/quit`, `/exit`
@@ -750,46 +753,53 @@ entries); in multiline input they move vertically between lines.
 
 ## CLI
 
-```
-pony [options] [prompt]
+`[ ]` marks optional parameters, `< >` required parameters.
 
-  -m, --model NAME          model alias or MODEL#VARIANT
-      --provider NAME       openai | anthropic | mock | registered profile
-      --api-base URL        API base URL
-  -k, --key KEY             API key (or PONY_API_KEY / OPENAI_API_KEY / ...)
-  -p, --prompt TEXT         one-shot prompt (or positional arg or stdin pipe)
-  -e, --exec CMD            run a shell command and exit (no session)
-  -n, --no-session          run without creating/modifying a session file
-  -f, --follow [ID]         follow a session and print new messages
-      --mode MODE           build (default) | plan | btw
-  -s, --session ID          resume session by name/prefix/index/latest
-      --rename TITLE        set the current session title ("" = auto title)
-      --delete-session ID   delete a session and exit
-      --goal OBJECTIVE      run /goal: autonomous rounds until reviewer done
-      --btw QUESTION        side question using session context, not saved
-      --export [ID]         export session as JSON (default: latest)
-      --import FILE         import exported JSON or JSONL session
-      --directory DIR       meta.cwd for --import (default: cwd)
-      --sanitize            with --export: redact title and cwd
-  -q, --quiet               only final assistant output (no stream/tools/notes)
-      --raw                 print raw provider response stream verbatim
-  -c, --conf FILE           extra config file, sourced after main configs
-      --mock-dir DIR        mock provider: scripted SSE turns 001.sse, ...
-      --max-iter, --limit N  max tool-loop iterations per turn (0/off = unlimited)
-      --max-tool-calls N    max tool calls per turn (0/off = unlimited)
-      --max-tokens-in N     max input tokens per request (0/off = unlimited)
-      --max-tokens-out N    max generated output tokens per request (0/off = unlimited)
-      --max-tokens N        alias for --max-tokens-out
-      --list-sessions       sessions started in the current directory and exit
-      --list-sessions-all   all sessions and exit
-      --list-models         registered models
-      --list-providers      registered providers
-      --list-skills         discovered skills
-      --list-variants       variants of the current model
-      --variant NAME        select a model variant (or -m MODEL#VARIANT)
-      --init                create the $PONY_HOME layout (~/.pony)
-  -h, --help                this help
-      --version             print version
+```
+pony [options]
+pony --send <session_id/index> [event_json]
+
+  --api-base <url>             API base URL
+  --attach, -a <file>          attach a file (repeatable; type auto-detected)
+  --btw <question>             side question using session context, not saved
+  --conf, -c <file>            extra config file, sourced after the main configs
+  --delete-session <id>        delete a session (id/index/latest) and exit
+  --directory <dir>            directory stored as meta.cwd by --import (default: cwd)
+  --exec, -e <cmd>             run a shell command and exit (no session created)
+  --export [id]                export session as JSON to stdout (default: latest)
+  --follow, -f [id]            follow a session and print new messages
+  --goal <objective>           run /goal: autonomous rounds until reviewer says done
+  --help, -h                   this help
+  --import <file>              import exported JSON or JSONL session (new session)
+  --init                       create the $PONY_HOME layout (~/.pony), then exit
+  --key, -k <key>              API key (or PONY_API_KEY / OPENAI_API_KEY / ...)
+  --list-models                list registered models and exit
+  --list-providers             list registered providers and exit
+  --list-sessions              list sessions started in current directory and exit
+  --list-sessions-all          list all sessions and exit
+  --list-skills                list discovered skills and exit
+  --list-variants              list variants of the current model and exit
+  --max-iter, --limit <n>      max tool-loop iterations per turn (0/off = unlimited)
+  --max-tokens <n>             alias for --max-tokens-out
+  --max-tokens-in <n>          max input tokens per request (0/off = unlimited)
+  --max-tokens-out <n>         max generated output tokens per request (0/off = unlimited)
+  --max-tool-calls <n>         max tool calls per turn (0/off = unlimited)
+  --mock-dir <dir>             mock provider: scripted SSE turns (001.sse, 002.sse...)
+  --mode <mode>                build (default, full tools) | plan (read-only planning)
+  --model, -m <name>           model name or alias from model_register
+  --no-session-input           run without input file and polling
+  --no-session-output, -n      run without output file; session in memory only
+  -p [text]                    one-shot prompt; without text read stdin
+  --provider <name>            openai | anthropic | mock | provider_register profile
+  --quiet, -q                  only final assistant output (no stream/tools/notes/color)
+  --raw                        print raw provider response stream verbatim (non-interactive)
+  --rename <title>             set the current session title ("" = auto title)
+  --sanitize                   with --export: redact title and cwd
+  --send <session_id/index> [event_json]
+                               append JSONL event to session input (stdin if omitted or '-')
+  --session, -s <id>           resume session by id/index/latest (use with -p to continue)
+  --variant <name>             select a model variant (or -m MODEL#VARIANT)
+  --version                    print version and exit
 ```
 
 ## Configuration reference
@@ -952,26 +962,26 @@ pony --provider mock --mock-dir mock -p "read it"
 OpenAI-compatible SSE server with isolated configurations (12 cold-start and 7
 one-shot runs, medians; no tools are executed). Reference run on Linux 7.3.4
 x86_64, AMD Ryzen AI 9 H 365 (20 threads), 29 GiB RAM, Node v26.13.0
-(2026-12-24), with pony 0.42.0, pi 1.5.2 and opencode v2.5.1:
+(2026-12-24), with pony 0.44.0, pi 1.5.2 and opencode v2.5.1:
 
-| Metric | pony 0.42.0 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.44.0 | pi 1.5.2 | opencode v2.5.1 |
 |---|---|---|---|
 | Runtime | POSIX sh + awk + curl/wget | Node.js | native binary (bundled) |
 | Installed footprint | ~0.7 MB repo (~9k LOC) | ~160 MB npm package | ~1.1 GB npm package (262 MB active Linux binary) |
 | CLI startup (`--version`), median | 2.6 ms | 900.6 ms | 332.1 ms |
-| CLI startup peak RSS | 1.1 MB | 100.2 MB | 89.7 MB |
-| One-shot mock turn, median | 60.5 ms | 1380.3 ms | 5981.3 ms |
-| One-shot mock turn peak RSS | 23.6 MB | 114.7 MB | 610.9 MB |
+| CLI startup peak RSS | 0.8 MB | 100.2 MB | 89.7 MB |
+| One-shot mock turn, median | 54.6 ms | 1380.3 ms | 5981.3 ms |
+| One-shot mock turn peak RSS | 21.3 MB | 114.7 MB | 610.9 MB |
 | HTTP requests per turn | 1 | 1 | 1 (`--title` set) |
 | Request bytes | 9724 | 5477 | 20497 |
 
-On the same host, pony 0.31.7 measured about 8.1 ms CLI startup / 3.7 MB RSS and 226.5 ms one-shot mock turn / 21.5 MB RSS (same prompt/config; 8940 request bytes); pony 0.41.1 measured 13.0 ms / 5.9 MB and 181.3 ms / 28.9 MB. The 0.42.0 release is now faster and lighter on startup than 0.31.7 and ~3.7× faster on the one-shot turn, while using ~2 MB more turn RSS.
+On the same host, pony 0.31.7 measured about 8.1 ms CLI startup / 3.7 MB RSS and 226.5 ms one-shot mock turn / 21.5 MB RSS (same prompt/config; 8940 request bytes); pony 0.41.1 measured 13.0 ms / 5.9 MB and 181.3 ms / 28.9 MB. The 0.44.0 release is faster and lighter on startup than 0.31.7 and ~4.1× faster on the one-shot turn, with essentially the same turn RSS.
 
 Commands: `python3 tools/bench.py`. The mock server returns a fixed `OK`
 stream; latency excludes external API/model time. pi runs with `--offline
 --no-session --no-skills --no-context-files --no-mcp`; opencode runs with
 `--standalone --title bench` (private server, title-model request skipped);
-pony runs with `--no-session -q`. The benchmark driver requires Python 3 only
+pony runs with `--no-session-output -q`. The benchmark driver requires Python 3 only
 for the local HTTP server and RSS sampling; pony itself has no Python
 dependency.
 
@@ -984,7 +994,7 @@ busybox sh test/run.sh
 ```
 
 The suite is hermetic (fake `PONY_HOME` with include chain/extensions, isolated
-project/data dirs, mock SSE turns) and currently has **678 checks** covering:
+project/data dirs, mock SSE turns) and currently has **703 checks** covering:
 JSON/SSE parsing, UTF-8 (Cyrillic, `\u` escapes, surrogate pairs, truncation),
 e2e read/write/edit/exec flows, hooks and extension tools, resume and session
 ids, provider/model registry and overrides, AGENTS.md, grep ignore, compaction

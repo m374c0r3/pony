@@ -401,6 +401,13 @@ tui_dispatch_line /sessions > "$T/unit-tmp/disp-sessions.out" 2>&1
 session_delete() { printf 'DEL:%s\n' "\$1"; }
 tui_dispatch_line "/rm abc123" > "$T/unit-tmp/disp-rm.out" 2>&1
 tui_dispatch_line "/delete abc123" > "$T/unit-tmp/disp-del.out" 2>&1
+session_send_event() { printf 'SEND:%s:%s\n' "\$1" "\$2"; }
+tui_dispatch_line '/send abc123 {"event":"signal.int"}' > "$T/unit-tmp/disp-send.out" 2>&1
+sleep 0.3 &
+_ps_child=\$!
+tui_dispatch_line /ps > "$T/unit-tmp/disp-ps.out" 2>&1
+printf 'PSCHILD=%s\n' "\$_ps_child" >> "$T/unit-tmp/disp-ps.out"
+wait "\$_ps_child" 2>/dev/null
 PONY_HISTORY_FILE="$T/unit-tmp/tui-hist" PONY_HISTORY_MAX=2
 tui_history_add hello
 tui_history_add hello
@@ -450,6 +457,11 @@ assert_contains_fixed "banner: title displayed as PONY_TITLE" "$T/unit-tmp/banne
 assert_contains "banner: pid displayed as PONY_PID" "$T/unit-tmp/banner.out" "export PONY_PID='[0-9]"
 assert_contains_fixed "banner: session file displayed" "$T/unit-tmp/banner.out" "export PONY_OUTPUT_FILE='/tmp/sess.output.jsonl'"
 assert_contains_fixed "banner: input file displayed" "$T/unit-tmp/banner.out" "export PONY_INPUT_FILE='/tmp/inp'"
+if grep -q '/help — commands' "$T/unit-tmp/banner.out"; then
+	ko "banner: /help hint line removed"
+else
+	ok "banner: /help hint line removed"
+fi
 assert_contains_fixed "/vars: lists PONY_ variables in export format" "$T/unit-tmp/vars-all.out" "export PONY_MODEL='m'"
 assert_contains_fixed "/vars: accepts PONY_ prefixed key" "$T/unit-tmp/vars-key.out" "export PONY_MODEL='m'"
 assert_contains_fixed "/vars: accepts short key (duplicate key form)" "$T/unit-tmp/vars-alias.out" "export PONY_MODEL='m'"
@@ -482,6 +494,45 @@ assert_contains_fixed "/lsa lists all sessions" "$T/unit-tmp/disp-lsa.out" "LIST
 assert_contains_fixed "/sessions aliases full list" "$T/unit-tmp/disp-sessions.out" "LIST:all"
 assert_contains_fixed "/rm deletes a session" "$T/unit-tmp/disp-rm.out" "deleted: DEL:abc123"
 assert_contains_fixed "/delete deletes a session" "$T/unit-tmp/disp-del.out" "deleted: DEL:abc123"
+assert_contains_fixed "/send slash command sends event" "$T/unit-tmp/disp-send.out" "SEND:abc123:{\"event\":\"signal.int\"}"
+assert_contains_fixed "/ps lists child pids" "$T/unit-tmp/disp-ps.out" "PSCHILD="
+if grep -q 'sleep' "$T/unit-tmp/disp-ps.out"; then
+	ok "/ps shows child process command"
+else
+	ko "/ps shows child process command"
+fi
+if grep -q '/resume' "$T/unit-tmp/help.out"; then
+	ko "help: /resume command removed"
+else
+	ok "help: /resume command removed"
+fi
+if grep -q '^    /model ' "$T/unit-tmp/help.out" && grep -q '^    /models ' "$T/unit-tmp/help.out"; then
+	ok "help: /model and /models documented"
+else
+	ko "help: /model and /models documented"
+fi
+awk '
+	/commands/ { sec = 1; next }
+	/keys/ { sec = 0 }
+	sec && /^    / {
+		s = $0
+		sub(/^    /, "", s)
+		sub(/[ \t].*/, "", s)
+		print s
+	}
+' "$T/unit-tmp/help.out" | LC_ALL=C sort -c -f && ok "help: commands sorted alphabetically" || ko "help: commands sorted alphabetically"
+PONY_HOME="$T/confhome" $PN_SH "$PN_TEST_SRC/bin/pony" --help > "$T/unit-tmp/cli-help.out" 2>&1
+awk '
+	/^options:/ { sec = 1; next }
+	/^$/ { if (sec) exit }
+	sec && /^  -/ {
+		s = $0
+		sub(/^  /, "", s)
+		sub(/,.*/, "", s)
+		sub(/^--?/, "", s)
+		print s
+	}
+' "$T/unit-tmp/cli-help.out" | LC_ALL=C sort -c -f && ok "--help: options sorted alphabetically" || ko "--help: options sorted alphabetically"
 assert_eq "history: dedupes consecutive + caps to max" "$(printf 'world\nagain')" "$(cat "$T/unit-tmp/tui-hist")"
 
 cat > "$T/unit-tmp/idx-test.sh" <<EOF
@@ -1186,6 +1237,38 @@ _rusess=$(grep -l 'скажи привет' "$T"/data/sessions/*.output.jsonl | 
 assert_contains "e2e utf8: session keeps cyrillic text" "$_rusess" '"content":"скажи привет"'
 assert_contains "e2e utf8: session keeps cyrillic answer" "$_rusess" '"content":"Привет, мир!"'
 
+# HTTP streaming parser must decode \uXXXX escapes identically to the mock path
+mkdir -p "$T/uni/bin" "$T/uni/conf" "$T/uni/sessions" "$T/uni/proj" "$T/uni/tmp"
+cat > "$T/uni/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="openai"
+PONY_API_BASE="http://uni.invalid/v1"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+PONY_AGENTS="off"
+EOF
+cat > "$T/uni/bin/curl" <<'EOF'
+#!/bin/sh
+printf 'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"\u041f\u0440\u0438\u0432\u0435\u0442 \ud83e\udd84"},"finish_reason":"stop"}]}\n'
+printf 'data: [DONE]\n'
+EOF
+chmod +x "$T/uni/bin/curl"
+(
+	cd "$T/uni/proj" || exit 1
+	PATH="$T/uni/bin:$PATH" PONY_HOME="$T/uni/conf" PONY_DATA_DIR="$T/uni/sessions" \
+		PONY_SESSIONS_DIR="$T/uni/sessions" TMPDIR="$T/uni/tmp" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -q -p "hi"
+) > "$T/uni/out.txt" 2>&1
+assert_eq "utf8 http: exit 0" "0" "$?"
+assert_contains_fixed "utf8 http: unicode escapes decoded without mojibake" "$T/uni/out.txt" "Привет 🦄"
+if LC_ALL=C grep -q $'\xd0\xa4' "$T/uni/out.txt"; then
+	ko "utf8 http: no double encoding"
+else
+	ok "utf8 http: no double encoding"
+fi
+_unisess=$(ls "$T"/uni/sessions/*.output.jsonl 2>/dev/null | head -1)
+assert_contains_fixed "utf8 http: session keeps decoded unicode" "$_unisess" '"content":"Привет 🦄"'
+
 # ---------------------------------------------------------------------------
 section "e2e: truncated stream is an error + rollback"
 
@@ -1240,7 +1323,7 @@ assert_eq "resume: exit 0" "0" "$?"
 assert_contains "resume: old msgs kept" "$T/data/sessions/$_sid.output.jsonl" "check clock and edit readme"
 assert_contains "resume: new msg appended" "$T/data/sessions/$_sid.output.jsonl" '"role":"user","content":"continued"'
 
-# session id validation: path traversal, missing, ambiguous prefix
+# session id validation: path traversal, missing, prefix not accepted
 run_pony -s "../etc" -p "bad" > "$T/out-sbad.txt" 2> "$T/err-sbad.txt"
 if [ "$?" -ne 0 ]; then ok "resume invalid: non-zero exit"; else ko "resume invalid: non-zero exit"; fi
 assert_contains "resume invalid: reason" "$T/err-sbad.txt" "invalid session id"
@@ -1253,12 +1336,9 @@ printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/
 	> "$T/data/sessions/dup-aaa.output.jsonl"
 cp "$T/data/sessions/dup-aaa.output.jsonl" "$T/data/sessions/dup-bbb.output.jsonl"
 run_pony -s dup -p "bad" > "$T/out-samb.txt" 2> "$T/err-samb.txt"
-if [ "$?" -ne 0 ]; then ok "resume ambiguous: non-zero exit"; else ko "resume ambiguous: non-zero exit"; fi
-assert_contains "resume ambiguous: reason" "$T/err-samb.txt" "ambiguous session id"
+if [ "$?" -ne 0 ]; then ok "resume prefix: rejected (exact id only)"; else ko "resume prefix: rejected (exact id only)"; fi
+assert_contains "resume prefix: not found" "$T/err-samb.txt" "session not found: dup"
 
-# TUI resume confirmation message must be a valid printf format
-_tui_out=$(PN_C_DIM="" PN_C_RESET="" $PN_SH -c ". \"$PN_TEST_SRC/lib/tui.sh\"; session_resume() { PN_SESSION_NAME=abc; return 0; }; tui_resume foo" 2>&1)
-assert_eq "tui resume message" "resumed: abc" "$_tui_out"
 
 # ---------------------------------------------------------------------------
 section "e2e: busybox/portability shell check"
@@ -2302,7 +2382,7 @@ done
 if [ "$_qbad" = 0 ]; then ok "session name: all are 6-char a-z0-9 random ids"; else ko "session name: all are 6-char a-z0-9 random ids ($_qnames)"; fi
 
 # ---------------------------------------------------------------------------
-section "e2e: resume recent history, --exec, --no-session"
+section "e2e: resume recent history, --exec, --no-session-output"
 
 mkdir -p "$T/res/conf" "$T/res/data/sessions" "$T/res/mock" "$T/res/proj"
 cat > "$T/res/conf/pony.conf" <<'EOF'
@@ -2367,22 +2447,22 @@ else
 	ok "--exec: no session created"
 fi
 
-# --no-session runs the agent without creating or modifying a session file
+# --no-session-output runs the agent without creating or modifying a session file
 mkdir -p "$T/nosession/proj"
 (
 	cd "$T/nosession/proj" || exit 1
 	PONY_HOME="$T/res/conf" PONY_DATA_DIR="$T/nosession/data" \
 		PONY_SESSIONS_DIR="$T/nosession/data/sessions" \
-		$PN_SH "$PN_TEST_SRC/bin/pony" --no-session \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --no-session-output \
 		--mock-dir "$T/res/mock" -p "ephemeral prompt" \
 		> "$T/nosession/out.txt" 2>&1
 )
-assert_eq "--no-session: exit 0" "0" "$?"
-assert_contains "--no-session: answer printed" "$T/nosession/out.txt" "NEXT-ANSWER"
+assert_eq "--no-session-output: exit 0" "0" "$?"
+assert_contains "--no-session-output: answer printed" "$T/nosession/out.txt" "NEXT-ANSWER"
 if [ -e "$T/nosession/data/sessions" ] && [ -n "$(ls "$T/nosession/data/sessions"/*.output.jsonl 2>/dev/null)" ]; then
-	ko "--no-session: no session file created"
+	ko "--no-session-output: no session file created"
 else
-	ok "--no-session: no session file created"
+	ok "--no-session-output: no session file created"
 fi
 _before_ns=$(sha256sum "$T/res/data/sessions/123456.output.jsonl" | awk '{print $1}')
 (
@@ -2395,10 +2475,69 @@ _before_ns=$(sha256sum "$T/res/data/sessions/123456.output.jsonl" | awk '{print 
 )
 _after_ns=$(sha256sum "$T/res/data/sessions/123456.output.jsonl" | awk '{print $1}')
 if [ "$_before_ns" = "$_after_ns" ]; then
-	ok "--no-session -s: existing session unchanged"
+	ok "--no-session-output -s: existing session unchanged"
 else
-	ko "--no-session -s: existing session unchanged"
+	ko "--no-session-output -s: existing session unchanged"
 fi
+
+# ---------------------------------------------------------------------------
+section "e2e: -p stdin, --send, /send and --no-session-input"
+
+mkdir -p "$T/send/conf" "$T/send/data/sessions" "$T/send/proj" "$T/send/tmp" "$T/send/mock"
+cp "$T/res/conf/pony.conf" "$T/send/conf/pony.conf"
+cp "$T/res/mock/001.sse" "$T/send/mock/001.sse"
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T09:00:00Z","title":"send"}' '{"role":"user","content":"hi"}' > "$T/send/data/sessions/abc123.output.jsonl"
+(
+	cd "$T/send/proj" || exit 1
+	PONY_HOME="$T/send/conf" PONY_DATA_DIR="$T/send/data" PONY_SESSIONS_DIR="$T/send/data/sessions" \
+		TMPDIR="$T/send/tmp" $PN_SH "$PN_TEST_SRC/bin/pony" -p < /dev/null > "$T/send/empty.txt" 2>&1
+)
+assert_eq "-p stdin: empty stdin fails cleanly" "1" "$?"
+assert_contains "-p stdin: reports empty prompt" "$T/send/empty.txt" "no prompt: empty stdin"
+(
+	cd "$T/send/proj" || exit 1
+	export PONY_HOME="$T/send/conf" PONY_DATA_DIR="$T/send/data2" \
+		PONY_SESSIONS_DIR="$T/send/data2/sessions" TMPDIR="$T/send/tmp"
+	printf 'prompt from stdin' | $PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/send/mock" -p
+) > "$T/send/stdin.txt" 2>&1
+assert_eq "-p stdin: prompt read from stdin exits 0" "0" "$?"
+assert_contains "-p stdin: answer printed" "$T/send/stdin.txt" "NEXT-ANSWER"
+_stdin_sess=$(ls "$T"/send/data2/sessions/*.output.jsonl 2>/dev/null | head -1)
+assert_contains "-p stdin: stdin prompt stored as title" "$_stdin_sess" '"title":"prompt from stdin"'
+(
+	cd "$T/send/proj" || exit 1
+	export PONY_HOME="$T/send/conf" PONY_DATA_DIR="$T/send/data" \
+		PONY_SESSIONS_DIR="$T/send/data/sessions" TMPDIR="$T/send/tmp"
+	printf '{"event":"signal.int"}\n' | $PN_SH "$PN_TEST_SRC/bin/pony" --send abc123
+) > "$T/send/send-cli.txt" 2>&1
+assert_eq "--send stdin: exits 0" "0" "$?"
+assert_contains "--send stdin: event appended to input log" "$T/send/data/sessions/abc123.input.jsonl" '"event":"signal.int"'
+(
+	cd "$T/send/proj" || exit 1
+	PONY_HOME="$T/send/conf" PONY_DATA_DIR="$T/send/data" PONY_SESSIONS_DIR="$T/send/data/sessions" \
+		TMPDIR="$T/send/tmp" $PN_SH "$PN_TEST_SRC/bin/pony" --send 1 '{"event":"signal.cont"}'
+) > "$T/send/send-idx.txt" 2>&1
+assert_eq "--send index: exits 0" "0" "$?"
+assert_contains "--send index: event appended to input log" "$T/send/data/sessions/abc123.input.jsonl" '"event":"signal.cont"'
+(
+	cd "$T/send/proj" || exit 1
+	PONY_HOME="$T/send/conf" PONY_DATA_DIR="$T/send/data3" PONY_SESSIONS_DIR="$T/send/data3/sessions" \
+		TMPDIR="$T/send/tmp" $PN_SH "$PN_TEST_SRC/bin/pony" --no-session-input --mock-dir "$T/send/mock" -p "no input" > "$T/send/noin.txt" 2>&1
+)
+assert_eq "--no-session-input: exits 0" "0" "$?"
+_noin_sess=$(ls "$T"/send/data3/sessions/*.output.jsonl 2>/dev/null | head -1)
+if [ -n "$_noin_sess" ] && [ ! -e "${_noin_sess%.output.jsonl}.input.jsonl" ]; then
+	ok "--no-session-input: input file not created"
+else
+	ko "--no-session-input: input file not created"
+fi
+(
+	cd "$T/send/proj" || exit 1
+	PONY_HOME="$T/send/conf" PONY_DATA_DIR="$T/send/data" PONY_SESSIONS_DIR="$T/send/data/sessions" \
+		TMPDIR="$T/send/tmp" $PN_SH "$PN_TEST_SRC/bin/pony" --no-session-input \
+		--exec 'printf "INP=[%s]\n" "${PONY_INPUT_FILE:-}"'
+) > "$T/send/noin-env.txt" 2>&1
+assert_contains_fixed "--no-session-input: PONY_INPUT_FILE empty" "$T/send/noin-env.txt" "INP=[]"
 
 # ---------------------------------------------------------------------------
 section "unit+e2e: /refresh and --follow"
@@ -2850,8 +2989,14 @@ else
 fi
 del_run --delete-session 1 > "$T/del/out2.txt" 2>&1
 assert_contains_fixed "delete: index selects newest session" "$T/del/out2.txt" "deleted session: ccc333"
-del_run --delete-session aaa > "$T/del/out3.txt" 2>&1
-assert_contains_fixed "delete: unambiguous prefix works" "$T/del/out3.txt" "deleted session: aaa111"
+del_run --delete-session aaa111 > "$T/del/out3.txt" 2>&1
+assert_contains_fixed "delete: exact id works" "$T/del/out3.txt" "deleted session: aaa111"
+del_run --delete-session aaa > "$T/del/out3b.txt" 2>&1
+if [ "$?" -ne 0 ] && grep -q 'session not found: aaa' "$T/del/out3b.txt"; then
+	ok "delete: prefix rejected (exact id only)"
+else
+	ko "delete: prefix rejected (exact id only)"
+fi
 del_run --delete-session nope > "$T/del/out4.txt" 2>&1
 if [ "$?" -ne 0 ] && grep -q 'session not found: nope' "$T/del/out4.txt"; then
 	ok "delete: missing session fails cleanly"
@@ -2869,10 +3014,10 @@ section "unit: CLI argument validation (missing values)"
 
 _cli_bin="$PN_TEST_SRC/bin/pony"
 _cli_bad=0
-for _opt in -m --model --provider --api-base -k --key -p --prompt -s --session \
+for _opt in -m --model --provider --api-base -k --key -s --session \
 	-c --conf --mock-dir --max-iter --limit --max-tool-calls --max-tokens --max-tokens-in --max-tokens-out --mode --rename --goal --btw \
 	--directory --delete-session --rm-session --delete --import --variant \
-	-e --exec; do
+	-e --exec --send -a --attach; do
 	_out=$(PONY_HOME="$T/confhome" $PN_SH "$_cli_bin" "$_opt" 2>&1)
 	_rc=$?
 	if [ "$_rc" -ne 2 ] || ! printf '%s' "$_out" | grep -q "option requires an argument: $_opt"; then
@@ -3251,7 +3396,7 @@ cp "$T/mod/mock/001.sse" "$T/mod/mock-uns/001.sse"
 	PONY_HOME="$T/mod/conf" PONY_DATA_DIR="$T/mod/data" PONY_SESSIONS_DIR="$T/mod/sessions" \
 		TMPDIR="$T/mod/tmp" PONY_KEEP_TMP=1 \
 		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/mod/mock" \
-		--image pic.png --audio a.mp3 --video v.webm --pdf doc.pdf --media note.txt \
+		-a pic.png -a a.mp3 -a v.webm -a doc.pdf -a note.txt \
 		-p "look at all" > "$T/mod/out.txt" 2>&1
 )
 assert_eq "modalities: CLI attachment run exits 0" "0" "$?"
@@ -3279,21 +3424,19 @@ sed 's/model_modalities m .*/model_modalities m "text" "text"/' "$T/mod/conf/pon
 	PONY_HOME="$T/mod/conf" PONY_DATA_DIR="$T/mod/data3" PONY_SESSIONS_DIR="$T/mod/data3/sessions" \
 		TMPDIR="$T/mod/tmp3" PONY_KEEP_TMP=1 \
 		$PN_SH "$PN_TEST_SRC/bin/pony" -c "$T/mod/conf/pony-text.conf" --mock-dir "$T/mod/mock-uns" \
-		--audio a.mp3 -p "only" > "$T/mod/uns.txt" 2>&1
+		-a a.mp3 -p "only" > "$T/mod/uns.txt" 2>&1
 )
 _modunsreq=$(ls -t "$T"/mod/tmp3/pony.*/req.json 2>/dev/null | head -1)
 assert_contains "modalities: unsupported media replaced by note" "$_modunsreq" 'media omitted (unsupported)'
 (
 	cd "$T/mod/proj" || exit 1
 	PONY_HOME="$T/mod/conf" PONY_DATA_DIR="$T/mod/data4" PONY_SESSIONS_DIR="$T/mod/data4/sessions" \
-		TMPDIR="$T/mod/tmp4" PONY_MEDIA_IMAGE_AUTO_RESIZE=0 PONY_IMAGE_MAX_WIDTH=1 \
-		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/mod/mock" --image pic.png -p "small"
+		TMPDIR="$T/mod/tmp4" PONY_KEEP_TMP=1 PONY_MEDIA_IMAGE_AUTO_RESIZE=0 PONY_IMAGE_MAX_WIDTH=1 \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/mod/mock" -a pic.png -p "small"
 ) > "$T/mod/limit.txt" 2>&1
-if [ "$?" -ne 0 ] && grep -q 'image exceeds limits' "$T/mod/limit.txt"; then
-	ok "modalities: image limit rejects oversized image"
-else
-	ko "modalities: image limit rejects oversized image"
-fi
+assert_eq "modalities: oversized image is still attached (no checks)" "0" "$?"
+_modlimitreq=$(ls -t "$T"/mod/tmp4/pony.*/req.json 2>/dev/null | head -1)
+assert_contains "modalities: oversized image marked as omitted in request" "$_modlimitreq" 'media omitted (toolarge)'
 mkdir -p "$T/mod/unit" "$T/mod/empty"
 : > "$T/mod/empty/sys.txt"
 cat > "$T/mod/unit/anthropic.sh" <<'EOF'

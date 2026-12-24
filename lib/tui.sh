@@ -71,7 +71,6 @@ tui_banner() {
 	if [ -n "${PN_GOAL:-}" ]; then
 		pn_export_line PONY_GOAL "$PN_GOAL_STATUS"
 	fi
-	printf '%s/help — commands, Shift+Tab — build/plan/btw%s\n' "$PN_C_DIM" "$PN_C_RESET"
 }
 
 # tui_tool_call NAME ARGS_FILE
@@ -701,33 +700,63 @@ tui_cmd_stats() {
 	limits_show
 }
 
-# tui_cmd_attach LINE — queue a media file for the next user prompt.
+# tui_cmd_attach LINE — queue media file for the next user prompt (type auto).
 tui_cmd_attach() {
 	_tca_line=$1
 	case "$_tca_line" in
 		/attach\ *) _tca_arg=${_tca_line#/attach } ;;
-		/media\ *)  _tca_arg=${_tca_line#/media } ;;
 		*)          _tca_arg="" ;;
 	esac
 	if [ -z "$_tca_arg" ] || ! command -v media_attach_add >/dev/null 2>&1; then
-		printf '%susage: /attach [image|audio|video|pdf|text] FILE%s\n' "$PN_C_DIM" "$PN_C_RESET"
+		printf '%susage: /attach <file>%s\n' "$PN_C_DIM" "$PN_C_RESET"
 		return 1
 	fi
-	case "$_tca_arg" in
-		image\ *|audio\ *|video\ *|pdf\ *|text\ *)
-			_tca_kind=${_tca_arg%% *}
-			_tca_path=${_tca_arg#* }
-			;;
-		*) _tca_kind=auto; _tca_path=$_tca_arg ;;
-	esac
+	_tca_path=$_tca_arg
 	case "$_tca_path" in
 		\"*\" | \'*\') _tca_path=${_tca_path#?}; _tca_path=${_tca_path%?} ;;
 	esac
-	if media_attach_add "$_tca_kind" "$_tca_path"; then
+	if media_attach_add auto "$_tca_path"; then
 		printf '%sattached: %s%s\n' "$PN_C_DIM" "$_tca_path" "$PN_C_RESET"
 	else
 		return 1
 	fi
+}
+
+# tui_cmd_send LINE — /send <session_id/index> <event_json>: append to session input.
+tui_cmd_send() {
+	_tcs_line=$1
+	case "$_tcs_line" in
+		/send\ *) _tcs_rest=${_tcs_line#/send } ;;
+		*) _tcs_rest="" ;;
+	esac
+	case "$_tcs_rest" in
+		*" "*) _tcs_sid=${_tcs_rest%% *}; _tcs_ev=${_tcs_rest#* } ;;
+		*) _tcs_sid=$_tcs_rest; _tcs_ev="" ;;
+	esac
+	while :; do
+		case "$_tcs_ev" in ' '*) _tcs_ev=${_tcs_ev#?} ;; *) break ;; esac
+	done
+	if [ -z "$_tcs_sid" ] || [ -z "$_tcs_ev" ]; then
+		pn_warn "usage: /send <session_id/index> <event_json>"
+		return 1
+	fi
+	if [ "$_tcs_ev" = "-" ]; then
+		IFS= read -r _tcs_ev || _tcs_ev=""
+	fi
+	if [ -z "$_tcs_ev" ]; then
+		pn_warn "send: empty event"
+		return 1
+	fi
+	if session_send_event "$_tcs_sid" "$_tcs_ev"; then
+		tui_note "sent event to $_tcs_sid"
+	else
+		return 1
+	fi
+}
+
+# tui_cmd_ps — list current pony process and its subprocesses.
+tui_cmd_ps() {
+	pn_ps_report
 }
 
 # tui_dispatch_line LINE — handle one accepted input line.
@@ -756,7 +785,9 @@ tui_dispatch_line() {
 		/goal)                goal_command "" ;;
 		/goal\ *)             goal_command "${_tdl_line#/goal }" ;;
 		/btw\ *)              tui_btw "${_tdl_line#/btw }" ;;
-		/attach | /attach\ * | /media | /media\ *) tui_cmd_attach "$_tdl_line" ;;
+		/attach | /attach\ *) tui_cmd_attach "$_tdl_line" ;;
+		/send | /send\ *) tui_cmd_send "$_tdl_line" ;;
+		/ps) tui_cmd_ps ;;
 		/skills)              skills_list ;;
 		/skill)               tui_note "usage: /skill <id> (see /skills)" ;;
 		/skill\ *)            skill_get "${_tdl_line#/skill }" ;;
@@ -776,8 +807,6 @@ tui_dispatch_line() {
 		/stats)               tui_cmd_stats ;;
 		/sessions | /lsa)     session_list all ;;
 		/ls)                  session_list cwd ;;
-		/resume)              tui_resume ;;
-		/resume\ *)           tui_resume "${_tdl_line#/resume }" ;;
 		/new)
 			session_new
 			: > "$PN_TMP/attachments.jsonl" 2>/dev/null || :
@@ -921,82 +950,63 @@ tui_prompt_loop() {
 	done
 }
 
-# tui_resume [ID]
-tui_resume() {
-	if [ -n "${1:-}" ]; then
-		if session_resume "$1"; then
-			command -v session_pid_register >/dev/null 2>&1 && session_pid_register
-			printf '%sresumed: %s%s\n' "$PN_C_DIM" "$PN_SESSION_NAME" "$PN_C_RESET"
-			command -v session_print_recent >/dev/null 2>&1 && session_print_recent
-		fi
-		return 0
-	fi
-	session_list all
-	printf '%sindex or id> %s' "$PN_C_DIM" "$PN_C_RESET"
-	IFS= read -r _rid || return 0
-	[ -n "$_rid" ] || return 0
-	if session_resume "$_rid"; then
-		command -v session_pid_register >/dev/null 2>&1 && session_pid_register
-		printf '%sresumed: %s%s\n' "$PN_C_DIM" "$PN_SESSION_NAME" "$PN_C_RESET"
-		command -v session_print_recent >/dev/null 2>&1 && session_print_recent
-	fi
-}
 
 tui_help() {
 	cat <<EOF
   ${PN_C_BOLD}commands${PN_C_RESET}
-    /help             show this help
-    /plan             planning mode (read-only; write/edit/patch disabled)
-    /build            build mode (all tools enabled)
+    !!cmd             run cmd, show its output and insert it into the input line
+    !cmd              run cmd in a shell
+    /attach <file>    queue a media attachment for the next prompt (type auto)
     /btw              side-question mode (no tools; answer not saved)
-    /mode [build|plan|btw] show or switch mode
-    /limit [max-tokens-in|max-tokens-out|max-tool-calls|max-iter] [N|off]  show/set limits
-    /rename [title]   rename the session (without argument: auto title)
-    /title [title]    change session title (without argument: show it)
-    /vars [NAME]      list PONY_* runtime variables (alias: /env)
-    /revert [N]       remove the last N messages (default 1)
-    /reload           reload configs and plugins (runtime selections preserved)
+    /btw <question>   one-off side question about context, not saved to session
+    /build            build mode (all tools enabled)
+    /clear            clear history (session stays)
+    /compact          compact history into a summary (manual)
+    /delete [N|id], /rm  delete a session (without argument: list and prompt)
+    /editor [text]    edit text in \$VISUAL/\$EDITOR and send it
+    /exit, /quit      exit
+    /export [file]    export the session to a JSON file
     /goal <objective> autonomous work until the goal is reached (reviewer check)
     /goal [pause|resume|clear]  manage/show goal status
-    /btw <question>   one-off side question about context, not saved to session
-    /attach [kind] FILE  queue an image/audio/video/pdf/text attachment for the next prompt
-    /refresh          reload the session from disk
-    /skills           list available skills
-    /skill <id|N>     show skill instructions by id or index
-    /editor [text]    edit text in \$VISUAL/\$EDITOR and send it
-    /export [file]    export the session to a JSON file
+    /help             show this help
     /import <file>    import a session from JSON/JSONL
-    /model [name|N|name#var] show or switch model or model#variant
-    /variants         list variants of the current model (numbers for /variant N)
-    /variant [name|N|off] select/reset variant
-    /models           list models (an index can be passed to /model N)
-    /provider [name]  show or switch provider
-    /providers        list providers (an index can be passed to /provider N)
-    /compact          compact history into a summary (manual)
-    /tools            list tools
-    /system           show system prompt
-    /stats            session and context statistics
+    /limit [max-tokens-in|max-tokens-out|max-tool-calls|max-iter] [N|off]  show/set limits
     /ls               sessions in the current directory (numbered)
     /lsa, /sessions   full list of all sessions
-    /delete [N|id], /rm  delete a session (without argument: list and prompt)
-    /resume [N|id]    resume a session by list number or id
+    /mode [build|plan|btw] show or switch mode
+    /model [name|N|name#var] show or switch model or model#variant
+    /models           list models (an index can be passed to /model N)
     /new              new session
-    /clear            clear history (session stays)
-    /quit, /exit      exit
-    !cmd              run cmd in a shell
-    !!cmd             run cmd, show its output and insert it into the input line
+    /plan             planning mode (read-only; write/edit/patch disabled)
+    /provider [name]  show or switch provider
+    /providers        list providers (an index can be passed to /provider N)
+    /ps               list pony process and subprocesses
+    /refresh          reload the session from disk
+    /reload           reload configs and plugins (runtime selections preserved)
+    /rename [title]   rename the session (without argument: auto title)
+    /revert [N]       remove the last N messages (default 1)
+    /send <session> <event_json>  append JSONL event to session input
+    /skill <id|N>     show skill instructions by id or index
+    /skills           list available skills
+    /stats            session and context statistics
+    /system           show system prompt
+    /title [title]    change session title (without argument: show it)
+    /tools            list tools
+    /variant [name|N|off] select/reset variant
+    /variants         list variants of the current model (numbers for /variant N)
+    /vars [NAME]      list PONY_* runtime variables (alias: /env)
 
   ${PN_C_BOLD}keys${PN_C_RESET}
-    Shift+Tab         switch mode build / plan / btw (draft is preserved)
-    Ctrl-C            interrupt the agent stream/turn / cancel the input line
-    Left/Right        move the cursor in the input line
-    Up/Down           command history (in multiline input: move between lines)
-    Home/End, Ctrl-A/E  beginning/end of line
     Backspace/Delete  delete character left/right
-    Ctrl-U/Ctrl-K/Ctrl-W  kill before cursor / after cursor / word
-    Ctrl-X E          edit current input in \$VISUAL/\$EDITOR
+    Ctrl-C            interrupt the agent stream/turn / cancel the input line
+    Ctrl-D            exit (on an empty line)
     Ctrl-R            reload the session from disk (/refresh)
     Ctrl-T            cycle variant (next in the list)
-    Ctrl-D            exit (on an empty line)
+    Ctrl-U/Ctrl-K/Ctrl-W  kill before cursor / after cursor / word
+    Ctrl-X E          edit current input in \$VISUAL/\$EDITOR
+    Home/End, Ctrl-A/E  beginning/end of line
+    Left/Right        move the cursor in the input line
+    Shift+Tab         switch mode build / plan / btw (draft is preserved)
+    Up/Down           command history (in multiline input: move between lines)
 EOF
 }

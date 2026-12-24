@@ -312,7 +312,7 @@ llm_parse() {
 		# Background parser: exec awk directly so no wrapper shell lingers
 		# during the stream; awk writes sse.done/sse.rc and signals USR2.
 		# shellcheck disable=SC2086
-		exec $PN_AWK_CMD -f "$PN_AWK/jsonlib.awk" -f "$_lp_parser" \
+		LC_ALL=C exec $PN_AWK_CMD -f "$PN_AWK/jsonlib.awk" -f "$_lp_parser" \
 			-v OUT_CONTENT="$PN_TMP/content.txt" \
 			-v OUT_THINK="$PN_TMP/thinking.txt" \
 			-v OUT_TOOLS="$PN_TMP/toolcalls.jsonl" \

@@ -381,9 +381,9 @@ session_by_index() {
 	printf '%s' "$_bi_name"
 }
 
-# session_resolve_path ID — print the session file path for an exact basename,
-# a 1-based index from the full session list, "latest" (newest) or an
-# unambiguous id prefix. Never exits; prints a warning and returns 1 on error.
+# session_resolve_path ID — print the session file path for an exact id,
+# a 1-based index from the full session list, or "latest" (newest). Never
+# exits; prints a warning and returns 1 on error.
 session_resolve_path() {
 	_srp_id=$1
 	if [ -z "$_srp_id" ]; then
@@ -423,31 +423,14 @@ session_resolve_path() {
 			fi
 			;;
 	esac
-	_srp_matches=$(ls -1 "$PONY_SESSIONS_DIR"/*.output.jsonl 2>/dev/null | LC_ALL=C awk -v p="$_srp_id" '
-	{
-		b = $0
-		sub(/.*\//, "", b)
-		sub(/\.output\.jsonl$/, "", b)
-		if (substr(b, 1, length(p)) == p) print $0
-	}')
-	_srp_count=$(printf '%s' "$_srp_matches" | LC_ALL=C awk 'NF { n++ } END { print n + 0 }')
-	if [ "$_srp_count" -eq 0 ]; then
-		pn_warn "session not found: $_srp_id"
-		return 1
-	fi
-	if [ "$_srp_count" -gt 1 ]; then
-		pn_warn "ambiguous session id: $_srp_id ($_srp_count matches; use a longer prefix)"
-		return 1
-	fi
-	printf '%s' "$_srp_matches"
-	return 0
+	pn_warn "session not found: $_srp_id"
+	return 1
 }
 
-# session_resume ID — ID is an exact basename/prefix, a 1-based index from the
-# full session list, or "latest" (newest). Resuming switches to the session's
-# launch directory (meta.cwd) when it exists. Validates the ID, refuses
-# ambiguous prefixes and never exits the process: prints a warning and returns
-# 1 on failure (so the TUI can keep running).
+# session_resume ID — ID is an exact id, a 1-based index from the full
+# session list, or "latest" (newest). Resuming switches to the session's
+# launch directory (meta.cwd) when it exists. Validates the ID and never exits
+# the process: prints a warning and returns 1 on failure.
 session_resume() {
 	_rs_id=$1
 	if ! _rs_file=$(session_resolve_path "$_rs_id"); then
@@ -523,7 +506,7 @@ session_resume() {
 	return 0
 }
 
-# session_delete ID — delete a session file by exact id, list index, prefix or
+# session_delete ID — delete a session file by exact id, list index or
 # "latest". Prints the deleted session name. When the active session is
 # deleted, a fresh session is started so the UI stays consistent.
 session_delete() {
@@ -698,6 +681,40 @@ session_import() {
 	}
 	PN_IMPORTED_NAME=$_si_name
 	PN_IMPORTED_FILE="$PONY_SESSIONS_DIR/$_si_name.output.jsonl"
+	return 0
+}
+
+# session_send_event ID EVENT — append one JSONL event to a session's input log.
+session_send_event() {
+	_sse_id=$1
+	_sse_event=$2
+	[ -n "$_sse_id" ] || { pn_warn "send: missing session id"; return 1; }
+	# TUI /send may pass the JSON wrapped in matching outer quotes.
+	case "$_sse_event" in
+		\'*\' | \"*\")
+			if [ "${#_sse_event}" -ge 2 ]; then
+				_sse_q=${_sse_event%"${_sse_event#?}"}
+				_sse_last=${_sse_event#"${_sse_event%?}"}
+				[ "$_sse_q" = "$_sse_last" ] && _sse_event=${_sse_event#?} && _sse_event=${_sse_event%?}
+			fi
+			;;
+	esac
+	[ -n "$_sse_event" ] || { pn_warn "send: empty event"; return 1; }
+	_sse_file=$(session_resolve_path "$_sse_id") || return 1
+	_sse_base=${_sse_file%.output.jsonl}
+	_sse_in="${_sse_base}.input.jsonl"
+	pn_path_dir "$_sse_in"
+	( umask 077 && mkdir -p "$PN_DIR" ) 2>/dev/null || :
+	if [ ! -f "$_sse_in" ]; then
+		( umask 077 && : > "$_sse_in" ) 2>/dev/null || {
+			pn_warn "send: cannot create input file: $_sse_in"
+			return 1
+		}
+	fi
+	printf '%s\n' "$_sse_event" >> "$_sse_in" || {
+		pn_warn "send: cannot write input file: $_sse_in"
+		return 1
+	}
 	return 0
 }
 

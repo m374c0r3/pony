@@ -32,7 +32,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.42.0"
+PN_VERSION="0.44.0"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -100,56 +100,57 @@ usage() {
 	cat <<EOF
 pony $PN_VERSION — POSIX shell coding agent harness
 
-usage: pony [options] [prompt]
+usage: pony [options]
+       pony --send <session_id/index> [event_json]
 
 options:
-  -m, --model NAME       model name or alias from model_register
-      --provider NAME    openai | anthropic | mock | provider_register profile
-      --api-base URL     API base URL
-  -k, --key KEY          API key (or PONY_API_KEY / OPENAI_API_KEY / ...)
-  -p, --prompt TEXT      one-shot prompt (also: positional arg, or stdin pipe)
-  -e, --exec CMD         run a shell command and exit (no session created)
-  -n, --no-session       run without creating/modifying a session file
-  -f, --follow [ID]       follow a session and print new messages from other terminals
-      --mode MODE        build (default, full tools) | plan (read-only planning)
-  -s, --session ID       resume session by name/prefix ("latest" also works)
-      --rename TITLE     set the current session title ("" = auto title)
-      --delete-session ID  delete a session (id/index/latest/prefix) and exit
-      --goal OBJECTIVE   run /goal: autonomous rounds until reviewer says done
-      --btw QUESTION     side question using session context, not saved
-      --export [ID]      export session as JSON to stdout (default: latest)
-      --import FILE      import exported JSON or JSONL session (new session)
-      --directory DIR    directory stored as meta.cwd by --import (default: cwd)
-      --sanitize         with --export: redact title and cwd
-  -q, --quiet            only final assistant output (no stream/tools/notes/color)
-      --raw              print raw provider response stream verbatim (non-interactive)
-  -c, --conf FILE        extra config file, sourced after the main configs
-      --mock-dir DIR     mock provider: scripted SSE turns (001.sse, 002.sse...)
-      --image FILE       attach an image (repeatable)
-      --audio FILE       attach an audio file (repeatable)
-      --video FILE       attach a video file (repeatable)
-      --pdf FILE         attach a PDF document (repeatable)
-      --media, --attach FILE  attach a file and detect its media type automatically
-      --max-iter, --limit N  max tool-loop iterations per turn (0/off = unlimited)
-      --max-tool-calls N max tool calls per turn (0/off = unlimited)
-      --max-tokens-in N  max input tokens per request (0/off = unlimited)
-      --max-tokens-out N max generated output tokens per request (0/off = unlimited)
-      --max-tokens N     alias for --max-tokens-out
-      --list-sessions    list sessions started in current directory and exit
-      --list-sessions-all  list all sessions and exit
-      --list-models      list registered models and exit
-      --list-providers   list registered providers and exit
-      --list-skills      list discovered skills and exit
-      --list-variants    list variants of the current model and exit
-      --variant NAME     select a model variant (or -m MODEL#VARIANT)
-      --init             create the \$PONY_HOME layout (~/.pony), then exit
-  -h, --help             this help
+  --api-base <url>             API base URL
+  --attach, -a <file>          attach a file (repeatable; type auto-detected)
+  --btw <question>             side question using session context, not saved
+  --conf, -c <file>            extra config file, sourced after the main configs
+  --delete-session <id>        delete a session (id/index/latest) and exit
+  --directory <dir>            directory stored as meta.cwd by --import (default: cwd)
+  --exec, -e <cmd>             run a shell command and exit (no session created)
+  --export [id]                export session as JSON to stdout (default: latest)
+  --follow, -f [id]            follow a session and print new messages
+  --goal <objective>           run /goal: autonomous rounds until reviewer says done
+  --help, -h                   this help
+  --import <file>              import exported JSON or JSONL session (new session)
+  --init                       create the \$PONY_HOME layout (~/.pony), then exit
+  --key, -k <key>              API key (or PONY_API_KEY / OPENAI_API_KEY / ...)
+  --list-models                list registered models and exit
+  --list-providers             list registered providers and exit
+  --list-sessions              list sessions started in current directory and exit
+  --list-sessions-all          list all sessions and exit
+  --list-skills                list discovered skills and exit
+  --list-variants              list variants of the current model and exit
+  --max-iter, --limit <n>      max tool-loop iterations per turn (0/off = unlimited)
+  --max-tokens <n>             alias for --max-tokens-out
+  --max-tokens-in <n>          max input tokens per request (0/off = unlimited)
+  --max-tokens-out <n>         max generated output tokens per request (0/off = unlimited)
+  --max-tool-calls <n>         max tool calls per turn (0/off = unlimited)
+  --mock-dir <dir>             mock provider: scripted SSE turns (001.sse, 002.sse...)
+  --mode <mode>                build (default, full tools) | plan (read-only planning)
+  --model, -m <name>           model name or alias from model_register
+  --no-session-input           run without input file and polling
+  --no-session-output, -n      run without output file; session in memory only
+  -p [text]                    one-shot prompt; without text read stdin
+  --provider <name>            openai | anthropic | mock | provider_register profile
+  --quiet, -q                  only final assistant output (no stream/tools/notes/color)
+  --raw                        print raw provider response stream verbatim (non-interactive)
+  --rename <title>             set the current session title ("" = auto title)
+  --sanitize                   with --export: redact title and cwd
+  --send <session_id/index> [event_json]
+                               append JSONL event to the session input file (stdin if omitted or '-')
+  --session, -s <id>           resume session by id/index/latest (use with -p to continue)
+  --variant <name>             select a model variant (or -m MODEL#VARIANT)
+  --version                    print version and exit
 
 config (all sourced, in order):
   \$PONY_HOME/pony.conf   ~/.pony/pony.conf
   .pony/pony.conf         project config
-  sessions:               $PONY_SESSIONS_DIR/<id>.output.jsonl (log), <id>.input.jsonl (events)
-  -c FILE                       extra
+  sessions:               ${PONY_SESSIONS_DIR:-\$PONY_HOME/sessions}/<id>.output.jsonl (log), <id>.input.jsonl (events)
+  -c <file>              extra
   \$PONY_HOME/extensions/*.sh, .pony/extensions/*.sh
   \$PONY_HOME/models.conf / providers.conf (created by --init and auto-loaded when present)
 
@@ -163,6 +164,8 @@ EOF
 }
 
 PN_PROMPT=""
+PN_PROMPT_SET=""
+PN_PROMPT_STDIN=""
 PN_SESSION_ARG=""
 PN_EXTRA_CONF=""
 PN_CLI_MODEL=""
@@ -193,7 +196,12 @@ PN_CLI_RAW=""
 PN_LIST_SESSIONS_ALL=""
 PN_EXEC_SET=""
 PN_EXEC_CMD=""
-PN_NO_SESSION=""
+PN_NO_SESSION_OUTPUT=""
+PN_NO_SESSION_INPUT=""
+PN_SEND_SET=""
+PN_SEND_SESSION=""
+PN_SEND_EVENT=""
+PN_SEND_STDIN=""
 PN_FOLLOW_SET=""
 PN_DELETE_SET=""
 PN_DELETE_ARG=""
@@ -214,18 +222,38 @@ while [ $# -gt 0 ]; do
 	--provider)      _need_arg "$_case" "$#"; PN_CLI_PROVIDER=$1; shift ;;
 	--api-base)      _need_arg "$_case" "$#"; PN_CLI_API_BASE=$1; shift ;;
 	-k | --key)      _need_arg "$_case" "$#"; PN_CLI_API_KEY=$1; shift ;;
-	-p | --prompt)   _need_arg "$_case" "$#"; PN_PROMPT=$1; shift ;;
+	-p)
+		PN_PROMPT=""
+		PN_PROMPT_SET=1
+		PN_PROMPT_STDIN=1
+		if [ $# -gt 0 ]; then
+			case "$1" in
+				-) shift ;;
+				-*) ;;
+				*) PN_PROMPT=$1; PN_PROMPT_STDIN=""; shift ;;
+			esac
+		fi
+		;;
 	-s | --session)  _need_arg "$_case" "$#"; PN_SESSION_ARG=$1; shift ;;
+	--send)
+		_need_arg "$_case" "$#"
+		PN_SEND_SET=1
+		PN_SEND_SESSION=$1
+		shift
+		PN_SEND_STDIN=1
+		if [ $# -gt 0 ]; then
+			case "$1" in
+				-) shift ;;
+				-*) ;;
+				*) PN_SEND_EVENT=$1; PN_SEND_STDIN=""; shift ;;
+			esac
+		fi
+		;;
 	-c | --conf)     _need_arg "$_case" "$#"; PN_EXTRA_CONF=$1; shift ;;
 	--mock-dir)      _need_arg "$_case" "$#"; PN_CLI_MOCK_DIR=$1; shift ;;
-	--image | --audio | --video | --pdf)
+	-a | --attach)
 		_need_arg "$_case" "$#"
-		PN_CLI_MEDIA_LIST="${PN_CLI_MEDIA_LIST}${_case#--}${PN_TAB}$1${PN_NL}"
-		shift
-		;;
-	--media | --attach | --file)
-		_need_arg "$_case" "$#"
-		PN_CLI_MEDIA_LIST="${PN_CLI_MEDIA_LIST}auto${PN_TAB}$1${PN_NL}"
+		PN_CLI_MEDIA_LIST="${PN_CLI_MEDIA_LIST}$1${PN_NL}"
 		shift
 		;;
 	--max-iter | --limit) _need_arg "$_case" "$#"; PN_CLI_MAX_ITER=$1; shift ;;
@@ -248,7 +276,8 @@ while [ $# -gt 0 ]; do
 	-q | --quiet)    PN_CLI_QUIET=1 ;;
 	--raw)           PN_CLI_RAW=1 ;;
 	-e | --exec)     _need_arg "$_case" "$#"; PN_EXEC_SET=1; PN_EXEC_CMD=$1; shift ;;
-	-n | --no-session) PN_NO_SESSION=1 ;;
+	-n | --no-session-output) PN_NO_SESSION_OUTPUT=1 ;;
+	--no-session-input) PN_NO_SESSION_INPUT=1 ;;
 	-f | --follow)
 		PN_FOLLOW_SET=1
 		if [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then
@@ -274,9 +303,8 @@ while [ $# -gt 0 ]; do
 	--init)          PN_DO_INIT=1 ;;
 	-h | --help)     usage; exit 0 ;;
 	--version)       printf 'pony %s\n' "$PN_VERSION"; exit 0 ;;
-	--)              PN_PROMPT="$*"; break ;;
 	-*)              printf 'pony: unknown option: %s\n' "$_case" >&2; exit 2 ;;
-	*)               PN_PROMPT="${PN_PROMPT:+$PN_PROMPT }$_case" ;;
+	*)               printf 'pony: unexpected argument: %s (use -p [text])\n' "$_case" >&2; exit 2 ;;
 	esac
 done
 
@@ -423,6 +451,15 @@ if [ -n "${PN_IMPORT_ARG:-}" ]; then
 	exit 0
 fi
 
+if [ -n "${PN_SEND_SET:-}" ]; then
+	if [ "${PN_SEND_STDIN:-0}" = 1 ]; then
+		PN_SEND_EVENT=$(cat)
+	fi
+	[ -n "$PN_SEND_EVENT" ] || pn_die "send: empty event (pass JSON or pipe it on stdin)"
+	session_send_event "$PN_SEND_SESSION" "$PN_SEND_EVENT" || exit 1
+	exit 0
+fi
+
 # ---------------------------------------------------------------------------
 # session
 
@@ -437,8 +474,8 @@ _resumed=0
 if [ -n "$PN_SESSION_ARG" ]; then
 	session_resume "$PN_SESSION_ARG" || exit 1
 	_resumed=1
-	[ -n "${PN_NO_SESSION:-}" ] && PN_SESSION_FILE=""
-elif [ -n "${PN_NO_SESSION:-}" ] || \
+	[ -n "${PN_NO_SESSION_OUTPUT:-}" ] && PN_SESSION_FILE=""
+elif [ -n "${PN_NO_SESSION_OUTPUT:-}" ] || \
 	{ [ -n "${PN_BTW_ARG:-}" ] && [ -z "${PN_GOAL_ARG:-}" ] && [ -z "${PN_RENAME_SET:-}" ]; }; then
 	PN_SESSION_NAME="ephemeral"
 	PONY_TITLE=$PN_SESSION_NAME
@@ -461,9 +498,9 @@ if [ -n "${PN_RENAME_SET:-}" ]; then
 fi
 
 if [ -n "${PN_CLI_MEDIA_LIST:-}" ]; then
-	while IFS="$PN_TAB" read -r _cm_kind _cm_path; do
-		[ -n "${_cm_path:-}" ] || continue
-		media_attach_add "$_cm_kind" "$_cm_path" || exit 1
+	while IFS= read -r _cm_path; do
+		[ -n "$_cm_path" ] || continue
+		media_attach_add auto "$_cm_path" || exit 1
 	done <<EOF
 $PN_CLI_MEDIA_LIST
 EOF
@@ -481,13 +518,15 @@ if [ -n "${PN_BTW_ARG:-}" ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# prompt: -p / positional / stdin pipe
+# prompt: -p [text] (without text read stdin)
 
-if [ -z "$PN_PROMPT" ] && [ ! -t 0 ]; then
-	PN_PROMPT=$(cat)
-fi
-
-if [ -n "$PN_PROMPT" ]; then
+if [ -n "${PN_PROMPT_SET:-}" ]; then
+	if [ "${PN_PROMPT_STDIN:-0}" = 1 ]; then
+		PN_PROMPT=$(cat)
+	fi
+	if [ -z "$PN_PROMPT" ]; then
+		pn_die "no prompt: empty stdin (use -p <text> or pipe a prompt with -p)"
+	fi
 	if [ "${PONY_MODE:-build}" = btw ]; then
 		tui_btw "$PN_PROMPT"
 		exit $?
@@ -503,7 +542,7 @@ fi
 
 if [ ! -t 0 ]; then
 	[ -n "${PN_RENAME_SET:-}" ] && exit 0
-	pn_die "no prompt: stdin is not a tty (pipe a prompt or use -p)"
+	pn_die "no prompt: stdin is not a tty (use -p [text] or run in a terminal)"
 fi
 
 session_pid_register

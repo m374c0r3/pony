@@ -8,14 +8,11 @@ PN_US=$(printf '\037')
 PN_NL='
 '
 
-# pn_have CMD — is CMD on PATH?
 pn_have() { command -v -- "$1" >/dev/null 2>&1; }
 
-# pn_warn MSG / pn_die MSG
 pn_warn() { printf 'pony: %s\n' "$1" >&2; }
 pn_die()  { printf 'pony: %s\n' "$1" >&2; exit 1; }
 
-# pn_path_dir PATH / pn_path_base PATH — set PN_DIR / PN_BASE without forks.
 pn_path_dir() {
 	case "$1" in
 		*/*) PN_DIR=${1%/*}; [ -n "$PN_DIR" ] || PN_DIR=/ ;;
@@ -27,11 +24,8 @@ pn_path_base() {
 	[ -n "$PN_BASE" ] || PN_BASE=$1
 }
 
-# pn_now_ms — monotonic milliseconds since boot when /proc/uptime is readable
-# (read builtin + arithmetic, no fork), otherwise epoch milliseconds via date.
 PN_DATE_MS=""
 PN_NOW_MS=""
-# pn_now_ms_set — store monotonic milliseconds in PN_NOW_MS (no subshell fork).
 pn_now_ms_set() {
 	if [ -r /proc/uptime ]; then
 		IFS=' .' read -r _pn_s _pn_f _pn_r < /proc/uptime 2>/dev/null
@@ -85,7 +79,6 @@ pn_trunc() {
 	if [ "${_sz:-0}" -gt "$2" ]; then
 		_n=$2
 		if [ "$_n" -gt 0 ]; then
-			# decimal byte values of the tail of the kept prefix
 			set -- $(head -c "$_n" "$_pn_file" | tail -c 4 | LC_ALL=C od -An -tu1 2>/dev/null)
 			_cnt=$#
 			_pos=$_cnt
@@ -114,7 +107,6 @@ pn_trunc() {
 	fi
 }
 
-# pn_cap FILE MAX — head -c MAX of FILE to stdout (no marker).
 pn_cap() { head -c "$2" "$1"; }
 
 # pn_reg_remove FILE KEY — drop the TSV row whose first field == KEY.
@@ -170,10 +162,6 @@ pn_reg_get() {
 	printf '%s' "$PN_TSV_VAL"
 }
 
-# limit_set_field FIELD VALUE — set a per-turn limit. Fields: max-tokens-in,
-# max-tokens-out, max-tool-calls, max-iter. VALUE is a non-negative integer or
-# off/none/unlimited (0 is also normalized to off). Runtime overrides are
-# remembered so /reload can restore them.
 limit_set_field() {
 	_lf_field=$1
 	_lf_val=$2
@@ -215,7 +203,6 @@ limit_set() {
 	limit_set_field max-iter "$1"
 }
 
-# limit_value_show VALUE — print off or the integer value.
 limit_value_show() {
 	limit_value_show_set "$1"
 	printf '%s' "$PN_LIMIT_SHOW"
@@ -236,14 +223,11 @@ pn_limit_num() {
 	printf '%s' "$PN_LIMIT_NUM"
 }
 
-# max_tokens_in_show / max_tokens_out_show / tool_calls_show / limit_show.
 max_tokens_in_show() { limit_value_show "${PONY_MAX_TOKENS_IN:-off}"; }
 max_tokens_out_show() { limit_value_show "${PONY_MAX_TOKENS_OUT:-off}"; }
 tool_calls_show() { limit_value_show "${PONY_MAX_TOOL_CALLS:-off}"; }
 limit_show() { limit_value_show "${PONY_MAX_ITER:-off}"; }
 
-# pn_vars_show [NAME] — print all exported PONY_* vars, or one named PONY_*
-# variable (NAME may be given with or without the PONY_ prefix).
 pn_vars_show() {
 	_pvs_arg=${1:-}
 	if [ -z "$_pvs_arg" ]; then
@@ -267,7 +251,6 @@ pn_vars_show() {
 	pn_export_line "$_pvs_name" "$_pvs_val"
 }
 
-# limits_show — print all four limit fields (machine-friendly label: value).
 limits_show() {
 	limit_value_show_set "${PONY_MAX_TOKENS_IN:-off}"; _ls_in=$PN_LIMIT_SHOW
 	limit_value_show_set "${PONY_MAX_TOKENS_OUT:-off}"; _ls_out=$PN_LIMIT_SHOW
@@ -277,7 +260,6 @@ limits_show() {
 		"$_ls_in" "$_ls_out" "$_ls_tc" "$_ls_it"
 }
 
-# limits_show_env — print limit fields as shell export assignments.
 limits_show_env() {
 	limit_value_show_set "${PONY_MAX_TOKENS_IN:-off}"; pn_export_line PONY_MAX_TOKENS_IN "$PN_LIMIT_SHOW"
 	limit_value_show_set "${PONY_MAX_TOKENS_OUT:-off}"; pn_export_line PONY_MAX_TOKENS_OUT "$PN_LIMIT_SHOW"
@@ -285,7 +267,6 @@ limits_show_env() {
 	limit_value_show_set "${PONY_MAX_ITER:-off}"; pn_export_line PONY_MAX_ITER "$PN_LIMIT_SHOW"
 }
 
-# pn_is_quiet — true when PONY_QUIET is enabled (1/true/yes/on).
 pn_is_quiet() {
 	case "${PONY_QUIET:-0}" in
 		1 | true | yes | on) return 0 ;;
@@ -293,7 +274,6 @@ pn_is_quiet() {
 	esac
 }
 
-# pn_is_raw — true when raw response output is enabled (--raw / PONY_RAW=1).
 pn_is_raw() {
 	case "${PONY_RAW:-0}" in
 		1 | true | yes | on) return 0 ;;
@@ -301,7 +281,6 @@ pn_is_raw() {
 	esac
 }
 
-# pn_mtime FILE — file modification time as epoch seconds (0 when unknown).
 pn_mtime() {
 	_hm=$(stat -c %Y "$1" 2>/dev/null) || _hm=$(stat -f %m "$1" 2>/dev/null) || \
 		_hm=$(date -r "$1" +%s 2>/dev/null)
@@ -309,7 +288,6 @@ pn_mtime() {
 	printf '%s' "$_hm"
 }
 
-# pn_fmt_utc EPOCH — format epoch seconds as UTC "YYYY-MM-DD HH:MM" (or "-").
 pn_fmt_utc() {
 	date -u -d "@$1" '+%Y-%m-%d %H:%M' 2>/dev/null || printf '%s' '-'
 }
@@ -339,7 +317,6 @@ pn_rand_id() {
 	}'
 }
 
-# pn_slug_set STR — set PN_SLUG to a filesystem-safe short slug (40 chars).
 pn_slug_set() {
 	if [ "${PN_SLUG_SRC:-}" = "$1" ]; then
 		return 0
@@ -361,7 +338,6 @@ pn_slug_set() {
 	PN_SLUG=$_sl_out
 }
 
-# pn_slug STR — filesystem-safe short slug.
 pn_slug() {
 	pn_slug_set "$1"
 	printf '%s' "$PN_SLUG"
@@ -542,7 +518,6 @@ pn_poll_sleep() {
 	return 0
 }
 
-# pn_poll_due — true when the regular input poll interval has elapsed.
 pn_poll_due() {
 	[ "${PN_NO_SESSION_INPUT:-0}" = 1 ] && return 1
 	update_next=${1:-1}
@@ -572,7 +547,6 @@ pn_poll_due() {
 	return 1
 }
 
-# pn_event_display LABEL [TEXT] — show a received input-file event.
 pn_event_display() {
 	if command -v pn_is_quiet >/dev/null 2>&1 && { pn_is_quiet || pn_is_raw; }; then
 		return 0
@@ -663,7 +637,6 @@ pn_event_poll() {
 		case "$_evp_size" in '' | *[!0-9]*) _evp_size=0 ;; esac
 		if [ "${PN_INPUT_META:-}" != "$_evp_meta" ] && [ "$_evp_off" -gt 0 ]; then
 			if [ "$_evp_size" -le "$_evp_off" ]; then
-				# shorter/same-size rewrite or truncation: reprocess from start
 				_evp_off=0
 				_evp_old_sig=""
 			elif [ -n "$_evp_old_sig" ]; then
@@ -675,7 +648,6 @@ EOF
 					_evp_curf=$(head -c "$_evp_sl" "$_evp_f" 2>/dev/null | cksum | { read -r _a _b; printf '%s' "$_a"; })
 					_evp_curs=$(tail -c +"$((_evp_off - _evp_sl + 1))" "$_evp_f" 2>/dev/null | head -c "$_evp_sl" | cksum | { read -r _a _b; printf '%s' "$_a"; })
 					if [ "$_evp_curf" != "$_evp_sf" ] || [ "$_evp_curs" != "$_evp_ss" ]; then
-						# rewritten larger file (prefix/suffix changed): restart at 0
 						_evp_off=0
 						_evp_old_sig=""
 					fi
@@ -820,8 +792,6 @@ pn_process_signals() {
 	return 1
 }
 
-# pn_print_exported_pony_env — print exported PONY_* values in `export` style,
-# sorted by variable name (credentials excluded).
 pn_print_exported_pony_env() {
 	{
 		for _ppe_n in PONY_MODEL PONY_VARIANT PONY_PROVIDER PONY_MODE \
@@ -840,7 +810,6 @@ pn_print_exported_pony_env() {
 	return 0
 }
 
-# pn_export_line NAME VALUE — print one shell-export assignment safely quoted.
 pn_export_line() {
 	_pel_v=$2
 	case "$_pel_v" in
@@ -894,7 +863,6 @@ pn_file_lines() {
 	case "$PN_LINES" in '' | *[!0-9]*) PN_LINES=0 ;; esac
 }
 
-# limit_value_show_set VALUE — set PN_LIMIT_SHOW to off or the integer value.
 limit_value_show_set() {
 	case "${1:-off}" in
 		'' | off | none | unlimited | 0 | *[!0-9]*) PN_LIMIT_SHOW=off ;;
@@ -902,8 +870,6 @@ limit_value_show_set() {
 	esac
 }
 
-# _pn_usage_field LINE KEY — set PN_USAGE_VAL to the non-negative number that
-# follows "KEY": in LINE, or -1 when absent.
 _pn_usage_field() {
 	_pu_val=""
 	case "$1" in
@@ -948,7 +914,6 @@ pn_usage_read() {
 	return 0
 }
 
-# pn_switch_snapshot — capture public runtime variables for change reporting.
 pn_switch_snapshot() {
 	for _pss_n in PONY_MODEL PONY_VARIANT PONY_PROVIDER PONY_API_BASE \
 		PONY_REQUEST_TIMEOUT PONY_MODEL_WIRE PONY_MODEL_CONTEXT PONY_MODEL_OUTPUT \
@@ -959,7 +924,6 @@ pn_switch_snapshot() {
 	done
 }
 
-# pn_switch_changes BEFORE AFTER — print assignments that changed.
 pn_switch_changes() {
 	printf '%s\n' "$2" | while IFS= read -r _psc_l; do
 		case "$PN_NL$1$PN_NL" in
@@ -969,8 +933,6 @@ pn_switch_changes() {
 	done
 }
 
-# pn_switch_run CMD... — run a switch and capture changed env vars in
-# PN_SWITCH_REPORT (only on success). The switch itself runs in this shell.
 pn_switch_run() {
 	_psr_before=$(pn_switch_snapshot)
 	"$@"
@@ -982,7 +944,6 @@ pn_switch_run() {
 	return "$_psr_rc"
 }
 
-# pn_report_switch — print PN_SWITCH_REPORT (if any).
 pn_report_switch() {
 	[ -n "${PN_SWITCH_REPORT:-}" ] && printf '%s\n' "$PN_SWITCH_REPORT"
 	return 0
@@ -1103,7 +1064,6 @@ pn_ps_report() {
 	return 0
 }
 
-# pn_cleanup — remove the state dir (called from bin trap).
 pn_cleanup() {
 	[ -n "${PONY_KEEP_TMP:-}" ] && return 0
 	[ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ] && rm -rf "$PN_TMP"

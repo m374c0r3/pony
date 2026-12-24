@@ -1,9 +1,4 @@
 # secrets-scrub.awk — best-effort scrub of secret values from text.
-#
-#   -v GFILE=global-secrets-file -v PFILE=project-secrets-file
-#
-# Reads text from stdin and replaces every configured secret value (length
-# >= 3) with "***". Secret files use one NAME=value per line.
 
 function load_secrets(path,   line, p, val) {
 	if (path == "") return
@@ -22,7 +17,6 @@ BEGIN {
 	NS = 0
 	load_secrets(GFILE)
 	load_secrets(PFILE)
-	# Longest values first so a shorter value cannot break a longer match.
 	for (i = 2; i <= NS; i++) {
 		v = SVAL[i]
 		j = i - 1

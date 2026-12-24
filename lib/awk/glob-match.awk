@@ -1,16 +1,4 @@
 # glob-match.awk — match relative paths against a glob pattern.
-#
-#   -v PATTERN=glob    pattern ("**/*.ts", "src/**/*.tsx", "*.md", ...)
-#   -v PREFIX=.        directory prefix for output paths
-#   -v HIDDEN=0|1      include dotfiles/directories when 1
-#   -v LIMIT=N         maximum number of matches (default 100)
-#   -v SCANMAX=N       stop after scanning N entries (default 50000)
-#
-# Reads relative paths (one per line, no leading "./") from stdin. Outputs
-# matching paths, one per line. Supports *, ?, [..], and ** path segments;
-# ** matches zero or more directories. Matching is UTF-8 codepoint-aware
-# (`?` matches one Unicode character, `[а-я]` ranges compare codepoints);
-# paths are emitted as the original bytes, never re-encoded.
 
 function glob2re(pat,   i, n, c, out, j, cls, k) {
 	out = "^"

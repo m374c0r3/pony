@@ -1,17 +1,4 @@
 # session-preview.awk — one-line preview of a session for the session list.
-# Requires jsonlib.awk as the first -f program.
-#
-#   -v WIDTH=n    max Unicode code points in the preview (default 60)
-#   -v PAD=n      pad (after truncation) with spaces to exactly n code points
-#   argv[1]       session JSONL file
-#
-# Title source:
-#   1. meta.title (new sessions, set on the first user prompt; survives
-#      compaction because the session header is preserved)
-#   2. fallback for old sessions without meta.title: first user message
-#      (service compaction summaries are skipped)
-#
-# Newlines/tabs are replaced with spaces and the result is UTF-8-truncated.
 
 function u8len(s,   i, n, c, cnt) {
 	cnt = 0

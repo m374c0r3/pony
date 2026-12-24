@@ -1,14 +1,4 @@
 # skill-parse.awk — parse an agent skill Markdown file (YAML frontmatter).
-# Requires jsonlib.awk as the first -f program.
-#
-#   -v MODE=list|get   list: emit id<TAB>name<TAB>description<TAB>path
-#                      get : print only the skill body (frontmatter removed)
-#   -v ID=skill-id     id (directory name or flat file name)
-#   -v PATH_=file      path (for MODE=list)
-#   argv[1]            SKILL.md file
-#
-# Frontmatter support: single-line values, quoted strings, and YAML block
-# scalars used by skills in the wild (`description: >`, `|-`, etc.).
 
 function trim(s) {
 	sub(/^[ \t]+/, "", s)

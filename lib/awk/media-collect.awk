@@ -1,8 +1,4 @@
 # media-collect.awk — list media attachments referenced by messages JSONL.
-# Requires jsonlib.awk as the first -f program.
-#
-# Output: one TSV row per path-bearing attachment:
-#   type <TAB> mime <TAB> name <TAB> path
 
 BEGIN { FS = "\t" }
 

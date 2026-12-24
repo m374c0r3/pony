@@ -1,9 +1,4 @@
 # media.sh — multimodal attachment detection, validation and packing.
-#
-# Supported modalities: text, image (PNG/JPEG/GIF/WebP/BMP), audio
-# (MP3/WAV/OGG/FLAC/M4A), video (MP4/WebM/MKV/AVI/MPEG) and PDF.
-# Attachments are referenced by paths in message JSON (`"media":[...]`) and
-# encoded to Base64 only when a request is built.
 
 media_category_of_mime() {
 	case "${1:-}" in
@@ -26,8 +21,6 @@ media_ext_of() {
 	printf '%s' "$_me_ext" | tr 'A-Z' 'a-z'
 }
 
-# media_mime_of FILE — detect a media MIME type from magic bytes, falling back
-# to a conservative extension/text detection.
 media_mime_of() {
 	_mmf_file=$1
 	[ -f "$_mmf_file" ] || return 1
@@ -105,7 +98,6 @@ media_mime_of() {
 	printf '%s' "$_mmf_mime"
 }
 
-# media_base64_file FILE — print Base64 of FILE (no line breaks).
 media_base64_file() {
 	if command -v base64 >/dev/null 2>&1; then
 		base64 < "$1" 2>/dev/null | tr -d '\r\n'
@@ -119,7 +111,6 @@ media_base64_file() {
 	return 1
 }
 
-# media_image_dimensions FILE — print "WIDTH HEIGHT" (0 0 when unknown).
 media_image_dimensions() {
 	if command -v od >/dev/null 2>&1; then
 		LC_ALL=C od -An -v -tu1 -N65536 -- "$1" 2>/dev/null | \
@@ -173,8 +164,6 @@ _media_resizer() {
 	fi
 }
 
-# media_resize_image SRC OUTDIR MAXW MAXH MAXB64 — try to fit an image within
-# limits when ImageMagick is available; prints the output path on success.
 media_resize_image() {
 	_mri_src=$1
 	_mri_dir=$2
@@ -210,8 +199,6 @@ media_resize_image() {
 	return 1
 }
 
-# media_attach_add KIND PATH [OUTFILE] — validate and queue an attachment.
-# KIND is auto/image/audio/video/pdf/text (auto detects from content).
 media_attach_add() {
 	# KIND is accepted for backwards compatibility; the type is always
 	# detected from the file content/name (no subtype/size/dimension checks).
@@ -251,7 +238,6 @@ media_attach_add() {
 	return 0
 }
 
-# media_pending_field — print `,"media":[...]` for queued attachments.
 media_pending_field() {
 	[ -n "${PN_TMP:-}" ] && [ -s "$PN_TMP/attachments.jsonl" ] || return 0
 	_pf_media=$(paste -sd, "$PN_TMP/attachments.jsonl" 2>/dev/null || \

@@ -1,10 +1,4 @@
 # toolcall-parse.awk — split one stored tool-call object into per-call files.
-# Requires jsonlib.awk as the first -f program.
-#
-#   -v DIR=dir   output directory
-#   argv[1]      call JSON file: {"id":..,"name":..,"arguments":"<json>"}
-#
-# Writes id.txt, name.txt and args.json (no trailing newline) in DIR.
 
 BEGIN {}
 {

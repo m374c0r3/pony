@@ -1,6 +1,4 @@
 # media-dims.awk — extract raster image dimensions from a byte stream
-# (decimal bytes produced by `od -An -v -tu1`, limited to the header area).
-# Output: "WIDTH HEIGHT" or "0 0" when unknown.
 
 function at(i) { return (i >= 1 && i <= n) ? B[i] : 0 }
 function be32(i) { return at(i) * 16777216 + at(i + 1) * 65536 + at(i + 2) * 256 + at(i + 3) }

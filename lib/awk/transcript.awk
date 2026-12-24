@@ -1,10 +1,4 @@
 # transcript.awk — render messages JSONL as readable text for summarization.
-# Requires jsonlib.awk as the first -f program.
-#
-#   -v CUT=n        include only the first n messages
-#   -v MAXTOOL=n    cap tool result text (chars/bytes)
-#   -v MAXCHAR=n    cap any message text to n Unicode characters (0 = full)
-#   argv[1]         messages JSONL file
 
 function capchar(s,   orig) {
 	if (MAXCHAR + 0 <= 0) return s

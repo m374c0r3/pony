@@ -1,28 +1,4 @@
 # config.sh — configuration via source/include.
-#
-# The whole config system is plain POSIX sh:
-#
-#   1. built-in defaults (config_defaults)
-#   2. $PONY_HOME/pony.conf        (global, sourced)
-#   3. ./.pony/pony.conf            (project, sourced, wins over global)
-#   4. -c FILE                            (extra, sourced after the above)
-#   5. extensions: $PONY_HOME/extensions/*.sh,
-#      .pony/extensions/*.sh, $PONY_EXTENSIONS
-#   6. environment overrides (PONY_* present in the environment)
-#   7. CLI overrides (--model, --provider, ...)
-#   8. config_resolve: provider/model registries -> effective values
-#   9. tools_finalize + hook_init (+ tools_finalize again)
-#
-# Every config file is sourced, so it may contain anything sh can: variables,
-# functions, hooks, custom tool registration, and `include` for composition:
-#
-#   include "profiles/llamacpp.conf"   # relative to the INCLUDING file's dir
-#   include "../shared/team.conf"
-#   include "extensions"               # a directory -> all its *.sh in order
-#
-# include() guards against cycles and keeps a per-file directory stack so
-# nested includes resolve relative paths correctly. Plain `.` / `source` also
-# work (resolved against cwd) if you prefer.
 
 # _conf_canon_path PATH — canonicalize PATH into _conf_canon (dir + basename)
 # using shell parameter expansion and cd/PWD builtins; no dirname/basename forks.
@@ -41,7 +17,6 @@ _conf_canon_path() {
 	return 0
 }
 
-# include [FILE|DIR] — source a config file or all *.sh of a directory.
 include() {
 	case "$1" in
 		"") pn_warn "include: empty target"; return 1 ;;
@@ -64,8 +39,6 @@ include() {
 		return 1
 	fi
 
-	# canonical path for cycle detection (also handles aliases like ./x and
-	# dir/../x); directory and basename canonicalization needs no readlink -f
 	_conf_canon_path "$_inc_path" || {
 		pn_warn "include: cannot resolve: $_inc_path"
 		return 1
@@ -76,9 +49,6 @@ include() {
 	esac
 	_PN_CONF_VISITED="${_PN_CONF_VISITED}${_inc_canon}${PN_NL}"
 
-	# Save caller state in THIS function call's positional parameters: they
-	# are restored automatically on return and are not clobbered by recursive
-	# include calls (unlike global _prev_dir/_prev_file variables).
 	set -- "$1" "${PONY_CONF_DIR:-}" "${PONY_CONF_FILE:-}" "$_inc_canon"
 	case "$4" in
 		*/*) PONY_CONF_DIR=${4%/*}; [ -n "$PONY_CONF_DIR" ] || PONY_CONF_DIR=/ ;;
@@ -92,10 +62,8 @@ include() {
 	return 0
 }
 
-# alias, for people who think in terms of `source`
 source_conf() { include "$1"; }
 
-# source one top-level config file with its dir set.
 _conf_source() { # FILE
 	[ -f "$1" ] || return 0
 	_conf_canon_path "$1" || return 0
@@ -113,20 +81,17 @@ _conf_source() { # FILE
 }
 
 config_defaults() {
-	# paths
 	: "${PONY_HOME:=$HOME/.pony}"
 	: "${PONY_DATA_DIR:=$PONY_HOME}"
 	: "${PONY_SESSIONS_DIR:=$PONY_DATA_DIR/sessions}"
 	: "${PONY_INPUT_FILE:=${PN_TMP:-/tmp}/input.jsonl}"
 	: "${PONY_INPUT_POLL_INTERVAL:=10}" # seconds; input/event poll interval
 
-	# agent mode: build (all tools) | plan (read-only planning)
 	: "${PONY_MODE:=build}"
 	: "${PONY_PLAN_PROMPT_FILE:=$PN_HOME/prompts/plan.md}"
 	: "${PONY_PLAN_DISABLE_TOOLS:=write edit patch}"
 	: "${PONY_BTW_PROMPT_FILE:=$PN_HOME/prompts/btw.md}"
 
-	# provider / model
 	: "${PONY_PROVIDER:=openai}"          # openai | anthropic | mock | profile
 	: "${PONY_MODEL:=gpt-4o-mini}"
 	: "${PONY_VARIANT:=}"                 # default variant (or MODEL#VARIANT)
@@ -139,28 +104,22 @@ config_defaults() {
 	: "${PONY_MAX_TOKENS_OUT:=off}"
 	: "${PONY_REQUEST_TIMEOUT:=0}"        # seconds; 0 = no limit
 
-	# agent loop
 	: "${PONY_MAX_ITER:=off}"
 	: "${PONY_MAX_TOOL_CALLS:=off}"
 
-	# tool limits
 	: "${PONY_READ_MAX:=262144}"
 	: "${PONY_EXEC_MAX:=262144}"
 	: "${PONY_TOOL_RESULT_MAX:=262144}"
 	: "${PONY_EXEC_TIMEOUT:=120}"
-	# PONY_EXEC_SHELL: shell used by the exec tool (default /bin/sh)
 
-	# tools selection (space-separated names)
 	: "${PONY_TOOLS_ENABLE:=}"            # if set: only these
 	: "${PONY_TOOLS_DISABLE:=}"
 
-	# skills (opencode-style SKILL.md discovery)
 	: "${PONY_SKILLS:=auto}"              # auto | off
 	: "${PONY_SKILLS_DIRS:=}"             # extra directories (space-separated)
 	: "${PONY_SKILL_RESOURCE_LIST_MAX:=200}" # max resource names listed on skill load
 	: "${PONY_SKILL_RESOURCE_MAX:=262144}"   # max bytes returned by skill action=read
 
-	# system prompt (replace vs append)
 	: "${PONY_SYSTEM_PROMPT:=}"           # inline text (wins over file)
 	: "${PONY_SYSTEM_PROMPT_FILE:=$PN_HOME/prompts/system.md}"
 	: "${PONY_APPEND_SYSTEM_PROMPT:=}"    # appended after the base prompt
@@ -168,7 +127,6 @@ config_defaults() {
 	: "${PONY_AGENTS:=auto}"              # auto: add AGENTS.md from $PONY_HOME and cwd
 	: "${PONY_AGENTS_MAX:=32768}"         # byte cap per AGENTS.md
 
-	# context compaction (pi/opencode-style)
 	: "${PONY_COMPACT:=auto}"             # auto | off
 	: "${PONY_COMPACT_RESERVE:=16384}"    # tokens reserved for the answer
 	: "${PONY_COMPACT_KEEP_TOKENS:=20000}" # recent tail kept verbatim
@@ -177,7 +135,6 @@ config_defaults() {
 	# fallback limits for models not in the registry:
 	: "${PONY_MODEL_CONTEXT:=0}"
 	: "${PONY_MODEL_OUTPUT:=0}"
-	# model input/output modalities for unregistered models (comma-separated)
 	: "${PONY_MODEL_INPUT_MODALITIES:=text,image}"
 	: "${PONY_MODEL_OUTPUT_MODALITIES:=text}"
 	# request/stream timeouts and media attachment limits
@@ -194,11 +151,8 @@ config_defaults() {
 	PN_MODEL_PROVIDER=""
 	PN_PROVIDER_KIND=""
 
-	# tool behaviour: space-separated ignore globs (opencode watcher.ignore
-	# analogue); patterns ending in /** exclude a directory for grep.
 	: "${PONY_IGNORE:=}"
 
-	# sessions list preview / meta title
 	: "${PONY_SESSION_PREVIEW:=60}"       # chars of first prompt shown in /sessions
 	: "${PONY_SESSION_TITLE_MAX:=120}"    # chars stored in meta.title for new sessions
 	: "${PONY_RESUME_TAIL:=6}"            # recent messages shown on resume (0 = off)
@@ -208,7 +162,6 @@ config_defaults() {
 	: "${PONY_HISTORY_FILE:=$PONY_DATA_DIR/history}" # TUI input history
 	: "${PONY_HISTORY_MAX:=500}"          # history entries kept/loaded
 
-	# tool limits and integrations (KISS / resource-safe defaults)
 	: "${PONY_GLOB_LIMIT:=100}"          # default max glob results
 	: "${PONY_GLOB_MAX:=1000}"           # hard cap for glob limit
 	: "${PONY_GLOB_SCAN_MAX:=50000}"     # max filesystem entries scanned
@@ -247,7 +200,6 @@ config_defaults() {
 	: "${PONY_SESSION_READ_MAX:=20000}"  # max bytes returned by session_read
 	: "${PONY_SESSION_READ_MAX_BYTES:=16777216}" # refuse to load huge session files
 
-	# goal mode (/goal): autonomous rounds + reviewer
 	: "${PONY_GOAL_MAX_ROUNDS:=50}"
 	: "${PONY_GOAL_MAX_CHARS:=4000}"
 	: "${PONY_GOAL_PROMPT_FILE:=$PN_HOME/prompts/goal.md}"
@@ -255,12 +207,9 @@ config_defaults() {
 	: "${PONY_GOAL_JUDGE_MAX_TOKENS:=1024}"
 	: "${PONY_GOAL_TOOL_MAX:=8192}"
 
-	# editor (/editor, Ctrl-E): VISUAL then EDITOR; PONY_EDITOR first
 	: "${PONY_EDITOR:=}"
-	# --export redacts title/cwd when 1
 	: "${PONY_SANITIZE:=0}"
 
-	# tui / output
 	: "${PONY_COLOR:=auto}"               # auto | always | never (off = never)
 	: "${PONY_NO_COLOR:=0}"               # 1 -> no ANSI colors at all
 	: "${PONY_QUIET:=0}"                  # 1 -> only final assistant output
@@ -306,8 +255,6 @@ _PN_ENV_VARS="PONY_HOME PONY_DATA_DIR PONY_SESSIONS_DIR PONY_INPUT_FILE PONY_INP
 	PONY_COLOR PONY_NO_COLOR PONY_QUIET PONY_RAW PONY_MOCK_DIR PONY_EXTENSIONS PONY_DEBUG
 	PONY_KEEP_TMP"
 
-# _config_capture_env — remember which PONY_* variables were exported by
-# the caller before any config file can overwrite them.
 _config_capture_env() {
 	PN_ENV_SET=""
 	for _ev in $_PN_ENV_VARS; do
@@ -319,14 +266,12 @@ _config_capture_env() {
 	done
 }
 
-# _config_apply_env — re-apply the captured environment values on top of configs.
 _config_apply_env() {
 	for _ev in $PN_ENV_SET; do
 		eval "PONY_${_ev#PONY_}=\$PN_ENV_$_ev"
 	done
 }
 
-# load extensions from a directory (sorted, *.sh).
 _load_ext_dir() { # DIR
 	[ -d "$1" ] || return 0
 	for _ext_f in "$1"/*.sh; do
@@ -335,8 +280,6 @@ _load_ext_dir() { # DIR
 	done
 }
 
-# _config_reset_vars — clear all config-controlled PONY_* variables before a
-# reload so removed settings fall back to defaults instead of lingering.
 _config_reset_vars() {
 	for _rv in $_PN_ENV_VARS; do
 		unset "$_rv" 2>/dev/null || :
@@ -344,7 +287,6 @@ _config_reset_vars() {
 	unset PONY_CONF_DIR PONY_CONF_FILE 2>/dev/null || :
 }
 
-# _config_validate_one FILE — syntax-check a config/extension file.
 _config_validate_one() {
 	[ -f "$1" ] || return 0
 	if sh -n "$1" 2>/dev/null; then
@@ -354,8 +296,6 @@ _config_validate_one() {
 	return 1
 }
 
-# _config_validate_syntax — check known config and extension files before a
-# reload. Returns 1 when any file has a shell syntax error.
 _config_validate_syntax() {
 	_cvs_bad=0
 	for _cvs_f in "$PONY_HOME/pony.conf" ".pony/pony.conf" ".pony.conf" \
@@ -387,17 +327,12 @@ _config_validate_syntax() {
 	return "$_cvs_bad"
 }
 
-# config_reload — re-source configuration and extensions while preserving
-# runtime state (session, messages, goal) and runtime overrides made from the
-# TUI (/model, /provider, /variant, /mode). Syntax errors abort the reload
-# without touching the active configuration.
 config_reload() {
 	if ! _config_validate_syntax; then
 		pn_warn "reload: aborted due to configuration syntax errors"
 		return 1
 	fi
 
-	# remember runtime overrides from the global PONY_* variables
 	_rr_mode_set=${PN_RT_MODE_SET:-}
 	_rr_mode=${PONY_MODE:-}
 	_rr_model_set=${PN_RT_MODEL_SET:-}
@@ -417,7 +352,6 @@ config_reload() {
 
 	_config_reset_vars
 
-	# restore builtin tool functions, drop config-defined hooks and registries
 	. "$PN_LIB/tools.sh"
 	unset -f hook_init hook_tool_pre hook_tool_post system_prompt 2>/dev/null || :
 	: > "$PN_TMP/toolreg"
@@ -441,7 +375,6 @@ config_reload() {
 
 	config_load || return 1
 
-	# restore runtime overrides when they are still valid
 	if [ -n "$_rr_mode_set" ]; then
 		mode_set "$_rr_mode" >/dev/null 2>&1 || :
 	fi
@@ -487,8 +420,6 @@ config_load() {
 		_config_capture_env
 		PN_ENV_CAPTURED=1
 	fi
-	# restore exported env values before defaults so path/location knobs
-	# (PONY_HOME, PONY_DATA_DIR, ...) select the right config files on reload
 	_config_apply_env
 	config_defaults
 	pn_export_pony_env
@@ -498,26 +429,21 @@ config_load() {
 	# builtin schemas first; configs/extensions may override them by name
 	tools_register_builtins
 
-	# 1. global config
 	_conf_source "$PONY_HOME/pony.conf"
 
-	# 2. project config
 	if [ -f ".pony/pony.conf" ]; then
 		_conf_source ".pony/pony.conf"
 	elif [ -f ".pony.conf" ]; then
 		_conf_source ".pony.conf"
 	fi
 
-	# 3. extra -c file
 	if [ -n "${PN_EXTRA_CONF:-}" ]; then
 		_conf_source "$PN_EXTRA_CONF"
 	fi
 	pn_export_pony_env
 
-	# 4. extensions (global first, then project — project may override)
 	_load_ext_dir "$PONY_HOME/extensions"
 	_load_ext_dir ".pony/extensions"
-	# extra dirs from config: PONY_EXTENSIONS="dir1 dir2"
 	if [ -n "${PONY_EXTENSIONS:-}" ]; then
 		set -f
 		for _d in $PONY_EXTENSIONS; do
@@ -526,7 +452,6 @@ config_load() {
 		set +f
 	fi
 
-	# 5. env overrides (win over configs/extensions), then CLI overrides
 	_config_apply_env
 	[ -n "${PN_CLI_MODEL:-}"      ] && PONY_MODEL="$PN_CLI_MODEL"
 	[ -n "${PN_CLI_PROVIDER:-}"   ] && PONY_PROVIDER="$PN_CLI_PROVIDER"
@@ -537,7 +462,6 @@ config_load() {
 	[ -n "${PN_CLI_MAX_TOKENS_IN:-}" ] && PONY_MAX_TOKENS_IN="$PN_CLI_MAX_TOKENS_IN"
 	[ -n "${PN_CLI_MAX_TOKENS_OUT:-}" ] && PONY_MAX_TOKENS_OUT="$PN_CLI_MAX_TOKENS_OUT"
 	[ -n "${PN_CLI_MAX_TOKENS:-}" ] && PONY_MAX_TOKENS_OUT="$PN_CLI_MAX_TOKENS"
-	# deprecated alias: PONY_MAX_TOKENS -> PONY_MAX_TOKENS_OUT when OUT is off
 	if [ "${PONY_MAX_TOKENS_OUT:-off}" = off ]; then
 		case "${PONY_MAX_TOKENS:-off}" in
 			'' | off | 0 | *[!0-9]*) ;;
@@ -547,7 +471,6 @@ config_load() {
 	[ -n "${PN_CLI_MOCK_DIR:-}"   ] && PONY_MOCK_DIR="$PN_CLI_MOCK_DIR"
 	[ -n "${PN_CLI_MODE:-}"       ] && PONY_MODE="$PN_CLI_MODE"
 
-	# 6. validate mode, resolve provider/model registries
 	PN_MODEL_CONTEXT_CFG=${PONY_MODEL_CONTEXT:-0}
 	PN_MODEL_OUTPUT_CFG=${PONY_MODEL_OUTPUT:-0}
 	mode_init "${PONY_MODE:-build}"

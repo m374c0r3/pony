@@ -1,24 +1,4 @@
 # build-request.awk — build a chat/completions (or anthropic messages) request
-# body from a JSONL messages file.
-# Requires jsonlib.awk as the first -f program.
-#
-#   -v MODEL=name
-#   -v FORMAT=openai|anthropic
-#   -v MAX_TOKENS=n        max_tokens cap (0/empty = provider default)
-#   -v FORCE_MAX=1         explicit output limit: MAX_TOKENS wins and model
-#                          max_tokens/max_completion_tokens params are dropped
-#   -v TOOLS_FILE=file     enabled tool schemas, one per line:
-#                          {"name":..,"description":..,"parameters":{...}}
-#   -v SYS_FILE=file       system prompt text file (read in BEGIN; no env
-#                          size limit and no -v backslash mangling)
-#   -v PARAMS_FILE=file    merged model/variant parameters object (optional)
-#   argv[1]                messages JSONL file (OpenAI message shape)
-#
-# Output: request JSON on stdout.
-#
-# Anthropic conversion: assistant.tool_calls[] -> tool_use content blocks,
-# role:tool messages -> merged user messages with tool_result blocks,
-# system prompt -> top-level "system" param.
 
 function out(o) { printf "%s%s", (EMITTED ? "," : ""), o; EMITTED = 1 }
 
@@ -29,7 +9,6 @@ function flushpend() {
 	}
 }
 
-# --- multimodal attachment helpers -----------------------------------------
 # Media objects in stored messages:
 #   {"type":"image","mime":"image/png","path":"/abs/file","name":"x.png"}
 # Inline data/url fields are also accepted. For path attachments the shell
@@ -93,8 +72,6 @@ function media_guess_type(mime, typ) {
 	return "binary"
 }
 
-# media_state(o) — resolve one media object; fills M_TYPE/M_MIME/M_NAME/
-# M_DATA/M_URL/M_REASON/ST_TEXT. Returns 1 when data/url is available.
 function media_state(o,   typ, mime, path, name, data, url, st) {
 	typ = tolower(jgetstr(o, "type"))
 	mime = tolower(jgetstr(o, "mime"))
@@ -224,8 +201,6 @@ function media_array(line, kind,   content, arr, n, i, parts, p) {
 	return "[" parts "]"
 }
 
-# openai path: stored tool_calls use shorthand {"id","name","arguments"};
-# the wire format wants {"id","type":"function","function":{"name","arguments"}}.
 function omsg(line,   role, content, ta, n, i, o, id, nm, args, tc, arr, mparts) {
 	role = jgetstr(line, "role")
 	arr = jgetarr(line, "media")
@@ -333,7 +308,6 @@ BEGIN {
 	EMITTED = 0
 	PEND = ""
 
-	# model/variant parameters (already merged + mapped by model-params.awk)
 	PN = 0
 	HAS_MAX = 0
 	PARAMS = ""

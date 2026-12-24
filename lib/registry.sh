@@ -1,20 +1,4 @@
 # registry.sh — named providers and models (opencode-style profiles).
-#
-# provider_register NAME KIND BASE_URL [API_KEY] [TIMEOUT_SEC] [COMMENT]
-#   KIND: openai | anthropic | mock
-#   COMMENT: optional note shown in lists/tools (never contains the API key)
-#   Defines a named endpoint usable as `--provider NAME` or PONY_PROVIDER.
-#
-# model_register NAME PROVIDER WIRE_ID CONTEXT_LIMIT OUTPUT_LIMIT [COMMENT]
-#   NAME is the alias used in --model / PONY_MODEL; WIRE_ID (optional) is
-#   what gets sent to the API (e.g. one shared model id for several context
-#   variants); CONTEXT_LIMIT drives auto-compaction; OUTPUT_LIMIT is metadata;
-#   COMMENT is an optional note shown in lists/tools (never secrets).
-#
-# Both are ordinary shell functions, so they work anywhere a config file is
-# sourced (pony.conf, included profiles, -c FILE, project config, ...).
-# Registering the same name again replaces the previous entry (last wins),
-# which is what config layering (global -> project -> -c) relies on.
 
 provider_register() {
 	_pr_note=${6:-}
@@ -38,17 +22,6 @@ model_register() {
 		model_modalities "$1" "$7" "${8:-text}" || return 1
 	fi
 }
-
-# ---------------------------------------------------------------------------
-# model modalities (opencode-style capabilities.input/output)
-#
-#   model_modalities MODEL INPUTS [OUTPUTS]
-#   model_capabilities MODEL INPUTS [OUTPUTS]     (alias)
-#
-# INPUTS/OUTPUTS are comma- or space-separated modalities: text, image,
-# audio, video, pdf (or concrete MIME types such as image/png). Models without
-# an explicit entry use PONY_MODEL_INPUT_MODALITIES (default text,image) and
-# PONY_MODEL_OUTPUT_MODALITIES (default text).
 
 _model_modality_norm() {
 	LC_ALL=C awk -v s="$1" 'BEGIN {
@@ -100,8 +73,6 @@ model_modalities() {
 	fi
 	case "$_mm_in" in
 		\{*)
-			# opencode-style capabilities object:
-			#   {"input":["text","image"],"output":["text"]}
 			_mm_in_raw=$(_model_modality_json_list "$_mm_in" input)
 			;;
 		*) _mm_in_raw=$_mm_in ;;
@@ -149,7 +120,6 @@ model_modalities_input() {
 	fi
 }
 
-# model_supports_media MODEL TYPE MIME — true when TYPE/MIME is allowed.
 model_supports_media() {
 	_msm_allowed=$(model_modalities_input "${1:-}")
 	[ -n "$_msm_allowed" ] || return 1
@@ -202,8 +172,6 @@ config_apply_provider() {
 	return 0
 }
 
-# config_apply_model NAME — set model alias + its registry metadata.
-# Sets PN_MODEL_WIRE / PN_MODEL_CTX / PN_MODEL_OUT / PN_MODEL_PROVIDER.
 config_apply_model() {
 	_cm_name=$1
 	_cm_var=""
@@ -238,8 +206,6 @@ config_apply_model() {
 	return 0
 }
 
-# config_resolve — startup pass: bind model -> provider, resolve the provider
-# profile, then re-apply explicit base/key overrides (from config/env/CLI).
 config_resolve() {
 	PN_CFG_BASE=${PN_CLI_API_BASE:-$PONY_API_BASE}
 	PN_CFG_KEY=${PN_CLI_API_KEY:-$PONY_API_KEY}
@@ -260,7 +226,6 @@ config_resolve() {
 	[ -n "$PN_CFG_BASE" ] && PONY_API_BASE=$PN_CFG_BASE
 	[ -n "$PN_CFG_KEY" ] && PONY_API_KEY=$PN_CFG_KEY
 
-	# variant precedence: CLI --variant > model#variant selector > PONY_VARIANT
 	if [ -n "${PN_CLI_VARIANT:-}" ]; then
 		PONY_VARIANT=$PN_CLI_VARIANT
 	fi
@@ -270,10 +235,6 @@ config_resolve() {
 	return 0
 }
 
-# config_apply_cli_selection — re-apply explicit CLI model/provider/variant
-# overrides after session resume restored saved metadata. CLI flags win over
-# session metadata (as documented in config/pony.conf), and the effective
-# variant is validated for the effective model in every mode.
 config_apply_cli_selection() {
 	_acs_clear_variant=0
 	if [ -n "${PN_CLI_MODEL:-}" ]; then
@@ -311,15 +272,11 @@ config_apply_cli_selection() {
 	return 0
 }
 
-# _models_sorted — model registry rows sorted by model name; list and index
-# selection both use this exact order.
 _models_sorted() {
 	[ -f "$PN_TMP/modelreg" ] || return 0
 	LC_ALL=C sort -f -t "$PN_TAB" -k1,1 "$PN_TMP/modelreg" 2>/dev/null
 }
 
-# config_model_by_index N / config_provider_by_index N — resolve the N-th
-# entry as shown by config_list_models / config_list_providers (1-based).
 config_model_by_index() {
 	case "${1:-}" in '' | *[!0-9]*) return 1 ;; esac
 	[ -f "$PN_TMP/modelreg" ] || return 1
@@ -349,7 +306,6 @@ config_provider_by_index() {
 	return 1
 }
 
-# config_first_model — first registered model (sorted list order).
 config_first_model() {
 	[ -s "$PN_TMP/modelreg" ] || return 1
 	_models_sorted | LC_ALL=C awk -F "$PN_TAB" 'NR == 1 { print $1; found = 1; exit } END { exit !found }'
@@ -390,9 +346,6 @@ config_first_variant() {
 	printf '%s' "$_cfv_out"
 }
 
-# config_prepare_new_session — defaults for a freshly created session:
-# first registered model when no explicit model was configured (still the
-# built-in default) and the first variant when the model defines variants.
 config_prepare_new_session() {
 	if [ "${PONY_MODEL:-gpt-4o-mini}" = "gpt-4o-mini" ] && [ -s "$PN_TMP/modelreg" ]; then
 		if ! pn_reg_row "$PN_TMP/modelreg" "gpt-4o-mini"; then
@@ -413,15 +366,11 @@ config_prepare_new_session() {
 	return 0
 }
 
-# _sync_session_meta — persist runtime switches when session support is loaded.
 _sync_session_meta() {
 	command -v session_sync_runtime_meta >/dev/null 2>&1 && session_sync_runtime_meta || :
 	return 0
 }
 
-# config_switch_model NAME_OR_INDEX — runtime /model switch (also switches
-# provider when the registered model belongs to another profile). A numeric
-# argument selects the N-th entry from /models when such an index exists.
 config_switch_model() {
 	case "${1:-}" in
 		'' | *[!0-9]*) ;;
@@ -453,8 +402,6 @@ config_switch_model() {
 	return 0
 }
 
-# config_switch_provider NAME_OR_INDEX — runtime /provider switch. A numeric
-# argument selects the N-th entry from /providers when such an index exists.
 config_switch_provider() {
 	case "${1:-}" in
 		'' | *[!0-9]*) ;;
@@ -474,19 +421,6 @@ config_switch_provider() {
 	return 0
 }
 
-
-# ---------------------------------------------------------------------------
-# model parameters and variants (opencode-style settings/body/variants)
-#
-#   model_settings MODEL '{"temperature":0.2,"reasoningEffort":"medium"}'
-#   model_body     MODEL '{"store":false}'
-#   model_variant  MODEL VAR '{"reasoningEffort":"high"}'
-#   model_variant_body MODEL VAR '{"some":"value"}'
-#
-# Later variant values override model values. Settings keys are mapped to
-# wire names (reasoningEffort -> reasoning_effort, topP -> top_p, ...);
-# body objects are merged as-is. Use MODEL#VAR (or --variant VAR) to select.
-
 _model_tune_set() {
 	_mt_model=$1
 	_mt_var=$2
@@ -500,8 +434,6 @@ _model_tune_set() {
 		*"$PN_NL"* | *"$PN_TAB"*) _mt_json=$(printf '%s' "$_mt_json" | json_compact 2>/dev/null) ;;
 	esac
 	[ -n "$_mt_json" ] || _mt_json='{}'
-	# Append-only registry: readers apply rows in order (last registration
-	# wins), so no per-call rewrite/awk process is needed during startup.
 	printf '%s\t%s\t%s\t%s\n' "$_mt_model" "$_mt_var" "$_mt_kind" "$_mt_json" \
 		>> "$PN_TMP/modeltune.tsv"
 }
@@ -546,8 +478,6 @@ model_variant_body() {
 	_model_tune_set "$1" "$2" body "$_mj"
 }
 
-# model_variant_effort MODEL — register the standard reasoning variants:
-# low, medium, high, xhigh and off (reasoningEffort none).
 model_variant_effort() {
 	_mve_model=$1
 	[ -n "$_mve_model" ] || { pn_warn "model_variant_effort: model name required"; return 1; }
@@ -591,7 +521,6 @@ model_variant_ids() {
 	' "$PN_TMP/modeltune.tsv" 2>/dev/null
 }
 
-# model_has_variant MODEL VARIANT (pure shell; hot on startup/resume)
 model_has_variant() {
 	[ -f "$PN_TMP/modeltune.tsv" ] || return 1
 	_mhv_m=$1
@@ -622,7 +551,6 @@ model_params_write() {
 		> "$_mpw_out"
 }
 
-# config_variant_by_index N — N-th variant in the sorted variant list.
 config_variant_by_index() {
 	case "${1:-}" in '' | *[!0-9]* | 0) return 1 ;; esac
 	_vb_name=$(model_variant_ids "${PONY_MODEL:-}" | LC_ALL=C awk -v n="$1" 'NR == n { print; found = 1; exit } END { exit !found }')
@@ -630,7 +558,6 @@ config_variant_by_index() {
 	printf '%s' "$_vb_name"
 }
 
-# config_list_variants — numbered sorted variants for the current model.
 config_list_variants() {
 	_vl_n=0
 	_vl_ids=$(model_variant_ids "${PONY_MODEL:-}")
@@ -645,7 +572,6 @@ config_list_variants() {
 	done
 }
 
-# config_switch_variant NAME_OR_INDEX_OR_off — select a variant at runtime.
 config_switch_variant() {
 	_vs_arg=${1:-}
 	if [ -z "$_vs_arg" ]; then
@@ -689,8 +615,6 @@ config_switch_variant() {
 	return 1
 }
 
-# config_cycle_variant — cycle to the next sorted variant (Ctrl+T); prints the
-# new variant id, status 1 when the model has no variants.
 config_cycle_variant() {
 	_vc_ids=$(model_variant_ids "${PONY_MODEL:-}")
 	if [ -z "$_vc_ids" ]; then
@@ -724,7 +648,6 @@ EOF
 	return 0
 }
 
-# config_list_models / config_list_providers — human-readable registry dump.
 config_list_models() {
 	if [ ! -s "$PN_TMP/modelreg" ]; then
 		printf '%s\n' "(no registered models)"

@@ -1,11 +1,4 @@
 # sse-anthropic.awk — parse an Anthropic Messages API SSE stream.
-# Requires jsonlib.awk as the first -f program.
-#
-# Same -v knobs and outputs as sse-openai.awk (including LIVE/RAWOUT).
-#
-# Handled events: message_start (usage.in), content_block_start (text|tool_use),
-# content_block_delta (text_delta | input_json_delta), message_delta (stop_reason,
-# usage.out), message_stop, error, ping.
 
 function live_text(c) {
 	if (c == "") return
@@ -129,7 +122,6 @@ function flush() {
 	}
 }
 
-# raw mode: echo the untouched input line immediately
 {
 	if (RAWOUT != 0) {
 		print
@@ -137,7 +129,6 @@ function flush() {
 	}
 }
 
-# event:/data: line dispatch
 $0 ~ /^(event|data):/ {
 	line = $0
 	sub(/\r$/, "", line)

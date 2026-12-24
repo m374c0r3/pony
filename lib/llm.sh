@@ -4,29 +4,12 @@ if ! command -v media_prepare_request >/dev/null 2>&1 && [ -n "${PN_AWK:-}" ]; t
 fi
 
 # llm.sh — provider layer: request building + streaming over curl/wget.
-#
-# Providers:
-#   openai     OpenAI-compatible chat/completions (OpenAI, llama.cpp, Ollama,
-#              vLLM, OpenRouter, DeepSeek, proxies...). Default.
-#   anthropic  Anthropic Messages API (native SSE events).
-#   mock       scripted SSE turns from $PONY_MOCK_DIR (NNN.sse, 1-based) —
-#              for tests and offline development.
-#
-# Stream parsing happens inside awk (lib/awk/sse-*.awk), which writes:
-#   $PN_TMP/content.txt      assistant text (exact bytes)
-#   $PN_TMP/toolcalls.jsonl  completed tool calls
-#   $PN_TMP/finish.txt       finish/stop reason
-#   $PN_TMP/usage.txt        usage object
-#   $PN_TMP/sse.raw          raw data: payloads (debug)
-#   $PN_TMP/sse.err          curl/wget stderr
-# and live-prints content deltas to stdout.
 
 # llm_kind — wire protocol for the current provider profile (openai|anthropic|mock).
 llm_kind() {
 	printf '%s' "${PN_PROVIDER_KIND:-${PONY_PROVIDER:-openai}}"
 }
 
-# llm_flavor — build-request FORMAT for the current provider.
 llm_flavor() {
 	case "$(llm_kind)" in
 		anthropic) printf 'anthropic' ;;
@@ -34,7 +17,6 @@ llm_flavor() {
 	esac
 }
 
-# llm_parser — awk parser file for the current provider.
 llm_parser() {
 	case "$(llm_kind)" in
 		anthropic) printf '%s' "$PN_AWK/sse-anthropic.awk" ;;
@@ -42,7 +24,6 @@ llm_parser() {
 	esac
 }
 
-# llm_url
 llm_url() {
 	case "$(llm_kind)" in
 		anthropic)
@@ -52,7 +33,6 @@ llm_url() {
 	esac
 }
 
-# llm_key
 llm_key() {
 	case "$(llm_kind)" in
 		anthropic) printf '%s' "${PONY_API_KEY:-${ANTHROPIC_API_KEY:-}}" ;;
@@ -60,7 +40,6 @@ llm_key() {
 	esac
 }
 
-# llm_mode_prompt — append the active-mode prompt (plan mode is read-only).
 llm_mode_prompt() {
 	case "${PONY_MODE:-build}" in
 		plan) _mpf="${PONY_PLAN_PROMPT_FILE:-$PN_HOME/prompts/plan.md}" ;;
@@ -73,7 +52,6 @@ llm_mode_prompt() {
 	fi
 }
 
-# llm_has_tool NAME — is NAME in the currently enabled tool list?
 llm_has_tool() {
 	case " ${PN_TOOLS_ENABLED:-} " in
 		*" $1 "*) return 0 ;;
@@ -124,8 +102,6 @@ llm_system_dynamic_sections() {
 	printf '</rules>\n'
 }
 
-# _agents_find_dir DIR — set PN_AGENTS_FOUND to DIR/AGENTS.md or DIR/AGENT.md
-# (AGENTS.md wins when both exist). Returns 1 when neither exists.
 _agents_find_dir() {
 	PN_AGENTS_FOUND=""
 	_afd_dir=${1:-}
@@ -201,9 +177,6 @@ agents_register_path() {
 	return 0
 }
 
-# llm_system_prompt — resolve the system prompt text. The default base file is
-# followed by dynamically generated tool/rule sections (active tools only), an
-# optional append prompt, mode instructions, skills/todos and AGENTS.md.
 llm_system_prompt() {
 	_lsp_default=0
 	if command -v system_prompt >/dev/null 2>&1; then
@@ -269,9 +242,6 @@ llm_system_prompt() {
 		_ag_seen="${_ag_seen}$_leo_file$PN_NL"
 		_lsp_agents_emit "$_leo_file"
 	}
-	# Priority (lowest to highest): global PONY_HOME, ancestor directories
-	# from filesystem root to cwd, then nearest nested files discovered by
-	# tool access. The current user prompt follows in the message list.
 	if [ -n "${PONY_HOME:-}" ] && _agents_find_dir "$PONY_HOME"; then
 		_lsp_agents_emit_once "$PN_AGENTS_FOUND"
 	fi
@@ -348,8 +318,6 @@ llm_build_request() {
 	else
 		_req_tools="$PN_TMP/tools.schemas.jsonl"
 	fi
-	# System prompt goes through a temp file: no env-size limit, no exported
-	# PN_SYS, and awk reads exact bytes without -v backslash mangling.
 	_req_sys_file="$PN_TMP/sys.txt"
 	if [ -n "${PN_REQ_SYS_FILE:-}" ]; then
 		cp "$PN_REQ_SYS_FILE" "$_req_sys_file"
@@ -363,8 +331,6 @@ llm_build_request() {
 		anthropic) _req_flavor=anthropic ;;
 		*) _req_flavor=openai ;;
 	esac
-	# Explicit output limit (one-shot override, PONY_MAX_TOKENS_OUT or the
-	# deprecated PONY_MAX_TOKENS alias) takes precedence over model params.
 	_req_max=""
 	_req_force=0
 	if [ -n "${PN_REQ_MAX_TOKENS:-}" ]; then
@@ -423,7 +389,6 @@ PN_AWK_CMD=""
 PN_AWK_CMD_SET=""
 llm_awk_cmd() {
 	[ -z "$PN_AWK_CMD_SET" ] || return 0
-	# Probe once per process in the parent shell; subshells inherit the result.
 	_lea_tmp="${PN_TMP:-/tmp}/awk.probe.$$"
 	LC_ALL=C awk --version > "$_lea_tmp" 2>&1 || :
 	_lea_ver=""
@@ -850,7 +815,6 @@ llm_stream() {
 		;;
 	esac
 
-	# normalize: parser may not create the file when there were no tool calls
 	[ -f "$PN_TMP/toolcalls.jsonl" ] || : > "$PN_TMP/toolcalls.jsonl"
 
 	# HTTP error status?
@@ -865,7 +829,6 @@ llm_stream() {
 		esac
 	fi
 
-	# did anything come back?
 	if [ ! -s "$PN_TMP/finish.txt" ] && [ ! -s "$PN_TMP/content.txt" ] \
 		&& [ ! -s "$PN_TMP/toolcalls.jsonl" ]; then
 		printf 'empty stream (no finish/content)\n' > "$PN_TMP/stream.error"

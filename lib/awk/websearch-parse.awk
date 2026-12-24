@@ -1,13 +1,4 @@
 # websearch-parse.awk — parse DuckDuckGo HTML/lite result pages.
-#
-#   -v MAX=N   maximum results (default 5)
-#
-# Reads HTML from stdin, writes readable results:
-#   1. Title
-#      URL
-#      Snippet
-# Supports result__a / result__snippet anchors (html.duckduckgo.com) and
-# result-link / result-snippet classes (lite.duckduckgo.com).
 
 function ws_hexval(h,   i, n, c, d, v) {
 	v = 0

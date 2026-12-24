@@ -1,36 +1,5 @@
-# lineedit.awk — minimal raw-mode line editor for the pony TUI.
-#
-# Pure POSIX awk + dd: reads one byte at a time from the terminal (the caller
-# puts the tty into noncanonical/no-echo mode) and draws the edit line on
-# TTY (usually /dev/tty via -v TTY=...). The accepted line is printed to
-# stdout without a trailing newline, so the shell can capture it with $(...).
-#
-# Supported keys:
-#   printable text (incl. UTF-8), Enter        accept
-#   Alt+Enter (Esc+Enter, Esc[13;2u etc.)      insert newline (multiline input)
-#   Left/Right, Home/End (Ctrl-A)              move cursor (UTF-8 aware)
-#   Up/Down                                    command history (or vertical
-#                                              movement in multiline buffers)
-#   Backspace / Delete                         delete previous / next char
-#   Ctrl-U / Ctrl-K / Ctrl-W                   kill before cursor / after / word
-#   Ctrl-C                                     cancel line (exit 130)
-#   Ctrl-D on empty line                       EOF (exit 1)
-#   Shift+Tab (Esc+[Z)                         return current buffer with
-#                                              exit 11 (mode toggle hook)
-#   Tab                                        insert two spaces
-#   Ctrl-E                                     return current buffer with
-#                                              exit 12 (external editor hook)
-#   Ctrl-R                                     return current buffer with
-#                                              exit 13 (session refresh hook)
-#   Ctrl-T                                     return current buffer with
-#                                              exit 14 (variant cycle hook)
-#   Esc+[D/C/H/F, Esc+O D/C/H/F, [1~ [3~ [4~   xterm/vt variants
-#
-# -v INITIAL=text seeds the buffer (used to preserve text across toggles).
-# -v HISTORY=file  optional history file (one command per line, last HMAX).
-# -v HMAX=n        max history entries loaded (default 500).
-# Exit: 0 line accepted, 1 EOF, 11 toggle requested, 12 editor requested,
-#       13 refresh requested, 14 variant cycle requested, 130 cancelled.
+# lineedit.awk — raw-mode line editor for the pony TUI (TTY I/O, stdout buffer).
+# Exit: 0 accept, 1 EOF, 11 toggle, 12 editor, 13 refresh, 14 variant, 130 cancel.
 
 function out(s) {
 	printf "%s", s >> TTY
@@ -51,7 +20,6 @@ function iscont(c,   b) {
 	return (b >= 128 && b < 192)
 }
 
-# byte index before the previous character when cursor is at pos
 function prevbound(pos,   i, c) {
 	i = pos
 	while (i > 0) {
@@ -62,7 +30,6 @@ function prevbound(pos,   i, c) {
 	return 0
 }
 
-# byte index after the next character when cursor is at pos
 function nextbound(pos,   i, n) {
 	n = length(buf)
 	i = pos + 1
@@ -90,7 +57,6 @@ function utf8_width_at(s, i,   n, b, b2, b3, b4, cp) {
 	if (b < 224) return 1
 	if (b < 240) {
 		if (i + 2 > n) return 1
-		# BMP emoji/symbols such as U+2600..U+27BF are ambiguous; keep 1.
 		return 1
 	}
 	if (i + 3 > n) return 1
@@ -113,9 +79,6 @@ function char_width(s,   i, n, cnt) {
 	return cnt
 }
 
-# scan_layout S UPTO — compute terminal row/column after S[1..UPTO] using
-# COLS cells per row and PROMPT_W visible prompt cells. Sets SCAN_ROW/SCAN_COL
-# (visual screen coordinates) and SCAN_LROW/SCAN_LCOL (logical line/column).
 function scan_layout(s, upto,   i, n, c, w, row, col, lrow, lcol) {
 	row = 0
 	col = PROMPT_W
@@ -155,8 +118,6 @@ function total_rows() {
 	return SCAN_ROW + 1
 }
 
-# compute cursor visual/logical position on screen; sets CUR_ROW/CUR_COL and
-# CUR_LROW/CUR_LCOL. Row 0 starts after PROMPT_W visible prompt cells.
 function cursor_pos() {
 	scan_layout(buf, cur)
 	CUR_ROW = SCAN_ROW
@@ -165,7 +126,6 @@ function cursor_pos() {
 	CUR_LCOL = SCAN_LCOL
 }
 
-# clear the whole edit area (from the top row of the last drawing)
 function clear_area() {
 	out("\r")
 	if (VIS_ROW > 0) out("\033[" VIS_ROW "A")
@@ -211,7 +171,6 @@ function moveright() {
 	if (cur < length(buf)) cur = nextbound(cur)
 }
 
-# byte range [LB_START, LB_END] of logical line `target` (0-based)
 function line_bounds(target,   i, n, row, ls, c) {
 	n = length(buf)
 	row = 0
@@ -231,7 +190,6 @@ function line_bounds(target,   i, n, row, ls, c) {
 	return 0
 }
 
-# move cursor up/down between logical lines, preserving text column
 function move_vertical(dir,   trow, tcol, p, col) {
 	cursor_pos()
 	tcol = CUR_LCOL
@@ -247,8 +205,6 @@ function move_vertical(dir,   trow, tcol, p, col) {
 	cur = p
 }
 
-# history navigation: H[1..HN] loaded from HISTORY; HIDX == HN+1 means the
-# current unsaved input (SAVED). HIST_NAV tracks whether Up/Down is browsing.
 function hist_load(   line, n, i) {
 	HN = 0
 	if (HISTORY == "") return
@@ -292,7 +248,6 @@ function history_down(   ) {
 }
 
 function killword(   i, c) {
-	# skip spaces before cursor, then non-spaces
 	i = cur
 	while (i > 0) {
 		c = substr(buf, i, 1)
@@ -327,7 +282,6 @@ function readutf8(   b, v, need, i, ch) {
 function readesc(   c1, seq, i, c2) {
 	if (!readbyte()) return
 	c1 = RB
-	# Alt+Enter: ESC followed by CR or LF (getline strips LF -> c1 == "")
 	if (c1 == "\r" || c1 == "") { insert("\n"); return }
 	if (c1 != "[" && c1 != "O") return
 	seq = ""
@@ -338,7 +292,6 @@ function readesc(   c1, seq, i, c2) {
 		if (c2 ~ /[A-Za-z~]/) break
 	}
 	if (c1 == "[" && (seq == "Z" || seq ~ /Z$/)) {
-		# Shift+Tab (xterm sends ESC [ Z, some terminals ESC [ 1 ; 2 Z)
 		clear_area()
 		printf "%s", buf
 		exit 11
@@ -442,9 +395,7 @@ BEGIN {
 		} else if (c == "\027") {             # Ctrl-W
 			killword()
 		} else if (c == "\014") {             # Ctrl-L
-			# redraw below
 		} else if (ORD[c] < 32) {
-			# other control chars: ignore
 		} else {
 			readutf8()
 			insert(RBCH)

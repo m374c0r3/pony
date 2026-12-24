@@ -1,11 +1,4 @@
 # read.awk — line-numbered, bounded read output with UTF-8-safe byte cap.
-#
-#   -v S=first_line -v E=max_lines(0=unlimited) -v MAX=byte_cap -v TOTAL=size
-#   argv[1]  file to read
-#
-# Prints lines S..S+E-1 prefixed with "%6d| " while keeping at most MAX bytes
-# of output; never splits a UTF-8 sequence at the cap. Appends a truncation
-# notice when TOTAL exceeds MAX.
 
 BEGIN {
 	for (i = 1; i < 256; i++) ORD[sprintf("%c", i)] = i

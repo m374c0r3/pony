@@ -1,15 +1,4 @@
 # session-meta.awk — rewrite fields of a session meta header.
-# Requires jsonlib.awk as the first -f program.
-#
-# Single field:
-#   -v KEY=name       title | goal | goal_status | goal_rounds | goal_reason
-#   -v VALFILE=path   file with the decoded (unescaped) new value
-# Batch (one atomic rewrite for several fields):
-#   -v MANIFEST=path  lines key<TAB>valfile
-#
-# Reads the header JSON object on stdin and prints it with the fields replaced
-# (or appended when absent). Strings are JSON-escaped; goal_rounds is numeric.
-# The caller is responsible for keeping the remaining session lines.
 
 function readfile(path,   line, out, first) {
 	out = ""

@@ -1,21 +1,4 @@
 # patch-apply.awk — apply an opencode/apply_patch-style multi-file patch.
-#
-#   -v PATCHFILE=file  patch text
-#   -v OUTDIR=dir      directory for staged output files (created by caller)
-#   -v MANIFEST=file   receives lines: W<TAB>path<TAB>tmpfile or D<TAB>path
-#
-# Supported operations:
-#   *** Begin Patch / *** End Patch
-#   *** Add File: PATH          (+ prefixed content lines)
-#   *** Delete File: PATH
-#   *** Update File: PATH       (optional *** Move to: NEWPATH, then hunks)
-#       @@ [context]            hunk header (context text ignored)
-#         context line         starts with a space
-#       - removed line         starts with '-'
-#       + added line           starts with '+'
-#
-# All operations are validated in memory before any staged output is written;
-# a failed patch changes nothing. Requires no external patch utility.
 
 function fail(msg) {
 	printf "patch: %s\n", msg > "/dev/stderr"
@@ -52,7 +35,6 @@ function load_file(path,   r, line, n, sz) {
 }
 
 function set_content(path,   i) {
-	# content is currently in TMPL[1..TMPN]
 	FN[path] = TMPN
 	for (i = 1; i <= TMPN; i++) FL[path, i] = TMPL[i]
 	EX[path] = 1
@@ -77,7 +59,6 @@ function apply_hunk(path, oldn, newn,   n, i, j, p, k, found, a, b, T) {
 		if (ok) { found = p; break }
 	}
 	if (!found) fail("hunk does not match " path)
-	# copy prefix (1..found-1), new lines, suffix (found+oldn..n)
 	TMPN = 0
 	for (i = 1; i < found; i++) TMPL[++TMPN] = FL[path, i]
 	for (i = 1; i <= newn; i++) TMPL[++TMPN] = NEW[i]
@@ -176,7 +157,6 @@ BEGIN {
 			}
 			if (move != "" && move != path) {
 				load_file(move)
-				# copy final content of path to move
 				TMPN = FN[path]
 				for (k = 1; k <= TMPN; k++) TMPL[k] = FL[path, k]
 				set_content(move)
@@ -197,7 +177,6 @@ BEGIN {
 	if (!found_end) fail("missing '*** End Patch'")
 	if (nops == 0) fail("empty patch")
 
-	# summary to stdout
 	for (o = 1; o <= nops; o++) print OPS[o]
 	printf "" > MANIFEST
 	close(MANIFEST)

@@ -1,8 +1,4 @@
 # skills-list.awk — format sorted skill rows for /skills and --list-skills.
-# Requires jsonlib.awk as the first -f program.
-#
-# Input: id<TAB>name<TAB>description<TAB>path (already sorted)
-# Output: index | id | name | description(30 chars max) | path
 
 BEGIN {
 	n = 0

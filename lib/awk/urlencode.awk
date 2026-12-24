@@ -1,5 +1,4 @@
 # urlencode.awk — percent-encode stdin for use in a URL query string.
-# Reads all stdin (newlines become %0A) and prints the encoded text.
 
 BEGIN {
 	for (i = 0; i < 256; i++) ORD[sprintf("%c", i)] = i

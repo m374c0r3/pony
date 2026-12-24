@@ -1,13 +1,4 @@
 # session-list.awk — extract session list columns in one pass.
-# Requires jsonlib.awk as the first -f program.
-#
-#   -v WIDTH=n   preview width (default 60)
-#   -v PAD=n     pad preview to n characters (0 = no padding)
-#   argv[1]      session JSONL file
-#
-# Output: cwd <US> normalized-created <US> message_count <US> title/preview
-# (sanitized single-line, UTF-8-truncated). Title comes from meta.title, with
-# fallback to the first non-compaction user message for old sessions.
 
 function u8len(s,   i, n, c, cnt) {
 	cnt = 0

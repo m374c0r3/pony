@@ -1,21 +1,4 @@
 # jsonlib.awk — minimal JSON helpers for pony (POSIX awk, no extensions).
-# Concatenate before other programs:  awk -f jsonlib.awk -f myprog.awk
-#
-# Functions:
-#   jesc(s)               escape string body (no surrounding quotes)
-#   junescape(s)          decode escaped string body (\uXXXX, surrogates, utf8 out)
-#   jgetstr(s, key)       first "key":"value" string, decoded; "" if absent/not a string
-#   jgetstrp(s, key)      like jgetstr but returns 1/0 (string present); value in G_VAL
-#   jgetnum(s, key)       number value; -1 if absent
-#   jsubobj(s, key)       raw {...} object text for key (incl. braces); "" if not object
-#   jgetarr(s, key)       raw [...] array text (incl. brackets); "" if not array
-#   jarr_objs(arr)        fill global JO[1..n] with top-level {...} objects; return n
-#   jcompact(s)           remove whitespace outside JSON strings (one-line JSON)
-#   jutf8_trunc(s, max)   truncate to max Unicode code points (UTF-8 safe,
-#                         byte-oriented under LC_ALL=C)
-#
-# Note: key lookup finds the FIRST occurrence of "key" — fine for the flat /
-# delta-shaped payloads the harness deals with (tool call fragments, usage, etc).
 
 BEGIN {
 	for (_i = 1; _i < 256; _i++) JORD[sprintf("%c", _i)] = _i
@@ -99,9 +82,6 @@ function junescape(s,   out, i, n, c, d, cp, hi) {
 	return out
 }
 
-# internal: skip whitespace, expect ':', skip whitespace; sets _skipcolon_i
-# past colon+ws, returns 1 when reached. Keeps searching past false matches
-# where "key" appears as a VALUE (e.g. "type":"function") instead of a key.
 function _skipcolon(s, key,   pat, n, p, i, c, off) {
 	pat = "\"" key "\""
 	n = length(s)
@@ -144,7 +124,6 @@ function jgetstr(s, key) {
 	return ""
 }
 
-# jgetbool(s, key) — boolean value: 1 for true/1, 0 for false/0, -1 if absent.
 function jgetbool(s, key,   i, c) {
 	if (!_skipcolon(s, key)) return -1
 	i = _skipcolon_i
@@ -390,7 +369,6 @@ function jtop_pairs(s,   i, n, c, nd, ks, key, val, start, depth, instr, esc, op
 	return nd
 }
 
-# jcompact(s) — strip whitespace outside string literals.
 function jcompact(s,   out, i, n, c, instr, esc) {
 	out = ""
 	instr = 0

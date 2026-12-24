@@ -1,9 +1,4 @@
 # session.sh — JSONL session persistence (pi-style).
-#
-# Format: line 1 = header {"type":"meta",...}; following lines = messages in
-# OpenAI shape (user / assistant / tool). The live conversation is
-# $PN_TMP/messages.jsonl; every msg_append() also appends to the session file
-# so sessions survive crashes and can be resumed.
 
 # session_pid_unregister / session_pid_register — track the running pony
 # process for a session so session_interrupt can signal it.
@@ -48,8 +43,6 @@ session_init() {
 		pn_die "cannot create sessions dir: $PONY_SESSIONS_DIR"
 }
 
-# session_alloc_name — pick a free random 6-character [a-z0-9] session name;
-# sets PN_SESSION_NAME and PN_SESSION_FILE.
 session_alloc_name() {
 	_san_try=0
 	while :; do
@@ -160,13 +153,10 @@ _session_meta_set_file() {
 	_session_meta_set "$1" "$2" "$3"
 }
 
-# session_meta_set KEY VALUE — update the active session's meta header.
 session_meta_set() {
 	_session_meta_set_file "${PN_SESSION_FILE:-}" "$1" "$2"
 }
 
-# session_sync_runtime_meta — mirror the active model/provider/variant into
-# the session header (only when the header actually changes).
 session_sync_runtime_meta() {
 	[ -n "${PN_SESSION_FILE:-}" ] && [ -f "$PN_SESSION_FILE" ] || return 0
 	json_bind_first "$PN_SESSION_FILE" _ssm_model model s _ssm_prov provider s _ssm_var variant s
@@ -195,8 +185,6 @@ session_render_file() {
 	fi
 }
 
-# _session_title_refresh — sync exported PONY_TITLE from the session header
-# (falling back to the automatic first-prompt preview for old sessions).
 _session_title_refresh() {
 	if [ "$#" -ge 1 ]; then
 		PONY_TITLE=$1
@@ -289,8 +277,6 @@ _session_refresh_note() {
 	fi
 }
 
-# session_refresh — reload the active session from disk (picks up changes made
-# by another terminal) and show messages added since the local last state.
 session_refresh() {
 	if [ -z "${PN_SESSION_FILE:-}" ]; then
 		pn_warn "refresh: no active session file"
@@ -319,8 +305,6 @@ session_refresh() {
 	return 0
 }
 
-# session_follow — follow a session file and print messages appended by other
-# terminals (read-only watch mode; used by --follow).
 session_follow() {
 	[ -n "${PN_SESSION_FILE:-}" ] && [ -f "$PN_SESSION_FILE" ] || {
 		pn_warn "follow: no session file"
@@ -334,7 +318,6 @@ session_follow() {
 		pn_file_lines "$PN_SESSION_FILE"; _sf_disk=$((PN_LINES - 1))
 		[ "$_sf_disk" -lt 0 ] && _sf_disk=0
 		if [ "$_sf_disk" -lt "$_sf_seen" ]; then
-			# session was rewritten/compacted or cleared; reload below
 			_sf_seen=0
 			: > "$PN_TMP/messages.jsonl"
 			compact_reset
@@ -367,8 +350,6 @@ session_preview() {
 	printf '%s' "$_out"
 }
 
-# session_by_index N — session basename of the N-th line of the full
-# session_list (1-based, newest first).
 session_by_index() {
 	case "${1:-}" in '' | *[!0-9]* | 0) return 1 ;; esac
 	_bi_name=$(ls -1t "$PONY_SESSIONS_DIR"/*.output.jsonl 2>/dev/null | \
@@ -402,12 +383,10 @@ session_resolve_path() {
 			return 1
 			;;
 	esac
-	# exact file name wins over numeric index (ids can be all digits)
 	if [ -f "$PONY_SESSIONS_DIR/$_srp_id.output.jsonl" ]; then
 		printf '%s' "$PONY_SESSIONS_DIR/$_srp_id.output.jsonl"
 		return 0
 	fi
-	# numeric argument: try list index (keyboard-only selection)
 	case "$_srp_id" in
 		'' | *[!0-9]*) ;;
 		*)
@@ -485,7 +464,6 @@ session_resume() {
 	tail -n +2 "$PN_SESSION_FILE" > "$PN_TMP/messages.jsonl"
 	compact_reset
 	_session_title_refresh "$_rs_title"
-	# restore goal/todos from the already-parsed header (no extra reads)
 	PN_GOAL=$_rs_goal
 	PN_GOAL_STATUS=$_rs_goal_status
 	PN_GOAL_REASON=$_rs_goal_reason
@@ -506,9 +484,6 @@ session_resume() {
 	return 0
 }
 
-# session_delete ID — delete a session file by exact id, list index or
-# "latest". Prints the deleted session name. When the active session is
-# deleted, a fresh session is started so the UI stays consistent.
 session_delete() {
 	_sd_id=$1
 	if ! _sd_file=$(session_resolve_path "$_sd_id"); then
@@ -572,8 +547,6 @@ $(ls -1t "$PONY_SESSIONS_DIR"/*.output.jsonl 2>/dev/null)
 EOF
 }
 
-# session_revert [N] — remove the last N messages (default 1) from live state
-# and the persisted session, keeping the session header.
 session_revert() {
 	_rv_n=${1:-1}
 	case "$_rv_n" in '' | *[!0-9]*) pn_warn "revert: invalid count: $_rv_n"; return 1 ;; esac
@@ -598,7 +571,6 @@ session_revert() {
 	return 0
 }
 
-# session_clear — drop conversation history, keep the session header.
 session_clear() {
 	: > "$PN_TMP/messages.jsonl"
 	[ -n "${PN_SESSION_FILE:-}" ] && session_ensure_file || :
@@ -684,8 +656,6 @@ session_import() {
 	return 0
 }
 
-# session_title_by_id ID TITLE — set title of session ID (id/index/latest),
-# independent of the active session. TITLE="" resets to the automatic title.
 session_title_by_id() {
 	_sti_id=$1
 	_sti_title=$2
@@ -757,7 +727,6 @@ msg_append() {
 	fi
 }
 
-# msg_count_set — set PN_MSG_COUNT to the number of live messages (no subshell).
 msg_count_set() {
 	if [ -f "$PN_TMP/messages.jsonl" ]; then
 		pn_file_lines "$PN_TMP/messages.jsonl"
@@ -767,7 +736,6 @@ msg_count_set() {
 	fi
 }
 
-# msg_count
 msg_count() {
 	msg_count_set
 	printf '%s' "$PN_MSG_COUNT"

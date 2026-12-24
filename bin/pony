@@ -1,8 +1,5 @@
 #!/bin/sh
-# pony — a POSIX-shell coding agent harness (pi-like).
-#
-#   agent loop + tools + JSONL sessions + TUI, configured via source/include.
-#   Requires: sh (POSIX), awk, curl or wget. Nothing else.
+# pony — a POSIX-shell general-purpose agent harness.
 
 # Reset an inherited ignored SIGINT (POSIX async `cmd &` children otherwise
 # cannot trap Ctrl-C / kill -INT sent to PONY_PID).
@@ -32,14 +29,13 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.56.5"
+PN_VERSION="0.56.6"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
 	--version) printf 'pony %s\n' "$PN_VERSION"; exit 0 ;;
 esac
 
-# ---------------------------------------------------------------------------
 # locate PN_HOME (follow symlinks, like readlink -f, portably)
 
 pn_resolve_home() {
@@ -93,12 +89,9 @@ for _f in util json config registry media tools skills mode llm session compact 
 	. "$PN_LIB/$_f.sh"
 done
 
-# ---------------------------------------------------------------------------
-# CLI
-
 usage() {
 	cat <<EOF
-pony $PN_VERSION — POSIX shell coding agent harness
+pony $PN_VERSION — POSIX shell general-purpose agent harness
 
 usage: pony [options]
        pony --send <session_id/index> [event_json]
@@ -323,9 +316,6 @@ while [ $# -gt 0 ]; do
 	esac
 done
 
-# ---------------------------------------------------------------------------
-# state dir
-
 PN_TMP=$(mktemp -d "${TMPDIR:-/tmp}/pony.XXXXXX") || \
 	pn_die "mktemp failed"
 : > "$PN_TMP/toolreg"
@@ -345,9 +335,6 @@ PN_SIGNAL_USR1=0
 PN_SIGNAL_USR2=0
 trap 'PN_SIGNAL_USR1=1; : > "$PN_TMP/sig.usr1"; PN_POLL_WAKE=1; [ -n "${PN_POLL_PID:-}" ] && kill "$PN_POLL_PID" 2>/dev/null' USR1
 trap 'if [ -f "$PN_TMP/sse.done" ]; then :; else PN_SIGNAL_USR2=1; : > "$PN_TMP/sig.usr2"; fi; PN_POLL_WAKE=1; [ -n "${PN_POLL_PID:-}" ] && kill "$PN_POLL_PID" 2>/dev/null' USR2
-
-# ---------------------------------------------------------------------------
-# config
 
 config_load
 pn_input_init
@@ -369,9 +356,6 @@ if [ -n "${PN_EXEC_SET:-}" ]; then
 	"${PONY_EXEC_SHELL:-/bin/sh}" -c "$PN_EXEC_CMD"
 	exit $?
 fi
-
-# ---------------------------------------------------------------------------
-# subcommands / modes
 
 if [ -n "${PN_DO_INIT:-}" ]; then
 	# All dirs under the unified PONY_HOME are private (700); config, registry
@@ -551,9 +535,6 @@ if [ -n "${PN_PROMPT_SET:-}" ]; then
 	fi
 fi
 
-# ---------------------------------------------------------------------------
-# session
-
 if [ -n "${PN_FOLLOW_SET:-}" ]; then
 	[ -n "$PN_SESSION_ARG" ] || PN_SESSION_ARG=latest
 	session_resume "$PN_SESSION_ARG" || exit 1
@@ -606,9 +587,6 @@ if [ -n "${PN_BTW_ARG:-}" ]; then
 	exit $?
 fi
 
-# ---------------------------------------------------------------------------
-# prompt: -p <text|-> ('-' reads stdin)
-
 if [ -n "${PN_PROMPT_SET:-}" ]; then
 	if [ "${PONY_MODE:-build}" = btw ]; then
 		tui_btw "$PN_PROMPT"
@@ -619,9 +597,6 @@ if [ -n "${PN_PROMPT_SET:-}" ]; then
 	agent_turn
 	exit $?
 fi
-
-# ---------------------------------------------------------------------------
-# interactive
 
 if [ ! -t 0 ]; then
 	pn_die "no prompt: stdin is not a tty (use -p <text|-> or run in a terminal)"

@@ -1,6 +1,4 @@
 # html2text.awk — small HTML-to-text/markdown-ish converter (KISS).
-# Strips scripts/styles, converts links, block tags and common entities.
-# Reads HTML from stdin and prints readable text.
 
 function utf8_enc(cp) {
 	if (cp < 128) return sprintf("%c", cp)

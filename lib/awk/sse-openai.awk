@@ -1,19 +1,4 @@
 # sse-openai.awk — parse an OpenAI-compatible SSE stream (chat/completions).
-# Requires jsonlib.awk as the first -f program.
-#
-#   -v OUT_CONTENT=file   accumulated assistant text (raw, unescaped)
-#   -v OUT_THINK=file     accumulated reasoning/thinking text (reasoning_content,
-#                         reasoning or thinking deltas)
-#   -v OUT_TOOLS=file     completed tool calls, one JSON object per line:
-#                         {"id":..,"name":..,"arguments":"<json text>"}
-#   -v OUT_FINISH=file    last finish_reason
-#   -v OUT_USAGE=file     last usage object (raw JSON)
-#   -v OUT_RAW=file       every data: payload (for debugging / error inspection)
-#   -v LIVE=1             also print content deltas to stdout as they arrive
-#   -v RAWOUT=1           echo every raw stream line verbatim to stdout
-#   -v THINK_OPEN/CLOSE   optional ANSI open/close for live thinking output
-#
-# Input: the raw SSE stream on stdin (curl -N | awk ...).
 
 function thinking_delta(c) {
 	if (c == "") return
@@ -78,9 +63,6 @@ function emit(s) {
 		o = JO[i]
 		idx = jgetnum(o, "index")
 		if (idx < 0) idx = TC_N + 1
-		# Track the index independently of id/name: some servers send the id
-		# in a later chunk, and reordering/duplicating the call would break
-		# tool_call/tool_result pairing.
 		if (!(idx in TC_SEEN)) { TC_SEEN[idx] = 1; TC_ORDER[++TC_N] = idx }
 		id = jgetstr(o, "id")
 		if (id != "") TC_ID[idx] = id
@@ -100,8 +82,6 @@ function flush() {
 	if (FINISH != "" && OUT_FINISH != "") { print FINISH >> OUT_FINISH; close(OUT_FINISH) }
 	if (USAGE != "" && OUT_USAGE != "")  { print USAGE >> OUT_USAGE;  close(OUT_USAGE) }
 	if (OUT_TOOLS != "") {
-		# Sort by tool-call index so calls reach the conversation in order
-		# even when chunks arrive interleaved/out of order.
 		for (i = 1; i <= TC_N; i++)
 			for (j = i + 1; j <= TC_N; j++)
 				if (TC_ORDER[j] + 0 < TC_ORDER[i] + 0) {
@@ -132,7 +112,6 @@ function flush() {
 	}
 }
 
-# raw mode: echo the untouched input line immediately
 {
 	if (RAWOUT != 0) {
 		print

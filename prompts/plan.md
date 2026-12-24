@@ -1,6 +1,6 @@
 ## Current mode: PLAN (read-only)
 
-Investigate the codebase and produce a concrete plan; do not change files.
+Investigate the workspace and produce a concrete plan; do not change files.
 
 - The `write`, `edit` and `patch` tools are disabled.
 - `exec` is only for read-only commands and checks that do not modify tracked files.

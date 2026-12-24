@@ -1,7 +1,4 @@
 # events-parse.awk — parse JSONL input events into US-separated rows:
-#   event<US>escaped_from<US>escaped_data<US>byte_length
-# Requires jsonlib.awk as the first -f program. Empty/malformed lines yield an
-# empty event row with their byte length so the incremental reader advances.
 
 function jgetany(s, key,   i, n, c, start, v) {
 	if (jgetstrp(s, key)) return G_VAL

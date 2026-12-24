@@ -1,16 +1,4 @@
 # compact-cut.awk — decide how many leading messages to compact away.
-# Requires jsonlib.awk as the first -f program.
-#
-#   -v KEEP_TOKENS=n   approximate size of the recent tail kept verbatim
-#   argv[1]            messages JSONL file
-#
-# Output: one integer CUT — messages 1..CUT get summarized, CUT+1..N are kept.
-# The kept suffix always starts at a user or assistant message, never at a
-# tool result (a tool_result without its preceding tool_call would corrupt the
-# request, especially for Anthropic).
-#
-# Token estimate is chars/4 (digits/JSON/punctuation included); deliberately
-# conservative, same heuristic pi uses.
 
 {
 	__n++

@@ -1,18 +1,4 @@
 # session-search.awk — search a list of session files for query words.
-# Requires jsonlib.awk as the first -f program.
-#
-#   -v QUERY=words     space-separated words (any word matches)
-#   -v LISTFILE=file   file with one session path per line
-#   -v SCOPE=project|all
-#   -v CWD=dir         current project directory (for project scope)
-#   -v DIR=dir         optional directory prefix filter
-#   -v SID=prefix      optional session id prefix filter
-#   -v MAXBYTES=n      skip larger session files
-#   -v MAXMSG=n        maximum messages scanned per file
-#
-# Output: one line per matching message:
-#   SID<TAB>index<TAB>hits<TAB>title<TAB>snippet
-# index is the 1-based message number (session line minus header).
 
 function clean(s, max,   t) {
 	t = s
@@ -56,7 +42,6 @@ function process_file(path,   line, size, n, role, content, low, hits, firstpos,
 			if (DIR != "") {
 				if (cwd != DIR && substr(cwd, 1, length(DIR) + 1) != DIR "/") { close(path); return }
 			}
-			# title hits are reported with index 0 (beyond message numbers)
 			if (title != "") {
 				tlow = jutf8_lower(title)
 				th = 0

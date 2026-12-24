@@ -1,15 +1,4 @@
 # goal-verdict.awk — parse the goal reviewer reply.
-# Requires jsonlib.awk? no, plain awk.
-#
-#   -v OUT_V=file     receives the verdict (done|continue|blocked|paused)
-#   -v OUT_R=file     receives the reason line (may be empty)
-#   -v OUT_N=file     receives the next-step line (may be empty)
-#
-# Accepts lines like:
-#   VERDICT: done
-#   **VERDICT:** continue
-# Missing/unknown verdict -> "blocked" with an explanatory reason, so the
-# goal loop never spins on an unparseable review.
 
 function clean(line) {
 	gsub(/\r/, "", line)

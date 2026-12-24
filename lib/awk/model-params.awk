@@ -1,24 +1,7 @@
 # model-params.awk — merge model settings/body and active variant settings/body
-# into one JSON object of request-body parameters.
-# Requires jsonlib.awk as the first -f program.
-#
-#   -v TUNE=path       modeltune.tsv: model<TAB>variant<TAB>kind<TAB>json
-#   -v MODEL=name      active model alias
-#   -v VARIANT=name    active variant (empty = none)
-#   -v FORMAT=openai|anthropic
-#
-# Order (later overrides earlier): model settings, model body, variant
-# settings, variant body. OpenCode-style camelCase setting names are mapped to
-# wire names; unknown keys pass through as-is. Supported optional sampling /
-# generation parameters: temperature, top_p/topP, top_k/topK, min_p/minP,
-# seed, max_tokens/maxTokens/maxOutputTokens, max_completion_tokens/
-# maxCompletionTokens (mapped to max_tokens for anthropic), frequencyPenalty,
-# presencePenalty, stopSequences, reasoningEffort, reasoningSummary,
-# textVerbosity, include, thinking (budgetTokens -> budget_tokens).
 
 function mapkey(k,   f) {
 	f = tolower(k)
-	# OpenCode-style camelCase options -> wire names
 	if (f == "reasoningeffort") return "reasoning_effort"
 	if (f == "reasoningsummary") return "reasoning_summary"
 	if (f == "textverbosity") return "verbosity"
@@ -36,7 +19,6 @@ function mapkey(k,   f) {
 
 function put(k, v) {
 	if (k == "" || k == "model" || k == "messages" || k == "stream" || k == "tools" || k == "system") return
-	# Anthropic accepts only max_tokens (not max_completion_tokens)
 	if (FORMAT == "anthropic" && k == "max_completion_tokens") k = "max_tokens"
 	if (!(k in OUT)) ORDER[++ON] = k
 	OUT[k] = v
@@ -66,8 +48,6 @@ BEGIN {
 	close(TUNE)
 
 	ON = 0
-	# pass 1: model settings, pass 2: model body,
-	# pass 3: variant settings, pass 4: variant body
 	for (pass = 1; pass <= 4; pass++) {
 		for (i = 1; i <= nl; i++) {
 			nf = split(L[i], f, "\t")

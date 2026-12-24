@@ -1,8 +1,8 @@
 # 🦄 pony
 
-**A tiny, portable coding-agent harness written in pure POSIX sh + AWK.**
+**A tiny, portable general-purpose agent harness written in pure POSIX sh + AWK.**
 
-`pony` is a complete terminal coding agent in under 1 MB: an agent loop,
+`pony` is a complete terminal agent in under 1 MB: an agent loop,
 streaming OpenAI-compatible and Anthropic APIs, native tool calling, JSONL
 sessions, a UTF-8-aware line-oriented TUI, build/plan/btw modes, context
 compaction, `/goal`, background jobs, secrets, session search, and extensible
@@ -238,9 +238,9 @@ pony --no-session-output -q ...  ephemeral run
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.56.5, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.56.6, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.56.5 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.56.6 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
 | CLI startup median | **2.6 ms** | 132.3 ms | 49.8 ms |
 | CLI startup RSS | **1.6 MB** | 102.8 MB | 98.7 MB |

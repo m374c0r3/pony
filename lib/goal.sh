@@ -1,12 +1,4 @@
 # goal.sh — session-scoped /goal mode (opencode-style).
-#
-# A goal is an objective stored in the session header (meta.goal,
-# meta.goal_status, meta.goal_rounds, meta.goal_reason), so it survives
-# resume and export/import. The agent works in rounds; after each round a
-# reviewer call (same model, no tools, prompts/goal-judge.md) returns
-# done | continue | blocked | paused. continue starts another round with the
-# reviewer's next step until done, blocked, paused, Ctrl-C, a turn limit,
-# or PONY_GOAL_MAX_ROUNDS is reached.
 
 goal_load() {
 	PN_GOAL=""
@@ -34,7 +26,6 @@ goal_save() {
 		goal_reason "${PN_GOAL_REASON:-}"
 }
 
-# goal_show — print the current goal state.
 goal_show() {
 	if [ -z "${PN_GOAL:-}" ]; then
 		printf 'goal: none\n'
@@ -47,7 +38,6 @@ goal_show() {
 	return 0
 }
 
-# goal_set OBJECTIVE — store a new active goal (replaces the old one).
 goal_set() {
 	_g_obj=$1
 	case "$_g_obj" in
@@ -94,8 +84,6 @@ goal_clear() {
 	return 0
 }
 
-# goal_review — ask the model to judge progress; fills PN_GOAL_STATUS,
-# PN_GOAL_REASON, PN_GOAL_NEXT and saves them.
 goal_review() {
 	{
 		printf 'GOAL:\n%s\n\n<conversation>\n' "$PN_GOAL"
@@ -155,7 +143,6 @@ goal_kickoff() {
 	agent_user_message "$_gk"
 }
 
-# goal_resume — resume a paused/blocked goal with a fresh round budget.
 goal_resume() {
 	if [ -z "${PN_GOAL:-}" ]; then
 		pn_warn "goal: no goal to resume"
@@ -179,7 +166,6 @@ goal_resume() {
 	return $?
 }
 
-# goal_run — run agent rounds and reviewer checks until the goal settles.
 goal_run() {
 	_gmax="${PONY_GOAL_MAX_ROUNDS:-50}"
 	case "$_gmax" in '' | *[!0-9]* | 0) _gmax=50 ;; esac
@@ -245,14 +231,12 @@ Next step: ${PN_GOAL_NEXT:-—}"
 	return 0
 }
 
-# goal_start OBJECTIVE — set a goal, send the kickoff prompt and run rounds.
 goal_start() {
 	goal_set "$1" || return 1
 	goal_kickoff
 	goal_run
 }
 
-# goal_command ARG — TUI /goal dispatcher (show | pause | resume | clear).
 goal_command() {
 	_gc_arg=$1
 	_gc_lc=$(printf '%s' "$_gc_arg" | tr 'A-Z' 'a-z')

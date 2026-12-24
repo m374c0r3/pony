@@ -1,11 +1,4 @@
 # session-import.awk — normalize an exported/JSONL session into JSONL.
-# Requires jsonlib.awk as the first -f program.
-#
-#   -v INFILE=path     file to import (exported single JSON object or JSONL)
-#   -v NEWCWD=dir      if non-empty, override meta.cwd on import
-#
-# Output: one meta header line followed by one JSON message per line.
-# Exits non-zero with a message on stderr for invalid input.
 
 function fail(msg) {
 	printf "pony: import: %s\n", msg > "/dev/stderr"

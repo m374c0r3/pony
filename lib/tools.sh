@@ -4,23 +4,8 @@ if ! command -v media_mime_of >/dev/null 2>&1 && [ -n "${PN_AWK:-}" ]; then
 fi
 
 # tools.sh — tool registry + builtin tool implementations.
-#
-# Contract: every tool is a shell function `tool_<name>` that reads the call
-# arguments (JSON object) from STDIN and writes the result to STDOUT; exit
-# code 0 = ok. Extensions register schemas with:
-#
-#   tool_register NAME "description" '{"type":"object",...}'
-#
-# Registry lives in $PN_TMP/toolreg as TSV: name <tab> desc <tab> params-json
-# (single-line JSON). Builtin tools are appended by tools_init(); extensions
-# may register before or after (config_load runs extensions, then tools_init).
-# Dispatch is by function name, so an extension can even override a builtin.
-#
-# Parallel execution: agent_run_tools launches ordinary tools concurrently and
-# exports a per-call work directory as PN_TOOL_TMP (args/result/rc/ms files).
-# Builtin tools store scratch files under ${PN_TOOL_TMP:-$PN_TMP}; extension
-# tools that need temp files should do the same. The `pony` runtime tool runs
-# inline in the main shell so config/model/mode changes persist across the turn.
+# Contract: tool_<name> ARGS_JSON reads stdin, writes stdout, exit 0 = ok;
+# registry is TSV in $PN_TMP/toolreg; parallel tools get PN_TOOL_TMP; pony/globals run inline.
 
 # PN_CAP_AWK — drain stdin, keep at most `max` bytes without splitting a
 # UTF-8 character at the cap boundary.
@@ -90,7 +75,6 @@ tool_register() {
 	PN_TOOLS_REV=$((${PN_TOOLS_REV:-0} + 1))
 }
 
-# tool_enabled NAME
 tool_enabled() {
 	case " $PN_TOOLS_ENABLED " in
 		*" $1 "*) return 0 ;;
@@ -98,7 +82,6 @@ tool_enabled() {
 	esac
 }
 
-# tool_names — space-separated enabled tool names.
 tool_names() { printf '%s' "$PN_TOOLS_ENABLED"; }
 
 # tools_schemas_file — regenerate $PN_TMP/tools.schemas.jsonl from the registry.
@@ -130,13 +113,9 @@ tool_invoke() {
 	fi
 }
 
-# _tool_agents_path PATH — register nested AGENTS.md/AGENT.md for a tool path.
 _tool_agents_path() {
 	command -v agents_register_path >/dev/null 2>&1 && agents_register_path "$1" || :
 }
-
-# ---------------------------------------------------------------------------
-# builtins
 
 tools_register_builtins() {
 	tool_register read \
@@ -255,13 +234,11 @@ tools_finalize() {
 	pn_debug "tools: $PN_TOOLS_ENABLED"
 }
 
-# tools_init — standalone initialization helper (builtins + selection).
 tools_init() {
 	tools_register_builtins
 	tools_finalize
 }
 
-# tool_read — line-numbered content, offset/limit, size cap.
 tool_read() {
 	_a=$1
 	json_bind "$_a" _p path s _o offset n _l limit n
@@ -445,8 +422,6 @@ tool_exec() {
 			if [ $((PN_NOW_MS - _t0)) -ge "$_tms" ]; then
 				_out="$_jobdir/out"
 				[ -f "$_out" ] || : > "$_out"
-				# Scrub a private copy: the job may still be appending to
-				# $_out, and replacing that file in place would lose output.
 				_scrub_out="${PN_TOOL_TMP:-$PN_TMP}/exec_timeout_out"
 				cp "$_out" "$_scrub_out" 2>/dev/null || : > "$_scrub_out"
 				secrets_scrub_file "$_scrub_out"
@@ -476,7 +451,6 @@ tool_exec() {
 	return "$_rc"
 }
 
-# ---------------------------------------------------------------------------
 # local secret store (request_secret) and background/deferred jobs
 
 secrets_dir() {
@@ -872,7 +846,6 @@ tool_request_secret() {
 	return 0
 }
 
-# tool_glob — glob file search (ISO C glob subset, ** aware, capped).
 tool_glob() {
 	_a=$1
 	json_bind "$_a" _gl_pat pattern s _gl_path path s _gl_hid hidden f _gl_lim limit n
@@ -909,7 +882,6 @@ tool_glob() {
 	)
 }
 
-# tool_patch — apply opencode/apply_patch-style patch (validated before write).
 tool_patch() {
 	_a=$1
 	_pt_tmp="${PN_TOOL_TMP:-$PN_TMP}"
@@ -958,7 +930,6 @@ tool_patch() {
 	return 0
 }
 
-# tool_todowrite — normalize/store todos and persist them in session meta.
 tool_todowrite() {
 	_a=$1
 	_td_tmp="${PN_TOOL_TMP:-$PN_TMP}"
@@ -984,7 +955,6 @@ tool_todowrite() {
 	return 0
 }
 
-# todos_load — restore todos from the active session meta into $PN_TMP.
 todos_load() {
 	: > "$PN_TMP/todos.json" 2>/dev/null || :
 	[ -n "${PN_SESSION_FILE:-}" ] && [ -f "$PN_SESSION_FILE" ] || return 0
@@ -1049,8 +1019,6 @@ tool_webfetch() {
 		[hH][tT][tT][pP]://* | [hH][tT][tT][pP][sS]://*) ;;
 		*) printf 'webfetch: URL must use http:// or https://\n'; return 1 ;;
 	esac
-	# Credentials live in the authority (before the first path/query/fragment);
-	# an '@' in the path or query string is perfectly valid.
 	_wf_rest=${_wf_url#*://}
 	_wf_auth=${_wf_rest%%[/?#]*}
 	case "$_wf_auth" in
@@ -1098,7 +1066,6 @@ tool_webfetch() {
 	return 0
 }
 
-# tool_websearch — query DuckDuckGo HTML (or PONY_WEBSEARCH_URL template).
 tool_websearch() {
 	_a=$1
 	_ws_q=$(json_get query "" "$_a")
@@ -1341,7 +1308,6 @@ tool_session_read() {
 	return 0
 }
 
-# tool_message — append a message.created event to self or another session.
 tool_message() {
 	_a=$1
 	json_bind "$_a" _tm_target target s _tm_text text s _tm_from from s
@@ -1358,7 +1324,6 @@ tool_message() {
 	printf 'sent message to %s (%s)\n' "$_tm_target" "$_tm_ev"
 }
 
-# tool_globals — read/update internal PONY_* runtime variables.
 tool_globals() {
 	_a=$1
 	json_bind "$_a" _pg_act action s _pg_nm name s _pg_val value s
@@ -1450,8 +1415,6 @@ tool_globals() {
 	return 0
 }
 
-# tool_pony — access pony runtime controls (reload, model/variant/provider/
-# mode switching, session title, status, lists).
 tool_pony() {
 	_a=$1
 	json_bind "$_a" _act action s _val value s
@@ -1661,8 +1624,6 @@ tool_pony() {
 	esac
 }
 
-# tool_skill — progressive disclosure entry point for skills.
-# Default action loads SKILL.md; list/read/run access bundled resources on demand.
 tool_skill() {
 	_a=$1
 	json_bind "$_a" _sk id s _sk_name name s _sk_act action s \
@@ -1713,7 +1674,6 @@ tool_skill() {
 	esac
 }
 
-# tool_ls
 tool_ls() {
 	_a=$1
 	_p=$(json_get path "" "$_a")

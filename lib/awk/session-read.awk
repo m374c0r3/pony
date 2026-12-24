@@ -1,14 +1,4 @@
 # session-read.awk — read a window of messages from one session file.
-# Requires jsonlib.awk as the first -f program.
-#
-#   -v SID=id
-#   -v ANCHOR=n       1-based message index (optional)
-#   -v DIRECTION=around|before|after (default around)
-#   -v LIMIT=n        messages to return (default 7, max 50)
-#   -v FULL=0|1       include full tool args/results and raw line (default 0)
-#   -v MSGMAX=n       per-message text limit when FULL=0 (default 1000)
-#
-# Output: a header plus one block of lines per message. Invalid anchors exit 2.
 
 function clean(s, max) {
 	return jutf8_trunc(s, max)

@@ -1,17 +1,4 @@
 # json-field.awk — extract/transform one JSON field from stdin.
-# Requires jsonlib.awk as the first -f program.
-#
-#   -v KEY=name    field key
-#   -v MODE=m      str (default) | num | bool | flag | sub | arr | has | esc | unesc
-#   -v OUT=file    write result to file instead of stdout (no trailing newline)
-#
-# Input is read from stdin (or file args). For MODE=esc/unesc the whole input
-# (minus one trailing newline) is escaped/unescaped — callers should feed it
-# with printf '%s' (no extra trailing newline).
-#
-# NOTE: the record counter is a private __n, not NR — some awk builds (mawk
-# 1.3.4) bump NR in the reader as well, so mutating NR inside the rule makes
-# records double-count.
 
 { if (!_READFILE) { __n++; lines[__n] = $0 } }
 

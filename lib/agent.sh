@@ -1,15 +1,5 @@
 # agent.sh — the agent loop.
-#
-# turn = user message -> [ LLM call -> tool calls -> tool results ]* until the
-# model stops calling tools or a turn limit is reached (PONY_MAX_ITER /
-# PONY_MAX_TOOL_CALLS; a number > 0; off = unlimited).
-#
-# On interrupt (Ctrl-C) or a dead stream, partial assistant/tool messages are
-# rolled back to the last completed tool batch (or to turn start), so the
-# session stays consistent (a tool_result without its tool_call would corrupt
-# Anthropic requests, for example).
 
-# agent_msg_count — set PN_MSG_COUNT without a subshell when session helpers exist.
 agent_msg_count() {
 	if command -v msg_count_set >/dev/null 2>&1; then
 		msg_count_set
@@ -18,7 +8,6 @@ agent_msg_count() {
 	fi
 }
 
-# agent_user_message TEXT
 agent_user_message() {
 	command -v session_ensure_file >/dev/null 2>&1 && session_ensure_file || :
 	if [ -n "${PN_SESSION_FILE:-}" ]; then
@@ -69,8 +58,6 @@ agent_turn() {
 	# deferred background completions from earlier work
 	bg_collect || :
 
-	# auto-compaction before the turn (may rewrite the history; snapshots are
-	# taken after it)
 	compact_maybe || :
 	if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
 		PN_IN_AGENT_TURN=0
@@ -125,7 +112,6 @@ agent_turn() {
 		pn_now_ms_set
 		_ms=$((PN_NOW_MS - _t0))
 
-		# --- SIGUSR1: stop current generation, reload config, retry generation
 		if [ "${PN_EVENT_USR1:-0}" = 1 ]; then
 			PN_EVENT_USR1=0
 			PN_INTERRUPTED=0
@@ -138,7 +124,6 @@ agent_turn() {
 			continue
 		fi
 
-		# --- interrupted or external input event?
 		if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
 			if [ "${PN_EVENT_KILL:-0}" = 1 ]; then
 				agent_rollback "$_snap_m" "$_snap_s"
@@ -155,7 +140,6 @@ agent_turn() {
 			fi
 			if [ "${PN_INPUT_RECEIVED:-0}" = 1 ]; then
 				if [ "${PN_EVENT_MESSAGE:-0}" = 1 ]; then
-					# message.created keeps partial assistant text.
 					if [ -s "$PN_TMP/content.txt" ]; then
 						_pmsg_esc=$(json_esc < "$PN_TMP/content.txt")
 						[ -n "$_pmsg_esc" ] && msg_append "{\"role\":\"assistant\",\"content\":\"$_pmsg_esc\"}"
@@ -182,7 +166,6 @@ agent_turn() {
 			return 130
 		fi
 
-		# --- dead stream?
 		if [ "$_stream_rc" -ne 0 ]; then
 			PN_IN_AGENT_TURN=0
 			tui_note "stream error"
@@ -191,9 +174,6 @@ agent_turn() {
 			return 1
 		fi
 
-		# token limits: observed usage/finish reason and provider max_tokens.
-		# Usage is parsed in pure shell (no awk forks) and also records the
-		# real context size for compaction.
 		_fin=""
 		IFS= read -r _fin < "$PN_TMP/finish.txt" 2>/dev/null || :
 		pn_usage_read "$PN_TMP/usage.txt"
@@ -230,7 +210,6 @@ agent_turn() {
 			_nt=0
 		fi
 
-		# --- assistant message
 		_cesc=$(json_esc < "$PN_TMP/content.txt")
 		if [ "$_nt" -gt 0 ]; then
 			_tc=""
@@ -254,7 +233,6 @@ agent_turn() {
 			break
 		fi
 
-		# --- execute tool calls in parallel (pony runtime commands inline)
 		agent_run_tools "$_nt"
 		PN_TOOL_CALLS_TOTAL=$((PN_TOOL_CALLS_TOTAL + _nt))
 
@@ -296,8 +274,6 @@ agent_turn() {
 		agent_msg_count; _snap_m=$PN_MSG_COUNT
 		_snap_s=$((_snap_m + 1))
 
-		# compaction requested by the model via the pony tool is deferred until
-		# the batch is complete so tool results are already in the history
 		if [ "${PN_COMPACT_PENDING:-0}" = 1 ]; then
 			PN_COMPACT_PENDING=0
 			compact_run || :
@@ -311,7 +287,6 @@ agent_turn() {
 			_snap_s=$((_snap_m + 1))
 		fi
 
-		# large tool outputs may have pushed us over the context limit
 		compact_maybe || :
 		if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
 			PN_IN_AGENT_TURN=0
@@ -322,9 +297,6 @@ agent_turn() {
 		agent_msg_count; _snap_m=$PN_MSG_COUNT
 		_snap_s=$((_snap_m + 1))
 
-		# per-turn limits, in priority order:
-		# max-tokens-in > max-tokens-out > max-tool-calls > max-iter. Stop
-		# after the batch so every tool_call has its tool_result.
 		if [ "${PN_MAX_TOKENS_IN_REACHED:-0}" = 1 ]; then
 			tui_note "max tokens in (${_lim_in})"
 			PN_LIMIT_REACHED=1
@@ -378,7 +350,6 @@ agent_run_tools() {
 	_ard_plan="$_ard_root/plan"
 	: > "$_ard_plan"
 
-	# 1. parse all calls up front (so reload inside pony cannot disturb us)
 	_ard_n=0
 	while IFS= read -r _ard_tc; do
 		[ -n "$_ard_tc" ] || continue

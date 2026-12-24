@@ -3,14 +3,7 @@ if ! command -v media_attach_add >/dev/null 2>&1 && [ -n "${PN_AWK:-}" ]; then
 	[ -f "$_mlib/media.sh" ] && . "$_mlib/media.sh"
 fi
 
-# tui.sh — terminal UI: colors, banner, prompt loop, slash-commands, rendering.
-#
-# Deliberately line-oriented: works on any POSIX sh + a bare terminal (no
-# raw mode, no tput requirements). Streaming deltas are printed by the awk
-# parser as they arrive; this module renders everything around them.
-
-# ---------------------------------------------------------------------------
-# colors
+# tui.sh — line-oriented TUI: colors, prompt loop, slash commands, rendering.
 
 tui_color_init() {
 	PN_COLOR=0
@@ -43,9 +36,6 @@ tui_color_init() {
 		PN_C_BLUE=""
 	fi
 }
-
-# ---------------------------------------------------------------------------
-# rendering
 
 tui_note() { # MSG — dim status note on its own line
 	{ pn_is_quiet || pn_is_raw; } && return 0
@@ -82,7 +72,6 @@ tui_banner() {
 	fi
 }
 
-# tui_tool_call NAME ARGS_FILE
 tui_tool_call() {
 	{ pn_is_quiet || pn_is_raw; } && return 0
 	_pv=$(pn_preview "$2" 90)
@@ -90,7 +79,6 @@ tui_tool_call() {
 		"$PN_C_YELLOW" "$1" "$PN_C_RESET" "$PN_C_DIM" "$_pv" "$PN_C_RESET"
 }
 
-# tui_tool_result RC MS RESULT_FILE
 tui_tool_result() {
 	{ pn_is_quiet || pn_is_raw; } && return 0
 	_rc=$1
@@ -119,8 +107,6 @@ tui_turn_stats() { # MS ITER
 		"${PN_LAST_OUT_TOKENS:-0}" "$_ts_out" "$PN_C_RESET"
 }
 
-# tui_btw_stats MS IN_TOKENS OUT_TOKENS — btw request summary line.
-# Iteration/tool-call counters do not apply to btw and are rendered as -/-.
 tui_btw_stats() {
 	{ pn_is_quiet || pn_is_raw; } && return 0
 	_stats_color=${PN_C_GRAY:-$PN_C_DIM}
@@ -145,9 +131,6 @@ tui_stream_error() {
 		tail -5 "$PN_TMP/sse.raw" | cut -c1-200 | sed 's/^/  /' >&2
 	fi
 }
-
-# ---------------------------------------------------------------------------
-# line editor / prompt loop
 
 # tui_read_line PROMPT [INITIAL] — read one editable line from the terminal.
 # Puts the tty in noncanonical/no-echo/no-isig mode, runs the POSIX-awk line
@@ -258,8 +241,6 @@ tui_read_line() {
 	return "$_rl_rc"
 }
 
-# tui_prompt_text — editable-input prompt: build (green) >, plan (yellow) >,
-# btw (gray) >.
 tui_prompt_text() {
 	_pm_v="[${PONY_VARIANT:-(none)}] "
 	case "${PONY_MODE:-build}" in
@@ -269,8 +250,6 @@ tui_prompt_text() {
 	esac
 }
 
-# tui_submit_line TEXT — send a normal input line: btw mode performs a
-# side question (not saved), otherwise appends the user message and runs a turn.
 tui_submit_line() {
 	_tss_line=${1:-}
 	[ -n "$_tss_line" ] || return 0
@@ -309,15 +288,10 @@ tui_history_add() {
 	return 0
 }
 
-# tui_capture_command CMD — run CMD in the exec shell (stdin from /dev/null so
-# interactive programs cannot hang the TUI) and capture stdout+stderr; used by
-# !!cmd to feed command output into the editable prompt.
 tui_capture_command() {
 	"${PONY_EXEC_SHELL:-/bin/sh}" -c "$1" </dev/null 2>&1
 }
 
-# tui_bang_command LINE — execute !!cmd / /!!cmd, show its output on screen
-# (when a terminal is available) and put it into the prompt draft.
 tui_bang_command() {
 	_tbc_cmd=$1
 	case "$_tbc_cmd" in
@@ -339,7 +313,6 @@ tui_bang_command() {
 	return 2
 }
 
-# tui_editor_cmd — pick the editor: PONY_EDITOR, $VISUAL, $EDITOR.
 tui_editor_cmd() {
 	if [ -n "${PONY_EDITOR:-}" ]; then
 		printf '%s' "$PONY_EDITOR"
@@ -376,8 +349,6 @@ tui_edit_message() {
 	return 0
 }
 
-# tui_btw QUESTION — ask a side question that sees the current session
-# context but is neither saved to the session nor given tools.
 tui_btw() {
 	_tb_q=$1
 	if [ -z "$_tb_q" ]; then
@@ -466,7 +437,6 @@ tui_export() {
 	return 1
 }
 
-# tui_import FILE — import an exported session file; cwd becomes $PWD.
 tui_import() {
 	_ti_file=$1
 	if [ -z "$_ti_file" ]; then
@@ -483,10 +453,6 @@ tui_import() {
 	return 1
 }
 
-# ---------------------------------------------------------------------------
-# TUI command handlers (kept small; tui_dispatch_line routes each slash
-# command and returns 0 handled, 1 normal prompt, 2 draft ready, 9 quit).
-
 # tui_cmd_shell LINE — run a !cmd or /!cmd shell escape.
 tui_cmd_shell() {
 	_tcs_cmd=$1
@@ -497,13 +463,11 @@ tui_cmd_shell() {
 	"${PONY_EXEC_SHELL:-/bin/sh}" -c "$_tcs_cmd"
 }
 
-# tui_switch_report — print variables changed by the last pn_switch_run.
 tui_switch_report() {
 	[ -n "${PN_SWITCH_REPORT:-}" ] && printf '%s\n' "$PN_SWITCH_REPORT"
 	return 0
 }
 
-# tui_cmd_mode LINE — /plan, /build, /btw and /mode [NAME].
 tui_cmd_mode() {
 	_tcm_line=$1
 	case "$_tcm_line" in
@@ -523,7 +487,6 @@ tui_cmd_mode() {
 	esac
 }
 
-# tui_cmd_model ARG — show the active model or select a model/variant.
 tui_cmd_model() {
 	_tcm_arg=${1:-}
 	if [ -z "$_tcm_arg" ]; then
@@ -540,7 +503,6 @@ tui_cmd_model() {
 	fi
 }
 
-# tui_cmd_variant ARG — show or switch the model variant.
 tui_cmd_variant() {
 	_tcv_arg=${1:-}
 	if [ -z "$_tcv_arg" ]; then
@@ -552,7 +514,6 @@ tui_cmd_variant() {
 	fi
 }
 
-# tui_cmd_provider ARG — show or switch the provider profile.
 tui_cmd_provider() {
 	_tcp_arg=${1:-}
 	if [ -z "$_tcp_arg" ]; then
@@ -566,7 +527,6 @@ tui_cmd_provider() {
 	fi
 }
 
-# tui_cmd_editor LINE — /editor [TEXT]: edit in $VISUAL/$EDITOR and send.
 tui_cmd_editor() {
 	_tce_line=$1
 	case "$_tce_line" in
@@ -578,7 +538,6 @@ tui_cmd_editor() {
 	fi
 }
 
-# tui_cmd_rename LINE — /rename [TITLE].
 tui_cmd_rename() {
 	_tcr_line=$1
 	case "$_tcr_line" in
@@ -595,7 +554,6 @@ tui_cmd_rename() {
 	esac
 }
 
-# tui_cmd_reload — /reload: re-source configs/extensions preserving runtime.
 tui_cmd_reload() {
 	if ! config_reload; then
 		return 1
@@ -609,7 +567,6 @@ tui_cmd_reload() {
 		"$PN_C_DIM" "$_rl_m" "$_rl_p" "$_rl_t" "$_rl_s" "$PN_C_RESET"
 }
 
-# tui_cmd_title LINE — /title [TEXT]: show or change the session title.
 tui_cmd_title() {
 	_tct_line=$1
 	case "$_tct_line" in
@@ -625,8 +582,6 @@ tui_cmd_title() {
 	fi
 }
 
-# tui_cmd_vars LINE — /vars [NAME]: list PONY_* runtime variables
-# or one variable as an export assignment.
 tui_cmd_vars() {
 	_tv_line=$1
 	case "$_tv_line" in
@@ -636,8 +591,6 @@ tui_cmd_vars() {
 	pn_vars_show "$_tv_arg"
 }
 
-# tui_cmd_revert LINE — /revert [N]: remove the last N messages (default 1)
-# and redraw the remaining transcript on screen.
 tui_cmd_revert() {
 	_tr_line=$1
 	case "$_tr_line" in
@@ -662,8 +615,6 @@ tui_cmd_revert() {
 	return 0
 }
 
-# tui_cmd_delete LINE — /delete [ID] or /rm [ID]: delete a session; without an
-# argument show a numbered current-directory list and prompt for a choice.
 tui_cmd_delete() {
 	_tcd_line=$1
 	case "$_tcd_line" in
@@ -688,7 +639,6 @@ tui_cmd_delete() {
 	fi
 }
 
-# tui_cmd_limit LINE — /limit [FIELD VALUE | off]: show or set per-turn limits.
 tui_cmd_limit() {
 	_tcl_line=$1
 	case "$_tcl_line" in
@@ -728,14 +678,12 @@ tui_cmd_limit() {
 	return 0
 }
 
-# tui_cmd_tools — list active tools.
 tui_cmd_tools() {
 	for _tct_name in $(tool_names); do
 		printf '  %s\n' "$_tct_name"
 	done
 }
 
-# tui_cmd_stats — session/context summary.
 tui_cmd_stats() {
 	_tcst_est=$(compact_context_estimate)
 	_tcst_ctx=$(compact_ctx_limit)
@@ -755,7 +703,6 @@ tui_cmd_stats() {
 	limits_show
 }
 
-# tui_cmd_attach LINE — queue media file for the next user prompt (type auto).
 tui_cmd_attach() {
 	_tca_line=$1
 	case "$_tca_line" in
@@ -814,9 +761,6 @@ tui_cmd_ps() {
 	pn_ps_report
 }
 
-# tui_dispatch_line LINE — handle one accepted input line.
-# Status: 0 handled (stay in loop), 1 = send as a normal prompt,
-# 2 handled (draft was updated), 9 = quit.
 tui_dispatch_line() {
 	_tdl_line=$1
 	case "$_tdl_line" in
@@ -1012,7 +956,6 @@ EOF
 		esac
 	done
 }
-
 
 tui_help() {
 	cat <<EOF

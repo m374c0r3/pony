@@ -1,5 +1,4 @@
 # base64.awk — encode decimal byte values (from od) as Base64.
-# Reads whitespace-separated decimal bytes from stdin, writes Base64 to stdout.
 
 BEGIN {
 	CH = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"

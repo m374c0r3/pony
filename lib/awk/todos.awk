@@ -1,12 +1,4 @@
 # todos.awk — parse/normalize todowrite input and render todo lists.
-# Requires jsonlib.awk as the first -f program.
-#
-#   -v MODE=set   -v INFILE=args.json -v OUT=normalized.json [-v MAX=n]
-#       prints a one-line summary ("N completed, ..."); writes compact JSON array
-#   -v MODE=show  -v INFILE=todos.json
-#       prints "- [ ] content" lines for the system prompt / /todos
-#   -v MODE=count -v INFILE=todos.json
-#       prints total count
 
 function status_ok(s) {
 	return (s == "pending" || s == "in_progress" || s == "completed" || s == "cancelled")
@@ -41,7 +33,6 @@ END {
 	if (INFILE != "") buf = readfile(INFILE)
 	if (MODE == "show") {
 		arr = buf
-		# allow both a bare array and an object {"todos":[...]}
 		t = jgetarr(buf, "todos")
 		if (t != "") arr = t
 		if (arr == "" || arr == "[]") exit 0
@@ -62,7 +53,6 @@ END {
 		print n
 		exit 0
 	}
-	# MODE=set
 	arr = jgetarr(buf, "todos")
 	if (arr == "") {
 		print "todowrite: missing todos array"

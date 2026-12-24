@@ -1,16 +1,4 @@
 # compact.sh — context compaction (pi/opencode-style).
-#
-# When the estimated context size approaches the model's context window (the
-# ctx limit registered with model_register), the older part of the
-# conversation is replaced by a structured summary produced by the model
-# itself. The recent tail (~PONY_COMPACT_KEEP_TOKENS) is kept verbatim.
-#
-# The summary is stored as a normal user message wrapped in <summary> tags
-# (same convention as pi), so sessions remain plain OpenAI-shaped JSONL and
-# survive compaction/resume.
-#
-# State: $PN_TMP/context_tokens holds the last known context size (tokens)
-# from provider usage, or an estimate after compaction/reset.
 
 COMPACT_SUMMARY_PREFIX='The conversation history before this point was compacted into the following summary:
 
@@ -26,18 +14,15 @@ compact_output_allowed() {
 	return 0
 }
 
-# compact_header — opencode-style "Compaction" heading (only once per call).
 compact_header() {
 	compact_output_allowed || return 0
 	printf '\n%sCompaction%s\n' "${PN_C_BOLD:-}" "${PN_C_RESET:-}"
 }
 
-# compact_reset — forget the recorded context size (new/resumed session, clear).
 compact_reset() {
 	printf '0\n' > "$PN_TMP/context_tokens" 2>/dev/null || :
 }
 
-# compact_record_usage — update context size from the last response usage.
 compact_record_usage() {
 	[ -s "$PN_TMP/usage.txt" ] || return 0
 	pn_usage_read "$PN_TMP/usage.txt"
@@ -52,12 +37,10 @@ compact_estimate_file() {
 	LC_ALL=C awk '{ s += length($0) + 1 } END { printf "%d", int((s + 3) / 4) }' "$1" 2>/dev/null || printf '0'
 }
 
-# compact_ctx_limit — context window (tokens) for the current model, 0 = unknown.
 compact_ctx_limit() {
 	printf '%s' "${PN_MODEL_CTX:-${PONY_MODEL_CONTEXT:-0}}"
 }
 
-# compact_context_estimate — max(provider usage, chars/4 of messages).
 compact_context_estimate() {
 	_ce=$(compact_estimate_file "$PN_TMP/messages.jsonl")
 	_cu=$(cat "$PN_TMP/context_tokens" 2>/dev/null || printf '0')
@@ -66,7 +49,6 @@ compact_context_estimate() {
 	printf '%s' "$_ce"
 }
 
-# compact_maybe — auto-compact when over threshold. Returns 0 if compacted.
 compact_maybe() {
 	case "${PONY_COMPACT:-auto}" in
 		off | never | no | 0 | false) return 1 ;;
@@ -82,8 +64,6 @@ compact_maybe() {
 	compact_run
 }
 
-# compact_run — summarize messages 1..CUT, replace them with the summary.
-# Returns 0 when compaction was applied, 1 otherwise.
 compact_run() {
 	_c_est=$(compact_context_estimate)
 	_c_n=$(msg_count)
@@ -99,11 +79,9 @@ compact_run() {
 
 	tui_note "compacting session (~${_c_est} tokens, ${_c_cut}/${_c_n} msgs)..."
 
-	# transcript of the messages being summarized
 	session_render_file "$PN_TMP/messages.jsonl" 0 \
 		"${PONY_COMPACT_TOOL_MAX:-16384}" "$_c_cut" > "$PN_TMP/compact_transcript.txt"
 
-	# prompt: <conversation>...</conversation> + instructions (pi format)
 	{
 		printf '<conversation>\n'
 		cat "$PN_TMP/compact_transcript.txt"
@@ -114,9 +92,6 @@ compact_run() {
 	_c_esc=$(json_esc < "$PN_TMP/compact_prompt.txt")
 	printf '{"role":"user","content":"%s"}\n' "$_c_esc" > "$PN_TMP/compact_msgs.jsonl"
 
-	# one-off summarization call: same provider/model, no tools. Deltas are
-	# streamed live to the screen exactly like a normal assistant response
-	# (PN_LIVE is inherited: 0 in quiet/raw mode, live otherwise).
 	llm_req_env_save
 	PN_REQ_MSGS="$PN_TMP/compact_msgs.jsonl"
 	PN_REQ_SYS_FILE="$PN_HOME/prompts/compact-system.md"
@@ -151,7 +126,6 @@ compact_run() {
 			;;
 	esac
 
-	# summary message + kept tail
 	{
 		printf '%s' "$COMPACT_SUMMARY_PREFIX"
 		cat "$PN_TMP/content.txt"
@@ -164,7 +138,6 @@ compact_run() {
 	} > "$PN_TMP/messages.new"
 	mv "$PN_TMP/messages.new" "$PN_TMP/messages.jsonl"
 
-	# rewrite the session file: header + new message list
 	if [ -n "${PN_SESSION_FILE:-}" ] && [ -f "${PN_SESSION_FILE:-/nonexistent}" ]; then
 		head -1 "$PN_SESSION_FILE" > "$PN_TMP/session.new"
 		cat "$PN_TMP/messages.jsonl" >> "$PN_TMP/session.new"

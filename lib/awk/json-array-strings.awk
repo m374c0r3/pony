@@ -1,9 +1,4 @@
 # json-array-strings.awk — print string elements of a JSON array field.
-# Requires jsonlib.awk as the first -f program.
-#
-#   -v KEY=ids   -v INFILE=args.json
-#
-# Prints one decoded string per line.
 
 function readfile(path,   line, s, first) {
 	s = ""

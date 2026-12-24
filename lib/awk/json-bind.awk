@@ -1,21 +1,4 @@
 # json-bind.awk — extract several fields from one JSON value and emit shell
-# assignments for `eval` in the current shell.
-# Requires jsonlib.awk as the first -f program.
-#
-#   -v INFILE=file   read JSON from file (stdin when empty)
-#   -v FIRST=1       with INFILE: read only the first line (session header)
-#   -v FIELDS="var:key:mode ..."
-#                    mode s = decoded string (empty if absent)
-#                         n = number (-1 if absent)
-#                         b = boolean (1/0/-1)
-#                         f = boolean-ish flag (1/0, like json_flag)
-#                         o = raw object
-#                         a = raw array
-#                         l = decoded string array elements, newline-separated
-#                         h = key present (1/0)
-#
-# Output: one `var='shell-escaped value'` line per field. Callers pass fixed
-# variable names, so emitted assignments are safe to eval.
 
 function shq(s) {
 	gsub(/'/, "'\\''", s)

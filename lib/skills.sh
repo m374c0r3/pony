@@ -1,22 +1,4 @@
 # skills.sh — opencode-style skills (SKILL.md with YAML frontmatter).
-#
-# Discovery (later directories override earlier ones with the same id):
-#   $PONY_HOME/skills, $PONY_HOME/skill
-#   .pony/skills
-#   .opencode/skills, .opencode/skill
-#   .claude/skills, .agents/skills
-#   ~/.claude/skills, ~/.agents/skills
-#   $PONY_SKILLS_DIRS (space-separated extra directories)
-#
-# Progressive disclosure:
-#   1. Catalog: system prompt lists only id/name/description.
-#   2. Instructions: `skill` (default action) loads SKILL.md on demand.
-#   3. Resources: bundled files under the skill directory are only listed by
-#      name in the activation result; `skill` action=list/read/run accesses
-#      references/, assets/, scripts/ (and other skill files) when needed.
-#
-# A skill is either a top-level <id>.md file or <dir>/<id>/SKILL.md (nested
-# groups supported up to 6 levels). PONY_SKILLS=off disables discovery.
 
 skills_scan() {
 	: > "$PN_TMP/skills.tsv"
@@ -97,14 +79,11 @@ _skills_add() {
 	printf '%s\n' "$_sa_row" >> "$PN_TMP/skills.tsv"
 }
 
-# _skills_sorted — skill rows sorted by id/name; list and index selection both
-# use this exact order.
 _skills_sorted() {
 	[ -s "$PN_TMP/skills.tsv" ] || return 0
 	LC_ALL=C sort -f -t "$PN_TAB" -k1,1 "$PN_TMP/skills.tsv" 2>/dev/null
 }
 
-# skill_id_by_index N — id of the N-th skill in the sorted /skills list.
 skill_id_by_index() {
 	case "${1:-}" in '' | *[!0-9]* | 0) return 1 ;; esac
 	_skills_id=$( _skills_sorted | LC_ALL=C awk -F "$PN_TAB" -v n="$1" 'NR == n { print $1; found = 1; exit } END { exit !found }' )
@@ -112,7 +91,6 @@ skill_id_by_index() {
 	printf '%s' "$_skills_id"
 }
 
-# _skill_lookup ID_OR_INDEX — resolve a skill and set _skl_id / _skl_path.
 _skill_lookup() {
 	_skl_id=$1
 	if [ -z "$_skl_id" ]; then
@@ -151,7 +129,6 @@ _skill_root() {
 	esac
 }
 
-# _skill_resource_block ROOT — list bundled resource names without reading them.
 _skill_resource_block() {
 	_skb_root=$1
 	printf '<skill_resources>\n'
@@ -211,8 +188,6 @@ _skill_resource_path() {
 	printf '%s' "$_skrp_full"
 }
 
-# skills_list — numbered list sorted by id (TUI /skills, --list-skills).
-# Descriptions are shortened to 30 Unicode characters for compact display.
 skills_list() {
 	skills_scan
 	if [ ! -s "$PN_TMP/skills.tsv" ]; then
@@ -222,8 +197,6 @@ skills_list() {
 	_skills_sorted | LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/skills-list.awk" -F "$PN_TAB"
 }
 
-# skills_prompt — level 1 catalog for the system prompt: id, name, description
-# only; full SKILL.md and resources are loaded on demand through `skill`.
 skills_prompt() {
 	[ -s "$PN_TMP/skills.tsv" ] || return 0
 	printf '\n\n## Skills\n\n'
@@ -241,7 +214,6 @@ skills_prompt() {
 	done < "$PN_TMP/skills.tsv"
 }
 
-# skill_get ID — level 2: print skill header + body + resource names.
 skill_get() {
 	_skill_lookup "$1" || return 1
 	_sg_id=$_skl_id
@@ -255,14 +227,12 @@ skill_get() {
 	_skill_resource_block "$_sg_root"
 }
 
-# skill_resources ID — level 3 metadata: list bundled resource paths only.
 skill_resources() {
 	_skill_lookup "$1" || return 1
 	printf 'Skill: %s\n' "$_skl_id"
 	_skill_resource_block "$(_skill_root "$_skl_path")"
 }
 
-# skill_read ID PATH — level 3: read one bundled resource on demand.
 skill_read() {
 	_skrd_req=$1
 	_skrd_rel=$2

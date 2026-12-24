@@ -1499,6 +1499,72 @@ _rsess=$(ls -t "$T/data/sessions"/*.output.jsonl 2>/dev/null | head -1)
 assert_contains "session keeps model alias" "$_rsess" '"model":"m_alias"'
 rm -f "$T/proj/AGENTS.md"
 
+# AGENTS.md / AGENT.md hierarchy and priority
+mkdir -p "$T/ag/conf" "$T/ag/proj/sub/deep" "$T/ag/tmp"
+printf 'GLOBAL-MARK\n' > "$T/ag/conf/AGENTS.md"
+printf 'ROOT-MARK\n' > "$T/ag/proj/AGENTS.md"
+printf 'SUB-MARK\n' > "$T/ag/proj/sub/AGENTS.md"
+printf 'DEEP-AGENT-MARK\n' > "$T/ag/proj/sub/deep/AGENT.md"
+printf 'DEEP-AGENTS-MARK\n' > "$T/ag/proj/sub/deep/AGENTS.md"
+cat > "$T/ag/test.sh" <<'EOF'
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+. "$PN_TEST_SRC/lib/llm.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"; PN_TMP="$T/ag/tmp"; PN_HOME="$PN_TEST_SRC"
+PONY_HOME="$T/ag/conf"; PONY_AGENTS=auto; PONY_AGENTS_MAX=32768
+export PN_AWK PN_TMP PN_HOME PONY_HOME PONY_AGENTS PONY_AGENTS_MAX
+cd "$T/ag/proj" || exit 1
+llm_system_prompt > "$T/ag/base.out"
+printf 'base_global=%s base_root=%s base_sub=%s\n' "$(grep -c GLOBAL-MARK "$T/ag/base.out")" "$(grep -c ROOT-MARK "$T/ag/base.out")" "$(grep -c SUB-MARK "$T/ag/base.out")"
+awk 'index($0,"GLOBAL-MARK"){g=NR} index($0,"ROOT-MARK"){r=NR} END { print (g>0 && r>g) ? "order=ok" : "order=bad" }' "$T/ag/base.out"
+cd "$T/ag/proj/sub/deep" || exit 1
+llm_system_prompt > "$T/ag/deep.out"
+grep -q 'DEEP-AGENTS-MARK' "$T/ag/deep.out" && echo "deep_nested=yes" || echo "deep_nested=no"
+if grep -q 'DEEP-AGENT-MARK' "$T/ag/deep.out"; then echo "agents_preferred=no"; else echo "agents_preferred=yes"; fi
+cd "$T/ag/proj" || exit 1
+agents_register_path "sub/deep/file.txt"
+llm_system_prompt > "$T/ag/dyn.out"
+grep -q 'DEEP-AGENTS-MARK' "$T/ag/dyn.out" && echo "dynamic_nested=yes" || echo "dynamic_nested=no"
+PONY_AGENTS=off llm_system_prompt > "$T/ag/off.out"
+if grep -q 'MARK' "$T/ag/off.out"; then echo "off=no"; else echo "off=yes"; fi
+EOF
+T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/ag/test.sh" > "$T/ag/out.txt" 2>&1
+assert_contains_fixed "AGENTS.md: global/root loaded, sub not preloaded" "$T/ag/out.txt" "base_global=1 base_root=1 base_sub=0"
+assert_contains_fixed "AGENTS.md: global before root priority" "$T/ag/out.txt" "order=ok"
+assert_contains_fixed "AGENTS.md: nested AGENT.md alias loaded" "$T/ag/out.txt" "deep_nested=yes"
+assert_contains_fixed "AGENTS.md: AGENTS.md preferred over AGENT.md" "$T/ag/out.txt" "agents_preferred=yes"
+assert_contains_fixed "AGENTS.md: tool path registers nearest nested instructions" "$T/ag/out.txt" "dynamic_nested=yes"
+assert_contains_fixed "AGENTS.md: PONY_AGENTS=off disables injection" "$T/ag/out.txt" "off=yes"
+
+# nested AGENTS.md discovered by a real tool call (background tool subshell)
+mkdir -p "$T/agdyn/conf" "$T/agdyn/proj/sub" "$T/agdyn/mock" "$T/agdyn/tmp" "$T/agdyn/data/sessions"
+cat > "$T/agdyn/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+EOF
+printf 'ROOT-AGENTS-MARK\n' > "$T/agdyn/proj/AGENTS.md"
+printf 'SUB-AGENTS-MARK\n' > "$T/agdyn/proj/sub/AGENTS.md"
+printf 'hello\n' > "$T/agdyn/proj/sub/file.txt"
+cat > "$T/agdyn/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"","tool_calls":[{"index":0,"id":"a1","function":{"name":"read","arguments":"{\"path\":\"sub/file.txt\"}"}}]},"finish_reason":"tool_calls"}]}
+data: [DONE]
+SSE
+cat > "$T/agdyn/mock/002.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"DONE"},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+(
+	cd "$T/agdyn/proj" || exit 1
+	PONY_KEEP_TMP=1 TMPDIR="$T/agdyn/tmp" PONY_HOME="$T/agdyn/conf" PONY_DATA_DIR="$T/agdyn/data" \
+		PONY_SESSIONS_DIR="$T/agdyn/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/agdyn/mock" -p "read it" > "$T/agdyn/out.txt" 2>&1
+)
+_agreq=$(ls -t "$T"/agdyn/tmp/pony.*/req.json 2>/dev/null | head -1)
+assert_contains "AGENTS.md: nested instructions injected after tool path access" "$_agreq" 'SUB-AGENTS-MARK'
+
 # registry override via -c: last registration wins (no duplicate rows)
 cat > "$T/override.conf" <<'EOF'
 provider_register p_openai openai "http://override.invalid/v1" "K2" 900
@@ -4667,8 +4733,13 @@ if [ -f "$T/unified/home/.pony/providers.conf" ] && [ -f "$T/unified/home/.pony/
 else
 	ko "unified: --init creates providers.conf and models.conf"
 fi
+if [ -f "$T/unified/home/.pony/AGENTS.md" ] && grep -q 'You are pony' "$T/unified/home/.pony/AGENTS.md"; then
+	ok "unified: --init creates micro AGENTS.md template"
+else
+	ko "unified: --init creates micro AGENTS.md template"
+fi
 _uf_modes=""
-for _uf in pony.conf providers.conf models.conf history; do
+for _uf in pony.conf providers.conf models.conf AGENTS.md history; do
 	_m=$(stat -c %a "$T/unified/home/.pony/$_uf" 2>/dev/null)
 	[ "$_m" = "600" ] || _uf_modes="$_uf_modes $_uf=$_m"
 done
@@ -4690,6 +4761,12 @@ if cmp -s "$PN_TEST_SRC/config/pony.conf" "$T/init/home/pony.conf"; then
 else
 	ko "--init: config template copied"
 fi
+if cmp -s "$PN_TEST_SRC/config/AGENTS.md" "$T/init/home/AGENTS.md" && grep -q 'You are pony' "$T/init/home/AGENTS.md"; then
+	ok "--init: micro AGENTS.md template copied"
+else
+	ko "--init: micro AGENTS.md template copied"
+fi
+assert_eq "--init: AGENTS.md mode 600" "600" "$(stat -c %a "$T/init/home/AGENTS.md" 2>/dev/null)"
 for _init_dir in extensions skills secrets; do
 	if [ -d "$T/init/home/$_init_dir" ]; then
 		ok "--init: creates $_init_dir directory"

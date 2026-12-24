@@ -130,6 +130,11 @@ tool_invoke() {
 	fi
 }
 
+# _tool_agents_path PATH — register nested AGENTS.md/AGENT.md for a tool path.
+_tool_agents_path() {
+	command -v agents_register_path >/dev/null 2>&1 && agents_register_path "$1" || :
+}
+
 # ---------------------------------------------------------------------------
 # builtins
 
@@ -254,6 +259,7 @@ tool_read() {
 	json_bind "$_a" _p path s _o offset n _l limit n
 	if [ -z "$_p" ]; then printf 'read: missing path\n'; return 1; fi
 	if [ ! -f "$_p" ]; then printf 'read: not a file: %s\n' "$_p"; return 1; fi
+	_tool_agents_path "$_p"
 	if command -v media_mime_of >/dev/null 2>&1; then
 		_rmime=$(media_mime_of "$_p" 2>/dev/null) || _rmime=""
 		_rcat=$(media_category_of_mime "$_rmime")
@@ -287,6 +293,7 @@ tool_write() {
 	_p=$(json_get path "" "$_a")
 	if [ -z "$_p" ]; then printf 'write: missing path\n'; return 1; fi
 	if [ -d "$_p" ]; then printf 'write: is a directory: %s\n' "$_p"; return 1; fi
+	_tool_agents_path "$_p"
 	json_get content "${PN_TOOL_TMP:-$PN_TMP}/tool_content" "$_a"
 	pn_path_dir "$_p"; _d=$PN_DIR
 	[ -d "$_d" ] || mkdir -p "$_d"
@@ -315,6 +322,7 @@ tool_edit() {
 	_a=$1
 	json_bind "$_a" _p path s _ra replace_all f
 	if [ -z "$_p" ]; then printf 'edit: missing path\n'; return 1; fi
+	_tool_agents_path "$_p"
 	json_get old_text "${PN_TOOL_TMP:-$PN_TMP}/tool_old" "$_a"
 	json_get new_text "${PN_TOOL_TMP:-$PN_TMP}/tool_new" "$_a"
 	if [ "$_ra" = 1 ]; then _all=true; else _all=false; fi
@@ -830,6 +838,7 @@ tool_glob() {
 	[ -n "$_gl_pat" ] || { printf 'glob: missing pattern\n'; return 1; }
 	[ -n "$_gl_path" ] || _gl_path="."
 	[ -d "$_gl_path" ] || { printf 'glob: not a directory: %s\n' "$_gl_path"; return 1; }
+	_tool_agents_path "$_gl_path"
 	_gl_def="${PONY_GLOB_LIMIT:-100}"
 	_gl_max="${PONY_GLOB_MAX:-1000}"
 	case "$_gl_lim" in '' | -*) _gl_lim=$_gl_def ;; esac
@@ -890,6 +899,7 @@ tool_patch() {
 	fi
 	while IFS="$PN_TAB" read -r _pt_op _pt_path _pt_tf _pt_extra; do
 		[ -n "$_pt_op" ] || continue
+		_tool_agents_path "$_pt_path"
 		case "$_pt_op" in
 			W)
 				[ -n "$_pt_path" ] && [ -f "$_pt_tf" ] || { printf 'patch: bad manifest entry\n'; return 1; }
@@ -1559,6 +1569,7 @@ tool_ls() {
 	_p=$(json_get path "" "$_a")
 	[ -n "$_p" ] || _p="."
 	if [ ! -d "$_p" ]; then printf 'ls: not a directory: %s\n' "$_p"; return 1; fi
+	_tool_agents_path "$_p"
 	ls -la "$_p" | LC_ALL=C awk -v max="${PONY_TOOL_RESULT_MAX:-262144}" "$PN_CAP_AWK"
 }
 
@@ -1572,6 +1583,7 @@ tool_grep() {
 	json_bind "$_a" _pat pattern s _p path s
 	if [ -z "$_pat" ]; then printf 'grep: missing pattern\n'; return 1; fi
 	[ -n "$_p" ] || _p="."
+	_tool_agents_path "$_p"
 	_tmp="${PN_TOOL_TMP:-$PN_TMP}"
 	_max="${PONY_TOOL_RESULT_MAX:-262144}"
 	_rcfile="$_tmp/grep.rc"

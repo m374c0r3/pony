@@ -104,6 +104,8 @@ session_new() {
 	session_alloc_name
 	PN_SESSION_LAZY=1
 	PN_SESSION_TITLE_SET=0
+	PN_AGENTS_EXTRA_FILES=""
+	[ -n "${PN_TMP:-}" ] && : > "$PN_TMP/agents.extra" 2>/dev/null || :
 	PONY_TITLE=$PN_SESSION_NAME
 	: > "$PN_TMP/messages.jsonl"
 	compact_reset
@@ -441,6 +443,8 @@ session_resume() {
 	PN_SESSION_NAME=${_rs_bn%.output.jsonl}
 	PN_SESSION_LAZY=0
 	PN_SESSION_TITLE_SET=1
+	PN_AGENTS_EXTRA_FILES=""
+	[ -n "${PN_TMP:-}" ] && : > "$PN_TMP/agents.extra" 2>/dev/null || :
 	json_bind_first "$PN_SESSION_FILE" \
 		_rs_model model s _rs_provider provider s _rs_variant variant s \
 		_rs_cwd cwd s _rs_title title s _rs_todos todos s \

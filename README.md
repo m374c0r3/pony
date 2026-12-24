@@ -187,7 +187,7 @@ Python at runtime.
    ```
 
 9. **Offline deterministic agent development** — script SSE turns with the mock
-   provider, run the hermetic 729-check suite on three shells, and reproduce
+   provider, run the hermetic 739-check suite on three shells, and reproduce
    local benchmark numbers without API calls.
 
    ```sh
@@ -299,6 +299,15 @@ Load order (later wins):
 Registering a provider, model or tool with an existing name replaces the
 previous entry (last wins). A project config or extension can therefore
 override a global profile or a built-in tool.
+
+`AGENTS.md` (and the common alias `AGENT.md`) is the repository AI-agent
+instruction standard. Pony loads it automatically unless `PONY_AGENTS=off`:
+lowest priority is `$PONY_HOME/AGENTS.md` (or `AGENT.md`), then ancestor
+directories from the filesystem root down to the working directory, then the
+nearest nested `AGENTS.md`/`AGENT.md` for paths touched by tools (injected on
+the next model request). `AGENTS.md` wins over `AGENT.md` in the same
+directory; the current user prompt remains the highest priority.
+`--init` creates a minimal English `$PONY_HOME/AGENTS.md` (`You are pony ...`).
 
 Configured `PONY_*` variables are exported to child processes and refreshed
 after runtime switches (`/model`, `/provider`, `/variant`, `/mode`, `/limit`,
@@ -864,7 +873,7 @@ over both.
 | `PONY_SKILL_RESOURCE_LIST_MAX` / `PONY_SKILL_RESOURCE_MAX` | `200` / `262144` | Skill resource list/read limits |
 | `PONY_SYSTEM_PROMPT` / `PONY_SYSTEM_PROMPT_FILE` | — / `prompts/system.md` | System prompt (replace base) |
 | `PONY_APPEND_SYSTEM_PROMPT` / `PONY_APPEND_SYSTEM_PROMPT_FILE` | — | Extra system instructions appended after the base prompt |
-| `PONY_AGENTS` / `PONY_AGENTS_MAX` | `auto` / `32768` | `AGENTS.md` injection |
+| `PONY_AGENTS` / `PONY_AGENTS_MAX` | `auto` / `32768` | `AGENTS.md`/`AGENT.md` hierarchy injection and per-file cap |
 | `PONY_COMPACT` / `..._RESERVE` / `..._KEEP_TOKENS` / `..._MAX_TOKENS` / `..._TOOL_MAX` | `auto` / `16384` / `20000` / `8192` / `16384` | Compaction |
 | `PONY_MODEL_CONTEXT` / `PONY_MODEL_OUTPUT` | `0` / `0` | Limits for unregistered models |
 | `PONY_MODEL_INPUT_MODALITIES` / `PONY_MODEL_OUTPUT_MODALITIES` | `text,image` / `text` | Modalities for models without explicit `model_modalities` |
@@ -969,20 +978,20 @@ pony --provider mock --mock-dir mock -p "read it"
 OpenAI-compatible SSE server with isolated configurations (12 cold-start and 7
 one-shot runs, medians; no tools are executed). Reference run on Linux 7.3.4
 x86_64, AMD Ryzen AI 9 H 365 (20 threads), 29 GiB RAM, Node v26.13.0
-(2026-12-24), with pony 0.50.0, pi 1.5.2 and opencode v2.5.1:
+(2026-12-24), with pony 0.51.0, pi 1.5.2 and opencode v2.5.1:
 
-| Metric | pony 0.50.0 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.51.0 | pi 1.5.2 | opencode v2.5.1 |
 |---|---|---|---|
 | Runtime | POSIX sh + awk + curl/wget | Node.js | native binary (bundled) |
 | Installed footprint | ~0.7 MB repo (~9k LOC) | ~160 MB npm package | ~1.1 GB npm package (262 MB active Linux binary) |
 | CLI startup (`--version`), median | 2.6 ms | 900.6 ms | 332.1 ms |
-| CLI startup peak RSS | 1.5 MB | 100.2 MB | 89.7 MB |
-| One-shot mock turn, median | 56.2 ms | 1380.3 ms | 5981.3 ms |
+| CLI startup peak RSS | 0.8 MB | 100.2 MB | 89.7 MB |
+| One-shot mock turn, median | 55.4 ms | 1380.3 ms | 5981.3 ms |
 | One-shot mock turn peak RSS | 21.4 MB | 114.7 MB | 610.9 MB |
 | HTTP requests per turn | 1 | 1 | 1 (`--title` set) |
 | Request bytes | 9724 | 5477 | 20497 |
 
-On the same host, pony 0.31.7 measured about 8.1 ms CLI startup / 3.7 MB RSS and 226.5 ms one-shot mock turn / 21.5 MB RSS (same prompt/config; 8940 request bytes); pony 0.41.1 measured 13.0 ms / 5.9 MB and 181.3 ms / 28.9 MB. The 0.50.0 release is faster and lighter on startup than 0.31.7 and ~4.0× faster on the one-shot turn, with essentially the same turn RSS.
+On the same host, pony 0.31.7 measured about 8.1 ms CLI startup / 3.7 MB RSS and 226.5 ms one-shot mock turn / 21.5 MB RSS (same prompt/config; 8940 request bytes); pony 0.41.1 measured 13.0 ms / 5.9 MB and 181.3 ms / 28.9 MB. The 0.51.0 release is faster and lighter on startup than 0.31.7 and ~4.1× faster on the one-shot turn, with essentially the same turn RSS.
 
 Commands: `python3 tools/bench.py`. The mock server returns a fixed `OK`
 stream; latency excludes external API/model time. pi runs with `--offline
@@ -1001,7 +1010,7 @@ busybox sh test/run.sh
 ```
 
 The suite is hermetic (fake `PONY_HOME` with include chain/extensions, isolated
-project/data dirs, mock SSE turns) and currently has **729 checks** covering:
+project/data dirs, mock SSE turns) and currently has **739 checks** covering:
 JSON/SSE parsing, UTF-8 (Cyrillic, `\u` escapes, surrogate pairs, truncation),
 e2e read/write/edit/exec flows, hooks and extension tools, resume and session
 ids, provider/model registry and overrides, AGENTS.md, grep ignore, compaction

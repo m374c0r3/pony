@@ -121,6 +121,83 @@ llm_system_dynamic_sections() {
 	printf '</rules>\n'
 }
 
+# _agents_find_dir DIR — set PN_AGENTS_FOUND to DIR/AGENTS.md or DIR/AGENT.md
+# (AGENTS.md wins when both exist). Returns 1 when neither exists.
+_agents_find_dir() {
+	PN_AGENTS_FOUND=""
+	_afd_dir=${1:-}
+	[ -n "$_afd_dir" ] || return 1
+	[ "$_afd_dir" = "/" ] || _afd_dir=${_afd_dir%/}
+	if [ -f "$_afd_dir/AGENTS.md" ]; then
+		PN_AGENTS_FOUND="$_afd_dir/AGENTS.md"
+		return 0
+	fi
+	if [ -f "$_afd_dir/AGENT.md" ]; then
+		PN_AGENTS_FOUND="$_afd_dir/AGENT.md"
+		return 0
+	fi
+	return 1
+}
+
+# agents_register_path PATH — when a tool touches PATH under the current
+# project, remember the nearest nested AGENTS.md/AGENT.md between PATH's
+# directory and the project cwd; it is injected into the next system prompt.
+agents_register_path() {
+	case "${PONY_AGENTS:-auto}" in
+		off | no | 0 | false) return 0 ;;
+	esac
+	_ar_path=${1:-}
+	[ -n "$_ar_path" ] || return 0
+	case "$_ar_path" in
+		/*) _ar_abs=$_ar_path ;;
+		*)  _ar_abs="$PWD/$_ar_path" ;;
+	esac
+	if [ -d "$_ar_abs" ]; then
+		_ar_dir=$_ar_abs
+	else
+		pn_path_dir "$_ar_abs"
+		_ar_dir=$PN_DIR
+	fi
+	case "$_ar_dir" in
+		*"/../"* | *"/.." | *"/./"* | *"/." | *"//"*)
+			_ar_old=$PWD
+			if cd "$_ar_dir" 2>/dev/null; then
+				_ar_dir=$PWD
+			fi
+			cd "$_ar_old" 2>/dev/null || :
+			;;
+	esac
+	case "$_ar_dir" in
+		"$PWD") return 0 ;;
+		"$PWD"/*) ;;
+		*) return 0 ;;
+	esac
+	while [ "$_ar_dir" != "$PWD" ]; do
+		if _agents_find_dir "$_ar_dir"; then
+			_ar_f=$PN_AGENTS_FOUND
+			case "$PN_NL${PN_AGENTS_EXTRA_FILES:-}$PN_NL" in
+				*"$PN_NL$_ar_f$PN_NL"*) ;;
+				*)
+					PN_AGENTS_EXTRA_FILES="${PN_AGENTS_EXTRA_FILES:+$PN_AGENTS_EXTRA_FILES$PN_NL}$_ar_f"
+					;;
+			esac
+			if [ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ]; then
+				printf '%s\n' "$_ar_f" >> "$PN_TMP/agents.extra" 2>/dev/null || :
+			fi
+			return 0
+		fi
+		_ar_parent=${_ar_dir%/*}
+		[ -n "$_ar_parent" ] || _ar_parent=/
+		[ "$_ar_parent" = "$_ar_dir" ] && return 0
+		case "$_ar_parent" in
+			"$PWD") return 0 ;;
+			"$PWD"/*) _ar_dir=$_ar_parent ;;
+			*) return 0 ;;
+		esac
+	done
+	return 0
+}
+
 # llm_system_prompt — resolve the system prompt text. The default base file is
 # followed by dynamically generated tool/rule sections (active tools only), an
 # optional append prompt, mode instructions, skills/todos and AGENTS.md.
@@ -156,16 +233,79 @@ llm_system_prompt() {
 		off | no | 0 | false) return 0 ;;
 	esac
 	_ag_max="${PONY_AGENTS_MAX:-32768}"
-	for _ag in "${PONY_HOME:-}/AGENTS.md" "./AGENTS.md"; do
-		[ -f "$_ag" ] || continue
-		pn_file_size "$_ag"; _ag_sz=$PN_SIZE
-		printf '\n\n## Instructions from %s\n\n' "$_ag"
-		head -c "$_ag_max" "$_ag"
-		if [ "$_ag_sz" -gt "$_ag_max" ] 2>/dev/null; then
-			printf '\n... [truncated: %s bytes total]' "$_ag_sz"
+	_ag_seen="$PN_NL"
+	_lsp_agents_emit() {
+		_lea_file=$1
+		pn_file_size "$_lea_file"; _lea_sz=$PN_SIZE
+		printf '\n\n## Instructions from %s\n\n' "$_lea_file"
+		if [ "$_lea_sz" -gt "$_ag_max" ] 2>/dev/null; then
+			if [ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ]; then
+				_lea_tmp="$PN_TMP/agents.cut"
+				if cp "$_lea_file" "$_lea_tmp" 2>/dev/null; then
+					pn_trunc "$_lea_tmp" "$_ag_max"
+					cat "$_lea_tmp" 2>/dev/null
+					rm -f "$_lea_tmp" 2>/dev/null || :
+				else
+					head -c "$_ag_max" "$_lea_file" 2>/dev/null
+				fi
+			else
+				head -c "$_ag_max" "$_lea_file" 2>/dev/null
+			fi
+			printf '\n... [truncated: %s bytes total]' "$_lea_sz"
+		else
+			cat "$_lea_file" 2>/dev/null
 		fi
 		printf '\n'
+	}
+	_lsp_agents_emit_once() {
+		_leo_file=$1
+		[ -f "$_leo_file" ] || return 0
+		case "$_ag_seen" in
+			*"$PN_NL$_leo_file$PN_NL"*) return 0 ;;
+		esac
+		_ag_seen="${_ag_seen}$_leo_file$PN_NL"
+		_lsp_agents_emit "$_leo_file"
+	}
+	# Priority (lowest to highest): global PONY_HOME, ancestor directories
+	# from filesystem root to cwd, then nearest nested files discovered by
+	# tool access. The current user prompt follows in the message list.
+	if [ -n "${PONY_HOME:-}" ] && _agents_find_dir "$PONY_HOME"; then
+		_lsp_agents_emit_once "$PN_AGENTS_FOUND"
+	fi
+	_lsp_ag_stack=""
+	_lsp_ag_dir=$PWD
+	while :; do
+		if _agents_find_dir "$_lsp_ag_dir"; then
+			_lsp_ag_stack="$PN_AGENTS_FOUND$PN_NL$_lsp_ag_stack"
+		fi
+		[ "$_lsp_ag_dir" = "/" ] && break
+		_lsp_ag_parent=${_lsp_ag_dir%/*}
+		[ -n "$_lsp_ag_parent" ] || _lsp_ag_parent=/
+		[ "$_lsp_ag_parent" = "$_lsp_ag_dir" ] && break
+		_lsp_ag_dir=$_lsp_ag_parent
 	done
+	while IFS= read -r _ag || [ -n "$_ag" ]; do
+		[ -n "$_ag" ] || continue
+		_lsp_agents_emit_once "$_ag"
+	done <<EOF
+$_lsp_ag_stack
+EOF
+	_lsp_ag_extra_src=""
+	if [ -n "${PN_TMP:-}" ] && [ -f "$PN_TMP/agents.extra" ]; then
+		_lsp_ag_extra_src=$(cat "$PN_TMP/agents.extra" 2>/dev/null)
+	fi
+	_lsp_ag_extra_all="${PN_AGENTS_EXTRA_FILES:-}"
+	[ -n "$_lsp_ag_extra_src" ] && _lsp_ag_extra_all="${_lsp_ag_extra_all:+$_lsp_ag_extra_all$PN_NL}$_lsp_ag_extra_src"
+	if [ -n "$_lsp_ag_extra_all" ]; then
+		while IFS= read -r _ag || [ -n "$_ag" ]; do
+			[ -n "$_ag" ] || continue
+			[ -f "$_ag" ] || continue
+			case "$_ag" in "$PWD"/*) ;; *) continue ;; esac
+			_lsp_agents_emit_once "$_ag"
+		done <<EOF
+$_lsp_ag_extra_all
+EOF
+	fi
 }
 
 # llm_req_env_save / llm_req_env_restore — preserve one-shot request overrides

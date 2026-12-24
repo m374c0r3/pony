@@ -32,7 +32,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.50.0"
+PN_VERSION="0.51.0"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -335,6 +335,7 @@ PN_TMP=$(mktemp -d "${TMPDIR:-/tmp}/pony.XXXXXX") || \
 : > "$PN_TMP/attachments.jsonl"
 : > "$PN_TMP/messages.jsonl"
 : > "$PN_TMP/mock_turn"
+: > "$PN_TMP/agents.extra"
 printf '0\n' > "$PN_TMP/context_tokens"
 trap 'session_pid_unregister 2>/dev/null; pn_cleanup' EXIT
 PN_POLL_PID=""
@@ -395,7 +396,7 @@ if [ -n "${PN_DO_INIT:-}" ]; then
 			pn_die "cannot create history file: $PONY_HISTORY_FILE"
 		chmod 600 "$PONY_HISTORY_FILE" 2>/dev/null || :
 	fi
-	for _init_cfg in pony.conf providers.conf models.conf; do
+	for _init_cfg in pony.conf providers.conf models.conf AGENTS.md; do
 		_init_dst="$PONY_HOME/$_init_cfg"
 		if [ -f "$_init_dst" ]; then
 			printf 'already exists: %s/%s\n' "$PONY_HOME" "$_init_cfg"
@@ -498,6 +499,7 @@ if [ -n "$PN_SESSION_ARG" ]; then
 elif [ -n "${PN_NO_SESSION_OUTPUT:-}" ] || \
 	{ [ -n "${PN_BTW_ARG:-}" ] && [ -z "${PN_GOAL_ARG:-}" ]; }; then
 	PN_SESSION_NAME="ephemeral"
+	PN_AGENTS_EXTRA_FILES=""
 	PONY_TITLE=$PN_SESSION_NAME
 	PN_SESSION_FILE=""
 	: > "$PN_TMP/messages.jsonl"

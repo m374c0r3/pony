@@ -5040,6 +5040,49 @@ assert_eq "--init: rerun enforces config mode 600" "600" "$(stat -c %a "$T/init/
 assert_eq "--init: rerun enforces history mode 600" "600" "$(stat -c %a "$T/init/data/history" 2>/dev/null)"
 
 # ---------------------------------------------------------------------------
+section "e2e: --purge removes runtime artifacts and preserves config"
+mkdir -p "$T/purge/home/sessions" "$T/purge/home/bg" "$T/purge/home/exports" \
+	"$T/purge/home/cache" "$T/purge/home/extensions" "$T/purge/home/skills" \
+	"$T/purge/home/secrets" "$T/purge/proj"
+printf 'CONFIG-KEEP\n' > "$T/purge/home/pony.conf"
+printf 'PROVIDERS-KEEP\n' > "$T/purge/home/providers.conf"
+printf 'MODELS-KEEP\n' > "$T/purge/home/models.conf"
+printf 'AGENTS-KEEP\n' > "$T/purge/home/AGENTS.md"
+printf 'SECRET-KEEP\n' > "$T/purge/home/secrets/global.env"
+printf 'SKILL-KEEP\n' > "$T/purge/home/skills/keep.md"
+printf 'EXT-KEEP\n' > "$T/purge/home/extensions/keep.sh"
+printf '%s\n' '{"type":"meta"}' > "$T/purge/home/sessions/abc123.output.jsonl"
+printf '%s\n' '{"event":"signal.int"}' > "$T/purge/home/sessions/abc123.input.jsonl"
+mkdir -p "$T/purge/home/bg/bg_test"
+printf '0\n' > "$T/purge/home/bg/bg_test/rc"
+printf 'keep\n' > "$T/purge/home/exports/abc123.json"
+printf 'cache\n' > "$T/purge/home/cache/item"
+printf 'history\n' > "$T/purge/home/history"
+(
+	cd "$T/purge/proj" || exit 1
+	PONY_HOME="$T/purge/home" PONY_DATA_DIR="$T/purge/home" \
+		PONY_SESSIONS_DIR="$T/purge/home/sessions" TMPDIR="$T/purge" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --purge > "$T/purge/out.txt" 2>&1
+)
+assert_eq "--purge: exit 0" "0" "$?"
+if [ ! -e "$T/purge/home/sessions" ] && [ ! -e "$T/purge/home/bg" ] && \
+	[ ! -e "$T/purge/home/exports" ] && [ ! -e "$T/purge/home/cache" ] && \
+	[ ! -e "$T/purge/home/history" ]; then
+	ok "--purge: removes runtime files/directories"
+else
+	ko "--purge: removes runtime files/directories"
+fi
+if [ -f "$T/purge/home/pony.conf" ] && [ -f "$T/purge/home/providers.conf" ] && \
+	[ -f "$T/purge/home/models.conf" ] && [ -f "$T/purge/home/AGENTS.md" ] && \
+	[ -f "$T/purge/home/secrets/global.env" ] && [ -f "$T/purge/home/skills/keep.md" ] && \
+	[ -f "$T/purge/home/extensions/keep.sh" ]; then
+	ok "--purge: preserves config, secrets, skills and extensions"
+else
+	ko "--purge: preserves config, secrets, skills and extensions"
+fi
+grep -qF 'purged:' "$T/purge/out.txt" && ok "--purge: reports removed paths" || ko "--purge: reports removed paths"
+
+# ---------------------------------------------------------------------------
 printf '\n----------------------------\n'
 printf 'passed: %d   failed: %d\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

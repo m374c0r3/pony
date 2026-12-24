@@ -100,6 +100,7 @@ options:
   --api-base <url>                  override provider API base URL (e.g. http://127.0.0.1:8080/v1)
   -a, --attach <file>               attach a file (repeatable; type auto-detected)
   -b, --btw <question>              side question using session context, not saved
+  --clean                           remove runtime files in $PONY_HOME (sessions, bg, exports, cache, history), then exit
   -c, --conf <file>                 extra config file, sourced after the main configs
   --delete-session <id>             delete a session (id/index/latest) and exit
   --directory <dir>                 directory stored as meta.cwd by --import (default: cwd)
@@ -129,7 +130,7 @@ options:
   -n, --no-session-output           run without output file; session in memory only
   -p, --prompt <text|->             one-shot prompt; use '-' to read stdin
   --provider <name>                 openai | anthropic | mock | provider_register profile
-  --purge                           remove runtime files in $PONY_HOME (sessions, bg, exports, cache, history), then exit
+  --purge                           remove $PONY_HOME completely (pre---init state), then exit
   -q, --quiet                       only final assistant output (no stream/tools/notes/color)
   --raw                             print raw provider response stream verbatim (non-interactive)
   --sanitize                        with --export: redact title and cwd
@@ -206,6 +207,7 @@ PN_FOLLOW_SET=""
 PN_DELETE_SET=""
 PN_DELETE_ARG=""
 PN_PURGE=""
+PN_CLEAN=""
 PN_CLI_MEDIA_LIST=""
 
 _need_arg() { # OPTION REMAINING_ARGC
@@ -312,6 +314,7 @@ while [ $# -gt 0 ]; do
 	--list-variants) PN_LIST_VARIANTS=1 ;;
 	--init)          PN_DO_INIT=1 ;;
 	--purge)         PN_PURGE=1 ;;
+	--clean)         PN_CLEAN=1 ;;
 	-h | --help)     usage; exit 0 ;;
 	--version)       printf 'pony %s\n' "$PN_VERSION"; exit 0 ;;
 	-*)              printf 'pony: unknown option: %s\n' "$_case" >&2; exit 2 ;;
@@ -360,7 +363,7 @@ if [ -n "${PN_EXEC_SET:-}" ]; then
 	exit $?
 fi
 
-if [ -n "${PN_PURGE:-}" ]; then
+if [ -n "${PN_PURGE:-}" ] || [ -n "${PN_CLEAN:-}" ]; then
 	_purge_data=${PONY_DATA_DIR:-${PONY_HOME:-}}
 	_purge_bg=${PONY_BG_DIR:-$_purge_data/bg}
 	if [ -d "$_purge_bg" ]; then
@@ -383,6 +386,15 @@ if [ -n "${PN_PURGE:-}" ]; then
 			printf 'purged: %s\n' "$_purge_path"
 		fi
 	done
+	if [ -n "${PN_PURGE:-}" ]; then
+		for _purge_path in "$PONY_HOME" "${PONY_DATA_DIR:-}" "${PONY_SECRETS_DIR:-}"; do
+			[ -n "$_purge_path" ] || continue
+			[ "$_purge_path" = "/" ] && continue
+			[ -e "$_purge_path" ] || [ -L "$_purge_path" ] || continue
+			rm -rf -- "$_purge_path" || pn_die "purge: cannot remove $_purge_path"
+			printf 'purged: %s\n' "$_purge_path"
+		done
+	fi
 	exit 0
 fi
 

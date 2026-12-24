@@ -5040,7 +5040,7 @@ assert_eq "--init: rerun enforces config mode 600" "600" "$(stat -c %a "$T/init/
 assert_eq "--init: rerun enforces history mode 600" "600" "$(stat -c %a "$T/init/data/history" 2>/dev/null)"
 
 # ---------------------------------------------------------------------------
-section "e2e: --purge removes runtime artifacts and preserves config"
+section "e2e: --clean removes runtime artifacts and preserves config"
 mkdir -p "$T/purge/home/sessions" "$T/purge/home/bg" "$T/purge/home/exports" \
 	"$T/purge/home/cache" "$T/purge/home/extensions" "$T/purge/home/skills" \
 	"$T/purge/home/secrets" "$T/purge/proj"
@@ -5062,25 +5062,46 @@ printf 'history\n' > "$T/purge/home/history"
 	cd "$T/purge/proj" || exit 1
 	PONY_HOME="$T/purge/home" PONY_DATA_DIR="$T/purge/home" \
 		PONY_SESSIONS_DIR="$T/purge/home/sessions" TMPDIR="$T/purge" \
-		$PN_SH "$PN_TEST_SRC/bin/pony" --purge > "$T/purge/out.txt" 2>&1
+		$PN_SH "$PN_TEST_SRC/bin/pony" --clean > "$T/purge/out.txt" 2>&1
 )
-assert_eq "--purge: exit 0" "0" "$?"
+assert_eq "--clean: exit 0" "0" "$?"
 if [ ! -e "$T/purge/home/sessions" ] && [ ! -e "$T/purge/home/bg" ] && \
 	[ ! -e "$T/purge/home/exports" ] && [ ! -e "$T/purge/home/cache" ] && \
 	[ ! -e "$T/purge/home/history" ]; then
-	ok "--purge: removes runtime files/directories"
+	ok "--clean: removes runtime files/directories"
 else
-	ko "--purge: removes runtime files/directories"
+	ko "--clean: removes runtime files/directories"
 fi
 if [ -f "$T/purge/home/pony.conf" ] && [ -f "$T/purge/home/providers.conf" ] && \
 	[ -f "$T/purge/home/models.conf" ] && [ -f "$T/purge/home/AGENTS.md" ] && \
 	[ -f "$T/purge/home/secrets/global.env" ] && [ -f "$T/purge/home/skills/keep.md" ] && \
 	[ -f "$T/purge/home/extensions/keep.sh" ]; then
-	ok "--purge: preserves config, secrets, skills and extensions"
+	ok "--clean: preserves config, secrets, skills and extensions"
 else
-	ko "--purge: preserves config, secrets, skills and extensions"
+	ko "--clean: preserves config, secrets, skills and extensions"
 fi
-grep -qF 'purged:' "$T/purge/out.txt" && ok "--purge: reports removed paths" || ko "--purge: reports removed paths"
+grep -qF 'purged:' "$T/purge/out.txt" && ok "--clean: reports removed paths" || ko "--clean: reports removed paths"
+
+# ---------------------------------------------------------------------------
+section "e2e: --purge removes entire PONY_HOME and data dirs"
+mkdir -p "$T/purgeall/home/sessions" "$T/purgeall/home/extensions" "$T/purgeall/data/bg" "$T/purgeall/proj"
+printf 'CONFIG\n' > "$T/purgeall/home/pony.conf"
+printf 'AGENTS\n' > "$T/purgeall/home/AGENTS.md"
+printf 'job\n' > "$T/purgeall/data/bg/job"
+printf 'sess\n' > "$T/purgeall/home/sessions/s1.output.jsonl"
+(
+	cd "$T/purgeall/proj" || exit 1
+	PONY_HOME="$T/purgeall/home" PONY_DATA_DIR="$T/purgeall/data" \
+		PONY_SESSIONS_DIR="$T/purgeall/home/sessions" TMPDIR="$T/purgeall" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --purge > "$T/purgeall/out.txt" 2>&1
+)
+assert_eq "--purge: exit 0" "0" "$?"
+if [ ! -e "$T/purgeall/home" ] && [ ! -e "$T/purgeall/data" ]; then
+	ok "--purge: removes PONY_HOME and data directory"
+else
+	ko "--purge: removes PONY_HOME and data directory"
+fi
+grep -qF "purged: $T/purgeall/home" "$T/purgeall/out.txt" && ok "--purge: reports removed PONY_HOME" || ko "--purge: reports removed PONY_HOME"
 
 # ---------------------------------------------------------------------------
 printf '\n----------------------------\n'

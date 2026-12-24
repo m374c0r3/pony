@@ -287,6 +287,16 @@ session_print_recent() {
 	return 0
 }
 
+# _session_refresh_note MSG — emit a refresh marker without extra blank lines
+# or indentation (uses tui_marker when the TUI is loaded).
+_session_refresh_note() {
+	if command -v tui_marker >/dev/null 2>&1; then
+		tui_marker "$1"
+	else
+		printf '%s\n' "$1"
+	fi
+}
+
 # session_refresh — reload the active session from disk (picks up changes made
 # by another terminal) and show messages added since the local last state.
 session_refresh() {
@@ -307,19 +317,11 @@ session_refresh() {
 	if ! pn_is_quiet; then
 		if [ "$_sr_after" -gt "$_sr_before" ]; then
 			_sr_new=$((_sr_after - _sr_before))
-			if command -v tui_note >/dev/null 2>&1; then
-				tui_note "[refreshed] ${PN_SESSION_NAME} (+$_sr_new new, $_sr_after msgs)"
-			else
-				printf '[refreshed] %s (+%s new, %s msgs)\n' "$PN_SESSION_NAME" "$_sr_new" "$_sr_after"
-			fi
+			_session_refresh_note "[refreshed] ${PN_SESSION_NAME} (+$_sr_new new, $_sr_after msgs)"
 			tail -n +"$((_sr_before + 1))" "$PN_TMP/messages.jsonl" > "$PN_TMP/refresh_tail.jsonl"
 			session_render_file "$PN_TMP/refresh_tail.jsonl"
 		else
-			if command -v tui_note >/dev/null 2>&1; then
-				tui_note "[refreshed] ${PN_SESSION_NAME} (${_sr_after} msgs, no new)"
-			else
-				printf '[refreshed] %s (%s msgs, no new)\n' "$PN_SESSION_NAME" "$_sr_after"
-			fi
+			_session_refresh_note "[refreshed] ${PN_SESSION_NAME} (${_sr_after} msgs, no new)"
 		fi
 	fi
 	return 0

@@ -52,6 +52,11 @@ tui_note() { # MSG — dim status note on its own line
 	printf '\n%s%s%s\n' "$PN_C_DIM" "  $*" "$PN_C_RESET"
 }
 
+tui_marker() { # MSG — dim marker line without leading blank/indent
+	{ pn_is_quiet || pn_is_raw; } && return 0
+	printf '%s%s%s\n' "$PN_C_DIM" "$*" "$PN_C_RESET"
+}
+
 tui_banner() {
 	{ pn_is_quiet || pn_is_raw; } && return 0
 	_ctx="${PONY_MODEL_CONTEXT:-${PN_MODEL_CTX:-0}}"

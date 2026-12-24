@@ -2774,6 +2774,7 @@ EOF
 $PN_SH "$T/unit-tmp/refresh-test.sh" > "$T/unit-tmp/refresh-test.out" 2>&1
 assert_contains "refresh: shows new message from disk" "$T/unit-tmp/refresh-test.out" "REMOTE-NEW-MSG"
 assert_contains_fixed "refresh: reports added count" "$T/unit-tmp/refresh-test.out" "[refreshed] 777777"
+assert_eq "refresh: marker has no leading blank line or indent" "[refreshed] 777777 (+1 new, 1 msgs)" "$(head -n 1 "$T/unit-tmp/refresh-test.out")"
 assert_contains "refresh: local state updated" "$T/unit-tmp/refresh-test.out" "N=1"
 
 mkdir -p "$T/follow/conf" "$T/follow/data/sessions" "$T/follow/proj"

@@ -684,6 +684,20 @@ session_import() {
 	return 0
 }
 
+# session_title_by_id ID TITLE — set title of session ID (id/index/latest),
+# independent of the active session. TITLE="" resets to the automatic title.
+session_title_by_id() {
+	_sti_id=$1
+	_sti_title=$2
+	_sti_file=$(session_resolve_path "$_sti_id") || return 1
+	if [ -n "$_sti_title" ]; then
+		_sti_title=$(printf '%s' "$_sti_title" | LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" \
+			-f "$PN_AWK/utf8-trunc.awk" -v MAX="${PONY_SESSION_TITLE_MAX:-120}" 2>/dev/null)
+	fi
+	_session_meta_set "$_sti_file" title "$_sti_title" || return 1
+	return 0
+}
+
 # session_send_event ID EVENT — append one JSONL event to a session's input log.
 session_send_event() {
 	_sse_id=$1

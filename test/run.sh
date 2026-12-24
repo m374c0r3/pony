@@ -525,12 +525,11 @@ PONY_HOME="$T/confhome" $PN_SH "$PN_TEST_SRC/bin/pony" --help > "$T/unit-tmp/cli
 awk '
 	/^options:/ { sec = 1; next }
 	/^$/ { if (sec) exit }
-	sec && /^  -/ {
+	sec && /^ {2,6}-/ {
 		s = $0
-		sub(/^  /, "", s)
-		sub(/,.*/, "", s)
-		sub(/^--?/, "", s)
-		print s
+		sub(/^ +/, "", s)
+		if (match(s, /--[a-z0-9-]+/))
+			print substr(s, RSTART + 2, RLENGTH - 2)
 	}
 ' "$T/unit-tmp/cli-help.out" | LC_ALL=C sort -c -f && ok "--help: options sorted alphabetically" || ko "--help: options sorted alphabetically"
 assert_eq "history: dedupes consecutive + caps to max" "$(printf 'world\nagain')" "$(cat "$T/unit-tmp/tui-hist")"
@@ -2160,12 +2159,12 @@ ft_run --list-sessions > "$T/ft/list1.txt" 2>&1
 assert_contains "ft: preview from first prompt" "$T/ft/list1.txt" "original prompt"
 _ftname=$(ls -1t "$T/ft/data/sessions"/*.output.jsonl | head -1 | sed 's#.*/##; s/\.output\.jsonl$//')
 
-ft_run -s "$_ftname" --rename "Custom Title" < /dev/null > "$T/ft/out-ren.txt" 2>&1
+ft_run --title "$_ftname" "Custom Title" > "$T/ft/out-ren.txt" 2>&1
 assert_eq "ft: rename exit 0" "0" "$?"
 ft_run --list-sessions > "$T/ft/list-ren.txt" 2>&1
 assert_contains "ft: renamed title in list" "$T/ft/list-ren.txt" "Custom Title"
 # empty title resets to automatic (first prompt) preview
-ft_run -s "$_ftname" --rename "" < /dev/null > "$T/ft/out-ren2.txt" 2>&1
+ft_run --title "$_ftname" "" > "$T/ft/out-ren2.txt" 2>&1
 ft_run --list-sessions > "$T/ft/list-ren2.txt" 2>&1
 assert_contains "ft: reset title falls back to first prompt" "$T/ft/list-ren2.txt" "original prompt"
 
@@ -2174,7 +2173,7 @@ _oldsess="$T/ft/data/sessions/old-norename.output.jsonl"
 printf '%s\n' \
 	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z"}' \
 	'{"role":"user","content":"old session question"}' > "$_oldsess"
-ft_run -s old-norename --rename "Old Renamed" < /dev/null > "$T/ft/out-oldren.txt" 2>&1
+ft_run --title old-norename "Old Renamed" > "$T/ft/out-oldren.txt" 2>&1
 assert_contains "ft: rename adds title to old session" "$_oldsess" '"title":"Old Renamed"'
 
 # export to JSON, then import into a new directory (cwd override)
@@ -2583,7 +2582,7 @@ printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/
 (
 	cd "$T/send/proj" || exit 1
 	PONY_HOME="$T/send/conf" PONY_DATA_DIR="$T/send/data" PONY_SESSIONS_DIR="$T/send/data/sessions" \
-		TMPDIR="$T/send/tmp" $PN_SH "$PN_TEST_SRC/bin/pony" -p < /dev/null > "$T/send/empty.txt" 2>&1
+		TMPDIR="$T/send/tmp" $PN_SH "$PN_TEST_SRC/bin/pony" --prompt - < /dev/null > "$T/send/empty.txt" 2>&1
 )
 assert_eq "-p stdin: empty stdin fails cleanly" "1" "$?"
 assert_contains "-p stdin: reports empty prompt" "$T/send/empty.txt" "no prompt: empty stdin"
@@ -2591,7 +2590,7 @@ assert_contains "-p stdin: reports empty prompt" "$T/send/empty.txt" "no prompt:
 	cd "$T/send/proj" || exit 1
 	export PONY_HOME="$T/send/conf" PONY_DATA_DIR="$T/send/data2" \
 		PONY_SESSIONS_DIR="$T/send/data2/sessions" TMPDIR="$T/send/tmp"
-	printf 'prompt from stdin' | $PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/send/mock" -p
+	printf 'prompt from stdin' | $PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/send/mock" -p -
 ) > "$T/send/stdin.txt" 2>&1
 assert_eq "-p stdin: prompt read from stdin exits 0" "0" "$?"
 assert_contains "-p stdin: answer printed" "$T/send/stdin.txt" "NEXT-ANSWER"
@@ -2796,7 +2795,7 @@ fi
 	HOME="$T/slist/fakehome" PONY_HOME="$T/slist/conf" \
 		PONY_DATA_DIR="$T/slist/data" \
 		PONY_SESSIONS_DIR="$T/slist/data/sessions" \
-		$PN_SH "$PN_TEST_SRC/bin/pony" -s 2 --rename "By Index" < /dev/null \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --title 2 "By Index" \
 		> "$T/slist/rename.txt" 2>&1
 )
 assert_contains "session list: -s 2 targets second (oldest) session" \
@@ -3108,7 +3107,8 @@ section "unit: CLI argument validation (missing values)"
 _cli_bin="$PN_TEST_SRC/bin/pony"
 _cli_bad=0
 for _opt in -m --model --provider --api-base -k --key -s --session \
-	-c --conf --mock-dir --max-iter --limit --max-tool-calls --max-tokens --max-tokens-in --max-tokens-out --mode --rename --goal --btw \
+	-p --prompt \
+	-c --conf --mock-dir --max-iter --limit --max-tool-calls --max-tokens --max-tokens-in --max-tokens-out --mode --goal --btw \
 	--directory --delete-session --rm-session --delete --import --variant \
 	-e --exec --send -a --attach; do
 	_out=$(PONY_HOME="$T/confhome" $PN_SH "$_cli_bin" "$_opt" 2>&1)
@@ -3125,6 +3125,19 @@ if printf '%s' "$_out" | grep -q 'shift'; then
 else
 	ok "cli: --delete-session without id does not crash on shift"
 fi
+for _targs in "" "abc123"; do
+		_out=$(PONY_HOME="$T/confhome" $PN_SH "$_cli_bin" --title $_targs 2>&1)
+	_t_rc=$?
+	if [ "$_t_rc" -eq 2 ] && printf '%s' "$_out" | grep -q 'requires 2 arguments: --title'; then
+		:
+	else
+		ko "cli: --title missing arguments fails cleanly ($_targs: rc=$_t_rc out=$_out)"
+		_t_bad=1
+	fi
+done
+[ "${_t_bad:-0}" = 0 ] && ok "cli: --title requires target and title"
+# prompt stdin tests now use explicit '-'
+
 
 # ---------------------------------------------------------------------------
 section "unit: glob, patch, todowrite, secrets, session search/read"

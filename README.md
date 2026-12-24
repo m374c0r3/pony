@@ -187,7 +187,7 @@ Python at runtime.
    ```
 
 9. **Offline deterministic agent development** — script SSE turns with the mock
-   provider, run the hermetic 721-check suite on three shells, and reproduce
+   provider, run the hermetic 722-check suite on three shells, and reproduce
    local benchmark numbers without API calls.
 
    ```sh
@@ -270,7 +270,7 @@ One-shot, stdin pipe, interactive TUI, resume:
 
 ```sh
 pony -p "summarize README.md"
-cat error.log | pony -p
+cat error.log | pony -p -
 pony
 pony -s latest
 ```
@@ -759,47 +759,48 @@ entries); in multiline input they move vertically between lines.
 pony [options]
 pony --send <session_id/index> [event_json]
 
-  --api-base <url>             override provider API base URL (e.g. http://127.0.0.1:8080/v1)
-  --attach, -a <file>          attach a file (repeatable; type auto-detected)
-  --btw <question>             side question using session context, not saved
-  --conf, -c <file>            extra config file, sourced after the main configs
-  --delete-session <id>        delete a session (id/index/latest) and exit
-  --directory <dir>            directory stored as meta.cwd by --import (default: cwd)
-  --exec, -e <cmd>             run a shell command and exit (no session created)
-  --export [id]                export session as JSON to stdout (default: latest)
-  --follow, -f [id]            follow a session and print new messages
-  --goal <objective>           run /goal: autonomous rounds until reviewer says done
-  --help, -h                   this help
-  --import <file>              import exported JSON or JSONL session (new session)
-  --init                       create the $PONY_HOME layout (~/.pony), then exit
-  --key, -k <key>              API key (or PONY_API_KEY / OPENAI_API_KEY / ...)
-  --list-models                list registered models and exit
-  --list-providers             list registered providers and exit
-  --list-sessions              list sessions started in current directory and exit
-  --list-sessions-all          list all sessions and exit
-  --list-skills                list discovered skills and exit
-  --list-variants              list variants of the current model and exit
-  --max-iter, --limit <n>      max tool-loop iterations per turn (0/off = unlimited)
-  --max-tokens <n>             alias for --max-tokens-out
-  --max-tokens-in <n>          max input tokens per request (0/off = unlimited)
-  --max-tokens-out <n>         max generated output tokens per request (0/off = unlimited)
-  --max-tool-calls <n>         max tool calls per turn (0/off = unlimited)
-  --mock-dir <dir>             mock provider: scripted SSE turns (001.sse, 002.sse...)
-  --mode <mode>                build (default, full tools) | plan (read-only planning)
-  --model, -m <name>           model name or alias from model_register
-  --no-session-input           run without input file and polling
-  --no-session-output, -n      run without output file; session in memory only
-  -p [text]                    one-shot prompt; without text read stdin
-  --provider <name>            openai | anthropic | mock | provider_register profile
-  --quiet, -q                  only final assistant output (no stream/tools/notes/color)
-  --raw                        print raw provider response stream verbatim (non-interactive)
-  --rename <title>             set the current session title ("" = auto title)
-  --sanitize                   with --export: redact title and cwd
+  --api-base <url>                  override provider API base URL (e.g. http://127.0.0.1:8080/v1)
+  -a, --attach <file>               attach a file (repeatable; type auto-detected)
+  --btw <question>                  side question using session context, not saved
+  -c, --conf <file>                 extra config file, sourced after the main configs
+  --delete-session <id>             delete a session (id/index/latest) and exit
+  --directory <dir>                 directory stored as meta.cwd by --import (default: cwd)
+  -e, --exec <cmd>                  run a shell command and exit (no session created)
+  --export [id]                     export session as JSON to stdout (default: latest)
+  -f, --follow [id]                 follow a session and print new messages
+  --goal <objective>                run /goal: autonomous rounds until reviewer says done
+  -h, --help                        this help
+  --import <file>                   import exported JSON or JSONL session (new session)
+  --init                            create the $PONY_HOME layout (~/.pony), then exit
+  -k, --key <key>                   API key (or PONY_API_KEY / OPENAI_API_KEY / ...)
+  --list-models                     list registered models and exit
+  --list-providers                  list registered providers and exit
+  --list-sessions                   list sessions started in current directory and exit
+  --list-sessions-all               list all sessions and exit
+  --list-skills                     list discovered skills and exit
+  --list-variants                   list variants of the current model and exit
+  --max-iter, --limit <n>           max tool-loop iterations per turn (0/off = unlimited)
+  --max-tokens <n>                  alias for --max-tokens-out
+  --max-tokens-in <n>               max input tokens per request (0/off = unlimited)
+  --max-tokens-out <n>              max generated output tokens per request (0/off = unlimited)
+  --max-tool-calls <n>              max tool calls per turn (0/off = unlimited)
+  --mock-dir <dir>                  mock provider: scripted SSE turns (001.sse, 002.sse...)
+  --mode <mode>                     build (default, full tools) | plan (read-only planning)
+  -m, --model <name>                model name or alias from model_register
+  --no-session-input                run without input file and polling
+  -n, --no-session-output           run without output file; session in memory only
+  -p, --prompt <text|->             one-shot prompt; use '-' to read stdin
+  --provider <name>                 openai | anthropic | mock | provider_register profile
+  -q, --quiet                       only final assistant output (no stream/tools/notes/color)
+  --raw                             print raw provider response stream verbatim (non-interactive)
+  --sanitize                        with --export: redact title and cwd
   --send <session_id/index> [event_json]
-                               append JSONL event to session input (stdin if omitted or '-')
-  --session, -s <id>           resume session by id/index/latest (use with -p to continue)
-  --variant <name>             select a model variant (or -m MODEL#VARIANT)
-  --version                    print version and exit
+                                    append JSONL event to session input file (stdin if omitted or '-')
+  -s, --session <id/index/latest>   resume session (use with -p to continue)
+  --title <session_id/index/latest> <title>
+                                    set a session title ("" = auto title)
+  --variant <name>                  select a model variant (or -m MODEL#VARIANT)
+  --version                         print version and exit
 ```
 
 ## Configuration reference
@@ -962,20 +963,20 @@ pony --provider mock --mock-dir mock -p "read it"
 OpenAI-compatible SSE server with isolated configurations (12 cold-start and 7
 one-shot runs, medians; no tools are executed). Reference run on Linux 7.3.4
 x86_64, AMD Ryzen AI 9 H 365 (20 threads), 29 GiB RAM, Node v26.13.0
-(2026-12-24), with pony 0.45.0, pi 1.5.2 and opencode v2.5.1:
+(2026-12-24), with pony 0.46.0, pi 1.5.2 and opencode v2.5.1:
 
-| Metric | pony 0.45.0 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.46.0 | pi 1.5.2 | opencode v2.5.1 |
 |---|---|---|---|
 | Runtime | POSIX sh + awk + curl/wget | Node.js | native binary (bundled) |
 | Installed footprint | ~0.7 MB repo (~9k LOC) | ~160 MB npm package | ~1.1 GB npm package (262 MB active Linux binary) |
 | CLI startup (`--version`), median | 2.6 ms | 900.6 ms | 332.1 ms |
-| CLI startup peak RSS | 1.6 MB | 100.2 MB | 89.7 MB |
-| One-shot mock turn, median | 54.2 ms | 1380.3 ms | 5981.3 ms |
-| One-shot mock turn peak RSS | 21.3 MB | 114.7 MB | 610.9 MB |
+| CLI startup peak RSS | 1.1 MB | 100.2 MB | 89.7 MB |
+| One-shot mock turn, median | 58.1 ms | 1380.3 ms | 5981.3 ms |
+| One-shot mock turn peak RSS | 21.4 MB | 114.7 MB | 610.9 MB |
 | HTTP requests per turn | 1 | 1 | 1 (`--title` set) |
 | Request bytes | 9724 | 5477 | 20497 |
 
-On the same host, pony 0.31.7 measured about 8.1 ms CLI startup / 3.7 MB RSS and 226.5 ms one-shot mock turn / 21.5 MB RSS (same prompt/config; 8940 request bytes); pony 0.41.1 measured 13.0 ms / 5.9 MB and 181.3 ms / 28.9 MB. The 0.45.0 release is faster and lighter on startup than 0.31.7 and ~4.2× faster on the one-shot turn, with essentially the same turn RSS.
+On the same host, pony 0.31.7 measured about 8.1 ms CLI startup / 3.7 MB RSS and 226.5 ms one-shot mock turn / 21.5 MB RSS (same prompt/config; 8940 request bytes); pony 0.41.1 measured 13.0 ms / 5.9 MB and 181.3 ms / 28.9 MB. The 0.46.0 release is faster and lighter on startup than 0.31.7 and ~3.9× faster on the one-shot turn, with essentially the same turn RSS.
 
 Commands: `python3 tools/bench.py`. The mock server returns a fixed `OK`
 stream; latency excludes external API/model time. pi runs with `--offline
@@ -994,7 +995,7 @@ busybox sh test/run.sh
 ```
 
 The suite is hermetic (fake `PONY_HOME` with include chain/extensions, isolated
-project/data dirs, mock SSE turns) and currently has **721 checks** covering:
+project/data dirs, mock SSE turns) and currently has **722 checks** covering:
 JSON/SSE parsing, UTF-8 (Cyrillic, `\u` escapes, surrogate pairs, truncation),
 e2e read/write/edit/exec flows, hooks and extension tools, resume and session
 ids, provider/model registry and overrides, AGENTS.md, grep ignore, compaction

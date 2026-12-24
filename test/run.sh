@@ -3935,6 +3935,17 @@ _bcid=$(printf '%s\n' "$_bco" | sed -n 's/.*id=\(bg_[a-z0-9]*\).*/\1/p' | head -
 _i=0; while [ ! -f "$PONY_DATA_DIR/bg/$_bcid/rc" ] && [ "$_i" -lt 50 ]; do sleep 0.05; _i=$((_i + 1)); done
 printf 'bgcap-size=%s\n' "$(wc -c < "$PONY_DATA_DIR/bg/$_bcid/out" | tr -d ' ')"
 bg_collect || :
+echo '=== ps-bg'
+_psout=$( (run tool_exec '{"command":"sleep 5","background":true}') )
+_psid=$(printf '%s\n' "$_psout" | sed -n 's/.*id=\(bg_[a-z0-9]*\).*/\1/p' | head -1)
+pn_ps_report > "$T/bg/ps.out"
+grep -F 'sleep 5' "$T/bg/ps.out" >/dev/null && echo "PSBG-SLEEP=yes" || echo "PSBG-SLEEP=no"
+if grep -F '(no child processes)' "$T/bg/ps.out" >/dev/null; then
+	echo "PSBG-CHILD=no"
+else
+	echo "PSBG-CHILD=yes"
+fi
+bg_cancel_id "$_psid" >/dev/null 2>&1 || :
 echo '=== timeout-move'
 _tout=$(run tool_exec '{"command":"sleep 2; echo LATE late-secret","timeout":1}')
 printf '%s\n' "$_tout"
@@ -3957,6 +3968,8 @@ assert_contains "bg: background output capped while writing" "$T/bg/unit.out" "b
 assert_contains "bg: timeout moves foreground command to background" "$T/bg/unit.out" "moved to the background: id=bg_"
 assert_contains "bg: timeout result delivered later" "$T/bg/unit.out" "timeout-collected=1"
 assert_contains "bg: timeout keeps output after secret scrub" "$T/bg/unit.out" "LATE ***"
+assert_contains "bg: /ps lists orphaned background child process" "$T/bg/unit.out" "PSBG-SLEEP=yes"
+assert_contains "bg: /ps does not report empty child list" "$T/bg/unit.out" "PSBG-CHILD=yes"
 
 # ---------------------------------------------------------------------------
 section "e2e: iteration limit stops after complete batches"

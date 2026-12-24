@@ -187,7 +187,7 @@ Python at runtime.
    ```
 
 9. **Offline deterministic agent development** — script SSE turns with the mock
-   provider, run the hermetic 639-check suite on three shells, and reproduce
+   provider, run the hermetic 645-check suite on three shells, and reproduce
    local benchmark numbers without API calls.
 
    ```sh
@@ -227,7 +227,7 @@ helper; pony itself never calls Python.
 git clone <repository> pony && cd pony
 chmod +x bin/pony
 ln -s "$PWD/bin/pony" ~/.local/bin/pony
-pony --init        # creates ~/.pony/{pony.conf,extensions,skills,secrets,bg,exports,cache,history,sessions}
+pony --init        # creates ~/.pony/{pony.conf,providers.conf,models.conf,extensions,skills,secrets,bg,exports,cache,history,sessions}
 ```
 
 `PN_HOME` (the installation root) is derived from the script location, with
@@ -236,7 +236,9 @@ is the unified state/config directory (`~/.pony` by default). The old XDG
 split (`.config`, `.local/share`, `.cache`) is intentionally not used:
 `PONY_DATA_DIR` defaults to `PONY_HOME`, so sessions, history, background jobs,
 exports, cache, extensions, skills, secrets and `models.conf`/`providers.conf` all
-live under `~/.pony` unless explicitly overridden.
+live under `~/.pony` unless explicitly overridden. `--init` creates this layout
+with private permissions: directories `700`, config/registry/history files `600`.
+Existing files are preserved on rerun; their permissions are repaired.
 
 For a zero-install run, keep the checkout anywhere and invoke
 `./bin/pony`; on minimal systems use `busybox sh ./bin/pony` when `sh` is
@@ -953,7 +955,7 @@ busybox sh test/run.sh
 ```
 
 The suite is hermetic (fake `PONY_HOME` with include chain/extensions, isolated
-project/data dirs, mock SSE turns) and currently has **639 checks** covering:
+project/data dirs, mock SSE turns) and currently has **645 checks** covering:
 JSON/SSE parsing, UTF-8 (Cyrillic, `\u` escapes, surrogate pairs, truncation),
 e2e read/write/edit/exec flows, hooks and extension tools, resume and session
 ids, provider/model registry and overrides, AGENTS.md, grep ignore, compaction

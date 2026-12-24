@@ -21,7 +21,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.40.0"
+PN_VERSION="0.40.1"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 
@@ -118,7 +118,7 @@ config (all sourced, in order):
   .pony/pony.conf         project config
   -c FILE                       extra
   \$PONY_HOME/extensions/*.sh, .pony/extensions/*.sh
-  \$PONY_HOME/models.conf / providers.conf (when included from pony.conf)
+  \$PONY_HOME/models.conf / providers.conf (created by --init and auto-loaded when present)
 
 config files may call provider_register / model_register (named profiles with
 context limits for auto-compaction), tool_register (custom tools), and define
@@ -291,23 +291,36 @@ fi
 # subcommands / modes
 
 if [ -n "${PN_DO_INIT:-}" ]; then
-	( umask 077 && mkdir -p "$PONY_HOME/extensions" "$PONY_HOME/skills" "$PONY_HOME/secrets" \
-		"$PONY_DATA_DIR/bg" "$PONY_DATA_DIR/exports" "$PONY_DATA_DIR/cache" "$PONY_SESSIONS_DIR" ) || \
-		pn_die "cannot create $PONY_HOME layout"
-	chmod 700 "$PONY_HOME/secrets" 2>/dev/null || :
-	if [ -n "${PONY_SECRETS_DIR:-}" ] && [ "$PONY_SECRETS_DIR" != "$PONY_HOME/secrets" ]; then
-		( umask 077 && mkdir -p "$PONY_SECRETS_DIR" ) 2>/dev/null && \
-			chmod 700 "$PONY_SECRETS_DIR" 2>/dev/null || :
+	# All dirs under the unified PONY_HOME are private (700); config, registry
+	# and history files are private (600) because pony.conf may hold secrets.
+	for _init_dir in "$PONY_HOME" "$PONY_HOME/extensions" "$PONY_HOME/skills" \
+		"$PONY_HOME/secrets" "$PONY_DATA_DIR/bg" "$PONY_DATA_DIR/exports" \
+		"$PONY_DATA_DIR/cache" "$PONY_SESSIONS_DIR" "${PONY_SECRETS_DIR:-}"; do
+		[ -n "$_init_dir" ] || continue
+		( umask 077 && mkdir -p "$_init_dir" ) || \
+			pn_die "cannot create $PONY_HOME layout: $_init_dir"
+		chmod 700 "$_init_dir" 2>/dev/null || :
+	done
+	if [ -n "${PONY_HISTORY_FILE:-}" ]; then
+		_init_hist_dir=$(dirname "$PONY_HISTORY_FILE")
+		( umask 077 && mkdir -p "$_init_hist_dir" ) 2>/dev/null || \
+			pn_die "cannot create history dir: $_init_hist_dir"
+		chmod 700 "$_init_hist_dir" 2>/dev/null || :
+		( umask 077 && : >> "$PONY_HISTORY_FILE" ) 2>/dev/null || \
+			pn_die "cannot create history file: $PONY_HISTORY_FILE"
+		chmod 600 "$PONY_HISTORY_FILE" 2>/dev/null || :
 	fi
-	if [ -n "${PONY_HISTORY_FILE:-}" ] && [ ! -e "$PONY_HISTORY_FILE" ]; then
-		( umask 077 && : > "$PONY_HISTORY_FILE" ) 2>/dev/null || :
-	fi
-	if [ -f "$PONY_HOME/pony.conf" ]; then
-		printf 'already exists: %s/pony.conf\n' "$PONY_HOME"
-	else
-		cp "$PN_HOME/config/pony.conf" "$PONY_HOME/pony.conf"
-		printf 'created %s/pony.conf\n' "$PONY_HOME"
-	fi
+	for _init_cfg in pony.conf providers.conf models.conf; do
+		_init_dst="$PONY_HOME/$_init_cfg"
+		if [ -f "$_init_dst" ]; then
+			printf 'already exists: %s/%s\n' "$PONY_HOME" "$_init_cfg"
+		else
+			( umask 077 && cp "$PN_HOME/config/$_init_cfg" "$_init_dst" ) || \
+				pn_die "cannot create $_init_dst"
+			printf 'created %s/%s\n' "$PONY_HOME" "$_init_cfg"
+		fi
+		chmod 600 "$_init_dst" 2>/dev/null || :
+	done
 	printf 'extensions dir: %s/extensions\n' "$PONY_HOME"
 	printf 'skills dir: %s/skills\n' "$PONY_HOME"
 	printf 'secrets dir: %s/secrets\n' "$PONY_HOME"

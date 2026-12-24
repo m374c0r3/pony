@@ -4010,8 +4010,23 @@ if [ -f "$T/unified/home/.pony/history" ] && [ -f "$T/unified/home/.pony/pony.co
 else
 	ko "unified: --init creates pony.conf and history under ~/.pony"
 fi
-assert_eq "unified: secrets dir is private (700)" "700" \
-	"$(stat -c %a "$T/unified/home/.pony/secrets" 2>/dev/null)"
+_ud_modes=""
+for _ud in . extensions skills secrets bg exports cache sessions; do
+	_m=$(stat -c %a "$T/unified/home/.pony/$_ud" 2>/dev/null)
+	[ "$_m" = "700" ] || _ud_modes="$_ud_modes $_ud=$_m"
+done
+assert_eq "unified: all layout dirs are private (700)" "" "$_ud_modes"
+if [ -f "$T/unified/home/.pony/providers.conf" ] && [ -f "$T/unified/home/.pony/models.conf" ]; then
+	ok "unified: --init creates providers.conf and models.conf"
+else
+	ko "unified: --init creates providers.conf and models.conf"
+fi
+_uf_modes=""
+for _uf in pony.conf providers.conf models.conf history; do
+	_m=$(stat -c %a "$T/unified/home/.pony/$_uf" 2>/dev/null)
+	[ "$_m" = "600" ] || _uf_modes="$_uf_modes $_uf=$_m"
+done
+assert_eq "unified: layout files are private (600)" "" "$_uf_modes"
 
 # ---------------------------------------------------------------------------
 section "e2e: --init creates PONY_HOME layout"
@@ -4042,6 +4057,8 @@ assert_contains_fixed "--init: reports secrets dir" "$T/init/out1.txt" "secrets 
 _init_secrets_mode=$(stat -c %a "$T/init/home/secrets" 2>/dev/null)
 assert_eq "--init: secrets dir is private (700)" "700" "$_init_secrets_mode"
 printf '\n# user-marker\n' >> "$T/init/home/pony.conf"
+chmod 755 "$T/init/home/extensions" "$T/init/home/secrets"
+chmod 644 "$T/init/home/pony.conf" "$T/init/data/history"
 (
 	cd "$T/init/proj" || exit 1
 	PONY_HOME="$T/init/home" PONY_DATA_DIR="$T/init/data" \
@@ -4051,6 +4068,10 @@ printf '\n# user-marker\n' >> "$T/init/home/pony.conf"
 assert_eq "--init: rerun exit 0" "0" "$?"
 assert_contains "--init: existing config reported" "$T/init/out2.txt" "already exists:"
 assert_contains_fixed "--init: existing config preserved" "$T/init/home/pony.conf" "# user-marker"
+assert_eq "--init: rerun enforces dir mode 700" "700" "$(stat -c %a "$T/init/home/extensions" 2>/dev/null)"
+assert_eq "--init: rerun enforces secrets mode 700" "700" "$(stat -c %a "$T/init/home/secrets" 2>/dev/null)"
+assert_eq "--init: rerun enforces config mode 600" "600" "$(stat -c %a "$T/init/home/pony.conf" 2>/dev/null)"
+assert_eq "--init: rerun enforces history mode 600" "600" "$(stat -c %a "$T/init/data/history" 2>/dev/null)"
 
 # ---------------------------------------------------------------------------
 printf '\n----------------------------\n'

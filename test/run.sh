@@ -4404,17 +4404,16 @@ PONY_APPEND_SYSTEM_PROMPT="EXTRA RULE"
 llm_system_prompt > "$PN_TMP/effective-custom.txt"
 EOF
 T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/prompt-tools/check.sh" >/dev/null 2>&1
-_tools_section=$(sed -n '/^<tools>$/,/^<\/tools>$/p' "$T/prompt-tools/effective-build.txt" | sed '1d;$d')
 _missing_tools=""
 for _ptool in $(cut -f1 "$T/prompt-tools/toolreg" 2>/dev/null); do
-	if ! printf '%s\n' "$_tools_section" | grep -qw -- "$_ptool"; then
+	if ! grep -qF "\"name\":\"$_ptool\"" "$T/prompt-tools/tools.schemas.jsonl" 2>/dev/null; then
 		_missing_tools="$_missing_tools $_ptool"
 	fi
 done
 if [ -z "$_missing_tools" ]; then
-	ok "prompts: active tool list includes every builtin tool"
+	ok "prompts: tool schemas include every builtin tool"
 else
-	ko "prompts: active tool list missing tools:$_missing_tools"
+	ko "prompts: tool schemas missing tools:$_missing_tools"
 fi
 _eff_sz=$(wc -c < "$T/prompt-tools/effective-build.txt" | tr -d ' ')
 _schema_sz=$(wc -c < "$T/prompt-tools/tools.schemas.jsonl" 2>/dev/null | tr -d ' ')
@@ -4424,16 +4423,17 @@ if [ "${_eff_sz:-0}" -gt 0 ] && [ "$_eff_sz" -le 1400 ] && [ "${_plan_sz:-0}" -l
 else
 	ko "prompts: effective system/plan prompts too large ($_eff_sz/$_plan_sz bytes)"
 fi
-if [ "${_schema_sz:-0}" -gt 0 ] && [ "$_schema_sz" -le 9000 ]; then
-	ok "prompts: tool schemas stay compact (<= 9000 bytes)"
+if [ "${_schema_sz:-0}" -gt 0 ] && [ "$_schema_sz" -le 6600 ]; then
+	ok "prompts: tool schemas stay compact (<= 6600 bytes)"
 else
 	ko "prompts: tool schemas too large ($_schema_sz bytes)"
 fi
-if ! grep -qw -e edit -e write -e patch "$T/prompt-tools/effective-notools-disabled.txt" && \
-	grep -q '^(none)$' "$T/prompt-tools/effective-notools.txt"; then
-	ok "prompts: active tool list omits disabled/empty tools"
+if ! grep -q '<tools>' "$T/prompt-tools/effective-notools-disabled.txt" && \
+	grep -q '<rules>' "$T/prompt-tools/effective-notools.txt" && \
+	! grep -q 'Verify edits with exec' "$T/prompt-tools/effective-notools.txt"; then
+	ok "prompts: disabled/empty tools omit tool-specific rules"
 else
-	ko "prompts: active tool list leaks disabled tools"
+	ko "prompts: disabled/empty tool rules leak"
 fi
 if ! grep -q '<tools>' "$T/prompt-tools/effective-custom.txt" && \
 	grep -q 'CUSTOM BASE' "$T/prompt-tools/effective-custom.txt" && \

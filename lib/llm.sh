@@ -63,42 +63,30 @@ llm_has_tool() {
 # active tools are listed and only rules for active tools are emitted; details
 # and parameter contracts stay in the tool schemas (pi-style prompt layout).
 llm_system_dynamic_sections() {
-	printf '<tools>\n'
-	if [ -n "${PN_TOOLS_ENABLED:-}" ]; then
-		printf '%s\n' "$PN_TOOLS_ENABLED"
-	else
-		printf '(none)\n'
-	fi
-	printf '</tools>\n\n<rules>\n'
+	printf '<rules>\n'
 	if llm_has_tool read && { llm_has_tool edit || llm_has_tool write || llm_has_tool patch; }; then
-		printf '%s\n' '- Read files before editing; prefer edit over write.'
+		printf '%s\n' '- Read before editing; prefer edit over write.'
 	fi
 	if { llm_has_tool edit || llm_has_tool write || llm_has_tool patch; } && llm_has_tool exec; then
-		printf '%s\n' '- Verify edits with exec (build/test/lint) when available.'
+		printf '%s\n' '- Verify edits with exec (build/test/lint).'
 	fi
 	llm_has_tool todowrite && printf '%s\n' '- Use todowrite for multi-step work.'
 	if llm_has_tool cancel; then
-		printf '%s\n' '- Background results arrive as `<background-result>`; use cancel to stop jobs.'
+		printf '%s\n' '- Background results use `<background-result>`; cancel stops jobs.'
 	elif llm_has_tool exec; then
-		printf '%s\n' '- Background results arrive as `<background-result>`.'
+		printf '%s\n' '- Background results use `<background-result>`.'
 	fi
-	llm_has_tool read && \
-		printf '%s\n' '- `read` supports text files and attaching image/audio/video/PDF media; media are sent as model input.'
-	if llm_has_tool skill; then
-		printf '%s\n' '- Skills use progressive disclosure: call `skill` with an id to load SKILL.md; use `skill` action=list/read/run for bundled references/, assets/, scripts/ only when needed.'
-	fi
-	llm_has_tool request_secret && printf '%s\n' '- Use request_secret for missing secrets; never print secret values.'
+	llm_has_tool read && printf '%s\n' '- `read` also attaches image/audio/video/PDF media.'
+	llm_has_tool request_secret && printf '%s\n' '- Use request_secret for missing secrets; never print them.'
 	llm_has_tool pony && printf '%s\n' '- `pony`: runtime control.'
 	llm_has_tool message && printf '%s\n' '- `message`: send to self/other sessions (sleep+self defers/repeats).'
 	llm_has_tool globals && printf '%s\n' '- `globals`: PONY_* variables get/set/list/unset.'
 	if [ -n "${PN_TOOLS_ENABLED:-}" ]; then
 		printf '%s\n' '- Keep paths relative to the project root.'
 	fi
-	printf '%s\n' '- Batch independent tool calls in one message; results return in call order.'
-	printf '%s\n' '- Be direct. No preamble, no restating the task.'
-	printf '%s\n' '- Short answers; details belong in code and tool calls.'
-	printf '%s\n' '- On failure, read the actual error before guessing.'
-	printf '%s\n' '- Quote paths and arguments in shell commands when in doubt.'
+	printf '%s\n' '- Batch independent tool calls; results return in call order.'
+	printf '%s\n' '- Be direct; short answers; no preamble or restating the task.'
+	printf '%s\n' '- On failure, read the actual error; quote shell paths when in doubt.'
 	printf '</rules>\n'
 }
 

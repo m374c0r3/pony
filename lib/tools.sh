@@ -119,84 +119,84 @@ _tool_agents_path() {
 
 tools_register_builtins() {
 	tool_register read \
-		"Read a text file with line numbers (offset/limit), or attach an image/audio/video/PDF file as multimodal media for the model." \
-		'{"type":"object","properties":{"path":{"type":"string","description":"file path, relative to cwd"},"offset":{"type":"integer","description":"first line, 1-based"},"limit":{"type":"integer","description":"max lines"}},"required":["path"]}'
+		"Read file with line numbers; attach image/audio/video/PDF as multimodal media." \
+		'{"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer","description":"1-based"},"limit":{"type":"integer","description":"max lines"}},"required":["path"]}'
 
 	tool_register write \
-		"Write full text to a file, creating parent directories; overwrites existing files." \
-		'{"type":"object","properties":{"path":{"type":"string","description":"file path"},"content":{"type":"string","description":"full file content"}},"required":["path","content"]}'
+		"Write full text to file; creates parents, overwrites." \
+		'{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string","description":"file content"}},"required":["path","content"]}'
 
 	tool_register edit \
-		"Replace exact old_text with new_text; unique match unless replace_all is true." \
-		'{"type":"object","properties":{"path":{"type":"string","description":"file path"},"old_text":{"type":"string","description":"exact text to replace"},"new_text":{"type":"string","description":"replacement text"},"replace_all":{"type":"boolean","description":"replace every match (default false)"}},"required":["path","old_text","new_text"]}'
+		"Replace exact old_text with new_text; unique unless replace_all is true." \
+		'{"type":"object","properties":{"path":{"type":"string"},"old_text":{"type":"string"},"new_text":{"type":"string"},"replace_all":{"type":"boolean","description":"all matches"}},"required":["path","old_text","new_text"]}'
 
 	tool_register exec \
-		"Run a shell command (stdin /dev/null); returns stdout+stderr, truncated. On timeout it continues in background; background=true starts immediately. Background results arrive as <background-result>." \
-		'{"type":"object","properties":{"command":{"type":"string","description":"shell command"},"timeout":{"type":"integer","description":"seconds; 0 = no limit"},"background":{"type":"boolean","description":"run in background and return immediately"}},"required":["command"]}'
+		"Run shell cmd (stdin /dev/null); stdout+stderr truncated. Timeout -> background; background=true immediate; result arrives as <background-result>." \
+		'{"type":"object","properties":{"command":{"type":"string"},"timeout":{"type":"integer","description":"seconds; 0=none"},"background":{"type":"boolean","description":"return immediately"}},"required":["command"]}'
 
 	tool_register ls \
 		"List directory entries (ls -la)." \
-		'{"type":"object","properties":{"path":{"type":"string","description":"directory (default cwd)"}},"required":[]}'
+		'{"type":"object","properties":{"path":{"type":"string","description":"default cwd"}},"required":[]}'
 
 	tool_register grep \
-		"Search regex in files under a path; returns file:line matches." \
-		'{"type":"object","properties":{"pattern":{"type":"string","description":"regex pattern"},"path":{"type":"string","description":"file or directory (default cwd)"}},"required":["pattern"]}'
+		"Search regex; returns file:line matches." \
+		'{"type":"object","properties":{"pattern":{"type":"string"},"path":{"type":"string","description":"file/dir (default cwd)"}},"required":["pattern"]}'
 
 	tool_register glob \
 		"Find files by glob pattern (**, ?, [...])." \
-		'{"type":"object","properties":{"pattern":{"type":"string","description":"glob pattern"},"path":{"type":"string","description":"directory to search (default cwd)"},"hidden":{"type":"boolean","description":"include hidden files (default false)"},"limit":{"type":"integer","description":"max results (default 100)"}},"required":["pattern"]}'
+		'{"type":"object","properties":{"pattern":{"type":"string"},"path":{"type":"string","description":"default cwd"},"hidden":{"type":"boolean","description":"include hidden"},"limit":{"type":"integer","description":"max results"}},"required":["pattern"]}'
 
 	tool_register patch \
-		"Apply a validated multi-file patch: *** Begin Patch ... *** End Patch with Add/Delete/Update File, optional Move to, and @@ hunks (space/-/+ lines)." \
-		'{"type":"object","properties":{"patchText":{"type":"string","description":"full patch text"}},"required":["patchText"]}'
+		"Apply validated patch: *** Begin Patch ... *** End Patch (Add/Delete/Update/Move, @@ hunks space/-/+)." \
+		'{"type":"object","properties":{"patchText":{"type":"string","description":"patch text"}},"required":["patchText"]}'
 
 	tool_register todowrite \
-		"Update the task list shown in the system prompt for multi-step work; statuses pending | in_progress | completed | cancelled." \
-		'{"type":"object","properties":{"todos":{"type":"array","description":"updated todo list","items":{"type":"object","properties":{"content":{"type":"string","description":"brief description"},"status":{"type":"string","enum":["pending","in_progress","completed","cancelled"]}},"required":["content","status"]}}},"required":["todos"]}'
+		"Update task list in system prompt." \
+		'{"type":"object","properties":{"todos":{"type":"array","items":{"type":"object","properties":{"content":{"type":"string"},"status":{"type":"string","enum":["pending","in_progress","completed","cancelled"]}},"required":["content","status"]}}},"required":["todos"]}'
 
 	tool_register webfetch \
-		"Fetch an HTTP(S) URL as text, markdown (default), or HTML." \
-		'{"type":"object","properties":{"url":{"type":"string","description":"HTTP(S) URL"},"format":{"type":"string","enum":["text","markdown","html"],"description":"return format (default markdown)"},"timeout":{"type":"integer","description":"seconds (max 120)"}},"required":["url"]}'
+		"Fetch URL as text, markdown (default), or HTML." \
+		'{"type":"object","properties":{"url":{"type":"string"},"format":{"type":"string","enum":["text","markdown","html"],"description":"default markdown"},"timeout":{"type":"integer","description":"max 120"}},"required":["url"]}'
 
 	tool_register websearch \
-		"Search the web via DuckDuckGo HTML or PONY_WEBSEARCH_URL." \
-		'{"type":"object","properties":{"query":{"type":"string","description":"search query"}},"required":["query"]}'
+		"Search web via DuckDuckGo HTML or PONY_WEBSEARCH_URL." \
+		'{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}'
 
 	tool_register cancel \
-		"Cancel background work by ids from <background-result> tags or start results." \
-		'{"type":"object","properties":{"ids":{"type":"array","items":{"type":"string"},"description":"background ids to cancel"}},"required":["ids"]}'
+		"Cancel background jobs by ids from results." \
+		'{"type":"object","properties":{"ids":{"type":"array","items":{"type":"string"}}},"required":["ids"]}'
 
 	tool_register request_secret \
-		"Request a named secret via a masked prompt; store it locally, inject into shell commands, and scrub output." \
-		'{"type":"object","properties":{"name":{"type":"string","description":"uppercase POSIX env var name"},"reason":{"type":"string","description":"short explanation shown to user"},"scope":{"type":"string","enum":["project","global"],"description":"storage scope (default project)"}},"required":["name"]}'
+		"Request secret via masked prompt; store, inject, scrub output." \
+		'{"type":"object","properties":{"name":{"type":"string","description":"ENV_NAME"},"reason":{"type":"string","description":"shown to user"},"scope":{"type":"string","enum":["project","global"],"description":"default project"}},"required":["name"]}'
 
 	tool_register session_interrupt \
-		"Interrupt another running pony session by id." \
-		'{"type":"object","properties":{"sessionID":{"type":"string","description":"session id, index, or latest"}},"required":["sessionID"]}'
+		"Interrupt another running pony session." \
+		'{"type":"object","properties":{"sessionID":{"type":"string","description":"id/index/latest"}},"required":["sessionID"]}'
 
 	tool_register session_search \
-		"Search past sessions by title/message text, or list recent sessions with no query; follow up with session_read." \
-		'{"type":"object","properties":{"query":{"type":"string","description":"space-separated search words"},"scope":{"type":"string","enum":["project","all"],"description":"project (default) or all"},"directory":{"type":"string","description":"sessions in this directory or below"},"sessionID":{"type":"string","description":"session id/prefix filter"},"limit":{"type":"integer","description":"max sessions (default 5 search, 20 listing)"}},"required":[]}'
+		"Search sessions by title/messages, or list recent; follow with session_read." \
+		'{"type":"object","properties":{"query":{"type":"string","description":"space-separated words"},"scope":{"type":"string","enum":["project","all"],"description":"default project"},"directory":{"type":"string","description":"dir or below"},"sessionID":{"type":"string","description":"id/prefix"},"limit":{"type":"integer","description":"5 search/20 list"}},"required":[]}'
 
 	tool_register session_read \
-		"Read messages from one session, including pre-compaction history; with messageID return a window around it." \
-		'{"type":"object","properties":{"sessionID":{"type":"string","description":"session id, index, or latest"},"messageID":{"type":"integer","description":"1-based index from session_search"},"direction":{"type":"string","enum":["around","before","after"],"description":"window relative to anchor (default around)"},"limit":{"type":"integer","description":"messages to return (default 7, max 50)"},"full":{"type":"boolean","description":"show full tool input/output and raw messages"}},"required":["sessionID"]}'
+		"Read session messages (incl. pre-compaction); messageID centers a window." \
+		'{"type":"object","properties":{"sessionID":{"type":"string","description":"id/index/latest"},"messageID":{"type":"integer","description":"1-based index"},"direction":{"type":"string","enum":["around","before","after"]},"limit":{"type":"integer","description":"default 7, max 50"},"full":{"type":"boolean","description":"raw tool data"}},"required":["sessionID"]}'
 
 	tool_register skill \
-		"Progressive-disclosure skills: load SKILL.md instructions by id, or list/read/run a bundled resource (references/, assets/, scripts/) only when needed." \
-		'{"type":"object","properties":{"id":{"type":"string","description":"skill id from available skills"},"name":{"type":"string","description":"alias for id"},"action":{"type":"string","enum":["load","list","read","run"],"description":"load instructions (default), list bundled resources, read one resource, or run a bundled script"},"path":{"type":"string","description":"resource path relative to the skill directory (e.g. references/guide.md, assets/template.txt, scripts/check.sh)"},"file":{"type":"string","description":"alias for path"},"script":{"type":"string","description":"script path for action=run (alias for path)"},"args":{"type":"string","description":"optional arguments passed to action=run"}},"required":["id"]}'
+		"Load SKILL.md or list/read/run bundled resources." \
+		'{"type":"object","properties":{"id":{"type":"string"},"action":{"type":"string","enum":["load","list","read","run"],"description":"default load"},"path":{"type":"string","description":"resource/script path"},"args":{"type":"string","description":"run args"}},"required":["id"]}'
 
 	tool_register pony \
-		"Control pony runtime in-turn: reload, compact, model/provider/variant/mode/limit/title, send events, ps, status/stats/lists/params, or internal slash command." \
-		'{"type":"object","properties":{"action":{"type":"string","enum":["reload","compact","command","model","variant","provider","mode","limit","title","status","stats","models","providers","variants","skills","params","tools","system","vars","revert","send","ps"],"description":"runtime action"},"value":{"type":"string","description":"action argument"}},"required":["action"]}'
+		"Control runtime in-turn: switches/reload/compact/send/ps/status/lists/slash command." \
+		'{"type":"object","properties":{"action":{"type":"string","enum":["reload","compact","command","model","variant","provider","mode","limit","title","status","stats","models","providers","variants","skills","params","tools","system","vars","revert","send","ps"]},"value":{"type":"string","description":"argument"}},"required":["action"]}'
 
 	tool_register message \
-		"Send a message.created event to self (current session) or another pony session (id/index/latest). Combine with background exec sleep for deferred or repeating messages." \
-		'{"type":"object","properties":{"target":{"type":"string","description":"self, session id, index, or latest (default self)"},"text":{"type":"string","description":"message text"},"from":{"type":"string","description":"sender label (default current session)"}},"required":["text"]}'
+		"Send message.created to self/other session; background exec sleep for delays." \
+		'{"type":"object","properties":{"target":{"type":"string","description":"self or id/index/latest"},"text":{"type":"string"},"from":{"type":"string","description":"default current"}},"required":["text"]}'
 
 	tool_register globals \
-		"Read or update internal PONY_* runtime variables (list/get/set/unset). Use set to change runtime state or custom PONY_* globals." \
-		'{"type":"object","properties":{"action":{"type":"string","enum":["list","get","set","unset"],"description":"operation"},"name":{"type":"string","description":"PONY_* variable name (prefix optional)"},"value":{"type":"string","description":"value for set"}},"required":["action"]}'
+		"Read/update PONY_* variables." \
+		'{"type":"object","properties":{"action":{"type":"string","enum":["list","get","set","unset"]},"name":{"type":"string","description":"PONY_* name"},"value":{"type":"string","description":"set value"}},"required":["action"]}'
 }
 # tools_finalize — apply enable/disable selection and regenerate schemas.
 # Called after extensions/config and again after hook_init (which may register

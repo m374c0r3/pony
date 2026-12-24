@@ -32,7 +32,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.52.0"
+PN_VERSION="0.53.0"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -376,45 +376,104 @@ fi
 if [ -n "${PN_DO_INIT:-}" ]; then
 	# All dirs under the unified PONY_HOME are private (700); config, registry
 	# and history files are private (600) because pony.conf may hold secrets.
-	for _init_dir in "$PONY_HOME" "$PONY_HOME/extensions" "$PONY_HOME/skills" \
+	# Reports use the uniform `<path> (status)` format where status is
+	# created | exist | fixed (permissions repaired).
+	_init_old_mode() {
+		stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null || :
+	}
+	_init_mode_fix() {
+		_imf_old=$(_init_old_mode "$1")
+		chmod "$2" "$1" 2>/dev/null || :
+		_imf_new=$(_init_old_mode "$1")
+		if [ -n "$_imf_old" ] && [ "$_imf_old" != "$_imf_new" ]; then
+			_imf_fixed=1
+		else
+			_imf_fixed=0
+		fi
+	}
+	_init_seen_dirs=""
+	_init_reported_dirs=""
+	_init_ensure_dir() {
+		_ied_dir=$1
+		[ -n "$_ied_dir" ] || return 0
+		case "$PN_NL$_init_seen_dirs$PN_NL" in
+			*"$PN_NL$_ied_dir$PN_NL"*) return 0 ;;
+		esac
+		_init_seen_dirs="${_init_seen_dirs:+$_init_seen_dirs$PN_NL}$_ied_dir"
+		if [ -d "$_ied_dir" ]; then
+			_ied_existed=1
+		else
+			_ied_existed=0
+			( umask 077 && mkdir -p "$_ied_dir" ) || \
+				pn_die "cannot create $PONY_HOME layout: $_ied_dir"
+		fi
+		_init_mode_fix "$_ied_dir" 700
+		if [ "$_ied_existed" = 0 ]; then
+			_init_status=created
+		elif [ "$_imf_fixed" = 1 ]; then
+			_init_status=fixed
+		else
+			_init_status=exist
+		fi
+	}
+	_init_ensure_dir "$PONY_HOME"
+	_init_cfg_report=""
+	_init_dir_report=""
+	_init_hist_report=""
+	for _init_cfg in pony.conf providers.conf models.conf AGENTS.md; do
+		_init_dst="$PONY_HOME/$_init_cfg"
+		if [ -f "$_init_dst" ]; then
+			_init_was=1
+		else
+			_init_was=0
+			( umask 077 && cp "$PN_HOME/config/$_init_cfg" "$_init_dst" ) || \
+				pn_die "cannot create $_init_dst"
+		fi
+		_init_mode_fix "$_init_dst" 600
+		if [ "$_init_was" = 0 ]; then
+			_init_status=created
+		elif [ "$_imf_fixed" = 1 ]; then
+			_init_status=fixed
+		else
+			_init_status=exist
+		fi
+		_init_cfg_report="${_init_cfg_report}$_init_dst ($_init_status)$PN_NL"
+	done
+	for _init_dir in "$PONY_HOME/extensions" "$PONY_HOME/skills" \
 		"$PONY_HOME/secrets" "$PONY_DATA_DIR/bg" "$PONY_DATA_DIR/exports" \
 		"$PONY_DATA_DIR/cache" "$PONY_SESSIONS_DIR" "${PONY_SECRETS_DIR:-}"; do
 		[ -n "$_init_dir" ] || continue
-		( umask 077 && mkdir -p "$_init_dir" ) || \
-			pn_die "cannot create $PONY_HOME layout: $_init_dir"
-		chmod 700 "$_init_dir" 2>/dev/null || :
+		case "$PN_NL$_init_reported_dirs$PN_NL" in
+			*"$PN_NL$_init_dir$PN_NL"*) continue ;;
+		esac
+		_init_ensure_dir "$_init_dir"
+		_init_reported_dirs="${_init_reported_dirs:+$_init_reported_dirs$PN_NL}$_init_dir"
+		_init_dir_report="${_init_dir_report}$_init_dir ($_init_status)$PN_NL"
 	done
 	if [ -n "${PONY_HISTORY_FILE:-}" ]; then
 		case "$PONY_HISTORY_FILE" in
 			*/*) _init_hist_dir=${PONY_HISTORY_FILE%/*}; [ -n "$_init_hist_dir" ] || _init_hist_dir=/ ;;
 			*)   _init_hist_dir=. ;;
 		esac
-		( umask 077 && mkdir -p "$_init_hist_dir" ) 2>/dev/null || \
-			pn_die "cannot create history dir: $_init_hist_dir"
-		chmod 700 "$_init_hist_dir" 2>/dev/null || :
-		( umask 077 && : >> "$PONY_HISTORY_FILE" ) 2>/dev/null || \
-			pn_die "cannot create history file: $PONY_HISTORY_FILE"
-		chmod 600 "$PONY_HISTORY_FILE" 2>/dev/null || :
-	fi
-	for _init_cfg in pony.conf providers.conf models.conf AGENTS.md; do
-		_init_dst="$PONY_HOME/$_init_cfg"
-		if [ -f "$_init_dst" ]; then
-			printf 'already exists: %s -> %s (exists)\n' "$_init_dst" "$_init_dst"
+		_init_ensure_dir "$_init_hist_dir"
+		if [ -f "$PONY_HISTORY_FILE" ]; then
+			_init_was=1
 		else
-			( umask 077 && cp "$PN_HOME/config/$_init_cfg" "$_init_dst" ) || \
-				pn_die "cannot create $_init_dst"
-			printf 'created %s/%s\n' "$PONY_HOME" "$_init_cfg"
+			_init_was=0
+			( umask 077 && : >> "$PONY_HISTORY_FILE" ) 2>/dev/null || \
+				pn_die "cannot create history file: $PONY_HISTORY_FILE"
 		fi
-		chmod 600 "$_init_dst" 2>/dev/null || :
-	done
-	printf 'extensions dir: %s/extensions\n' "$PONY_HOME"
-	printf 'skills dir: %s/skills\n' "$PONY_HOME"
-	printf 'secrets dir: %s/secrets\n' "$PONY_HOME"
-	printf 'sessions dir: %s\n' "$PONY_SESSIONS_DIR"
-	printf 'bg dir: %s\n' "$PONY_DATA_DIR/bg"
-	printf 'exports dir: %s\n' "$PONY_DATA_DIR/exports"
-	printf 'cache dir: %s\n' "$PONY_DATA_DIR/cache"
-	printf 'history file: %s\n' "${PONY_HISTORY_FILE:-}"
+		_init_mode_fix "$PONY_HISTORY_FILE" 600
+		if [ "$_init_was" = 0 ]; then
+			_init_status=created
+		elif [ "$_imf_fixed" = 1 ]; then
+			_init_status=fixed
+		else
+			_init_status=exist
+		fi
+		_init_hist_report="$PONY_HISTORY_FILE ($_init_status)$PN_NL"
+	fi
+	printf '%s%s%s' "$_init_cfg_report" "$_init_dir_report" "$_init_hist_report"
 	exit 0
 fi
 

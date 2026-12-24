@@ -4755,7 +4755,7 @@ mkdir -p "$T/init/proj"
 		$PN_SH "$PN_TEST_SRC/bin/pony" --init > "$T/init/out1.txt" 2>&1
 )
 assert_eq "--init: exit 0" "0" "$?"
-assert_contains "--init: reports created config" "$T/init/out1.txt" "created .*pony.conf"
+assert_contains_fixed "--init: reports created config" "$T/init/out1.txt" "$T/init/home/pony.conf (created)"
 if cmp -s "$PN_TEST_SRC/config/pony.conf" "$T/init/home/pony.conf"; then
 	ok "--init: config template copied"
 else
@@ -4774,9 +4774,15 @@ for _init_dir in extensions skills secrets; do
 		ko "--init: creates $_init_dir directory"
 	fi
 done
-assert_contains_fixed "--init: reports extensions dir" "$T/init/out1.txt" "extensions dir: $T/init/home/extensions"
-assert_contains_fixed "--init: reports skills dir" "$T/init/out1.txt" "skills dir: $T/init/home/skills"
-assert_contains_fixed "--init: reports secrets dir" "$T/init/out1.txt" "secrets dir: $T/init/home/secrets"
+assert_contains_fixed "--init: reports extensions dir" "$T/init/out1.txt" "$T/init/home/extensions (created)"
+assert_contains_fixed "--init: reports skills dir" "$T/init/out1.txt" "$T/init/home/skills (created)"
+assert_contains_fixed "--init: reports secrets dir" "$T/init/out1.txt" "$T/init/home/secrets (created)"
+assert_contains_fixed "--init: reports history file" "$T/init/out1.txt" "$T/init/data/history (created)"
+if grep -qE '^(already exists:|created |extensions dir:|history file:)' "$T/init/out1.txt"; then
+	ko "--init: old status labels removed"
+else
+	ok "--init: old status labels removed"
+fi
 _init_secrets_mode=$(stat -c %a "$T/init/home/secrets" 2>/dev/null)
 assert_eq "--init: secrets dir is private (700)" "700" "$_init_secrets_mode"
 printf '\n# user-marker\n' >> "$T/init/home/pony.conf"
@@ -4789,7 +4795,10 @@ chmod 644 "$T/init/home/pony.conf" "$T/init/data/history"
 		$PN_SH "$PN_TEST_SRC/bin/pony" --init > "$T/init/out2.txt" 2>&1
 )
 assert_eq "--init: rerun exit 0" "0" "$?"
-assert_contains_fixed "--init: existing config reported" "$T/init/out2.txt" "already exists: $T/init/home/pony.conf -> $T/init/home/pony.conf (exists)"
+assert_contains_fixed "--init: existing config reported" "$T/init/out2.txt" "$T/init/home/pony.conf (fixed)"
+assert_contains_fixed "--init: unchanged config reported as exist" "$T/init/out2.txt" "$T/init/home/providers.conf (exist)"
+assert_contains_fixed "--init: repaired dir reported as fixed" "$T/init/out2.txt" "$T/init/home/extensions (fixed)"
+assert_contains_fixed "--init: repaired history reported as fixed" "$T/init/out2.txt" "$T/init/data/history (fixed)"
 assert_contains_fixed "--init: existing config preserved" "$T/init/home/pony.conf" "# user-marker"
 assert_eq "--init: rerun enforces dir mode 700" "700" "$(stat -c %a "$T/init/home/extensions" 2>/dev/null)"
 assert_eq "--init: rerun enforces secrets mode 700" "700" "$(stat -c %a "$T/init/home/secrets" 2>/dev/null)"

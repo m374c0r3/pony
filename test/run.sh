@@ -888,8 +888,13 @@ printf '{"event":"signal.cont"}\n' > "$_stinp"
 wait "$_stpid"; _strc=$?
 assert_eq "signal.cont: exits 0 after resumed generation" "0" "$_strc"
 assert_contains "signal.cont: resumed generation completed" "$T/st/out" "STOP-CONT"
-assert_contains "signal.stop: event displayed" "$T/st/out" "event: signal.stop"
-assert_contains "signal.cont: event displayed" "$T/st/out" "event: signal.cont"
+assert_contains_fixed "signal.stop: event displayed" "$T/st/out" "[event] signal.stop"
+assert_contains_fixed "signal.cont: event displayed" "$T/st/out" "[event] signal.cont"
+if grep -qF 'message received' "$T/st/out"; then
+	ko "signal: old message received note removed"
+else
+	ok "signal: old message received note removed"
+fi
 
 # ---------------------------------------------------------------------------
 section "e2e: SIGUSR1 reloads config and resumes generation"
@@ -1106,14 +1111,14 @@ EOF
 )
 assert_eq "events: parser exit 0" "0" "$?"
 assert_contains_fixed "events: signal.term sets term" "$T/ev/out.txt" 'EV=[{"event":"signal.term"}]|K=0|TERM=1|INT=0|MSG=0|CONT=0|P=0|R=0|I=1|F=|T=|LEFT=[{"event":"signal.term"}]'
-assert_contains_fixed "events: signal.term display" "$T/ev/out.txt" "NOTE:event: signal.term"
+assert_contains_fixed "events: signal.term display" "$T/ev/out.txt" "NOTE:[event] signal.term"
 assert_contains_fixed "events: signal.kill sets kill" "$T/ev/out.txt" 'EV=[{"event":"signal.kill"}]|K=1|TERM=0|INT=0|MSG=0|CONT=0|P=0|R=0|I=1|F=|T=|LEFT=[{"event":"signal.kill"}]'
 assert_contains_fixed "events: signal.stop pauses" "$T/ev/out.txt" 'EV=[{"event":"signal.stop"}]|K=0|TERM=0|INT=0|MSG=0|CONT=0|P=1|R=0|I=0|F=|T=|LEFT=[{"event":"signal.stop"}]'
 assert_contains_fixed "events: signal.cont resumes" "$T/ev/out.txt" 'EV=[{"event":"signal.cont"}]|K=0|TERM=0|INT=0|MSG=0|CONT=1|P=0|R=0|I=0|F=|T=|LEFT=[{"event":"signal.cont"}]'
 assert_contains_fixed "events: signal.int interrupts" "$T/ev/out.txt" 'EV=[{"event":"signal.int"}]|K=0|TERM=0|INT=1|MSG=0|CONT=0|P=0|R=0|I=1|F=|T=|LEFT=[{"event":"signal.int"}]'
 assert_contains_fixed "events: message.created sets input/from" "$T/ev/out.txt" 'EV=[{"event":"message.created","from":"user","data":"HELLO"}]|K=0|TERM=0|INT=0|MSG=1|CONT=0|P=0|R=1|I=1|F=user|T=HELLO|LEFT=[{"event":"message.created","from":"user","data":"HELLO"}]'
 assert_contains_fixed "events: message.created arbitrary object data" "$T/ev/out.txt" 'F=agent|T={"x":1}|'
-assert_contains_fixed "events: message.created display" "$T/ev/out.txt" "NOTE:event: message.created HELLO"
+assert_contains_fixed "events: message.created display" "$T/ev/out.txt" "NOTE:[event] message.created HELLO"
 assert_contains_fixed "events: unknown JSON event ignored" "$T/ev/out.txt" 'EV=[{"event":"bogus"}]|K=0|TERM=0|INT=0|MSG=0|CONT=0|P=0|R=0|I=0|F=|T=|LEFT=[{"event":"bogus"}]'
 assert_contains_fixed "events: legacy line format ignored" "$T/ev/out.txt" 'EV=[MSG HELLO]|K=0|TERM=0|INT=0|MSG=0|CONT=0|P=0|R=0|I=0|F=|T=|LEFT=[MSG HELLO]'
 assert_contains "events: progressive first append read" "$T/ev/out.txt" "PROG1=\[ONE\]"

@@ -578,11 +578,13 @@ pn_event_display() {
 		return 0
 	fi
 	if [ -n "${2:-}" ]; then
-		_msg="event: $1 $2"
+		_msg="[event] $1 $2"
 	else
-		_msg="event: $1"
+		_msg="[event] $1"
 	fi
-	if command -v tui_note >/dev/null 2>&1; then
+	if command -v tui_event >/dev/null 2>&1; then
+		tui_event "$_msg"
+	elif command -v tui_note >/dev/null 2>&1; then
 		tui_note "$_msg"
 	else
 		printf '%s\n' "$_msg"

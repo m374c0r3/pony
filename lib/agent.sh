@@ -169,7 +169,6 @@ agent_turn() {
 				PN_INPUT_TEXT=""
 				PN_INPUT_FROM=""
 				PN_INTERRUPTED=0
-				tui_note "message received"
 				agent_user_message "$_agent_input"
 				agent_msg_count; _snap_m=$PN_MSG_COUNT
 				_snap_s=$((_snap_m + 1))
@@ -280,7 +279,6 @@ agent_turn() {
 				PN_INPUT_FROM=""
 				PN_EVENT_MESSAGE=0
 				PN_INTERRUPTED=0
-				tui_note "message received"
 				agent_user_message "$_agent_input"
 				agent_msg_count; _snap_m=$PN_MSG_COUNT
 				_snap_s=$((_snap_m + 1))

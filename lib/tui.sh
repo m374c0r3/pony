@@ -57,6 +57,11 @@ tui_marker() { # MSG — dim marker line without leading blank/indent
 	printf '%s%s%s\n' "$PN_C_DIM" "$*" "$PN_C_RESET"
 }
 
+tui_event() { # MSG — gray event marker without leading blank/indent
+	{ pn_is_quiet || pn_is_raw; } && return 0
+	printf '%s%s%s\n' "${PN_C_GRAY:-$PN_C_DIM}" "$*" "$PN_C_RESET"
+}
+
 tui_banner() {
 	{ pn_is_quiet || pn_is_raw; } && return 0
 	_ctx="${PONY_MODEL_CONTEXT:-${PN_MODEL_CTX:-0}}"

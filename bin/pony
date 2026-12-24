@@ -32,7 +32,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.46.0"
+PN_VERSION="0.47.0"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -106,7 +106,7 @@ usage: pony [options]
 options:
   --api-base <url>                  override provider API base URL (e.g. http://127.0.0.1:8080/v1)
   -a, --attach <file>               attach a file (repeatable; type auto-detected)
-  --btw <question>                  side question using session context, not saved
+  -b, --btw <question>              side question using session context, not saved
   -c, --conf <file>                 extra config file, sourced after the main configs
   --delete-session <id>             delete a session (id/index/latest) and exit
   --directory <dir>                 directory stored as meta.cwd by --import (default: cwd)
@@ -147,6 +147,9 @@ options:
   --variant <name>                  select a model variant (or -m MODEL#VARIANT)
   --version                         print version and exit
 
+examples:
+  pony -s latest -p "continue the task"   resume session and run a prompt in its context
+  pony -s latest -b "what changed?"       resume session and ask a one-off side question (no history output)
 
 config (all sourced, in order):
   \$PONY_HOME/pony.conf   ~/.pony/pony.conf
@@ -282,7 +285,7 @@ while [ $# -gt 0 ]; do
 		shift
 		;;
 	--goal)          _need_arg "$_case" "$#"; PN_GOAL_ARG=$1; shift ;;
-	--btw)           _need_arg "$_case" "$#"; PN_BTW_ARG=$1; shift ;;
+	-b | --btw)      _need_arg "$_case" "$#"; PN_BTW_ARG=$1; shift ;;
 	--directory)     _need_arg "$_case" "$#"; PN_CLI_DIR=$1; shift ;;
 	--sanitize)      PN_CLI_SANITIZE=1 ;;
 	-q | --quiet)    PN_CLI_QUIET=1 ;;
@@ -506,7 +509,8 @@ else
 fi
 pn_export_pony_env
 
-if [ "$_resumed" = 1 ] && ! pn_is_quiet && ! pn_is_raw; then
+if [ "$_resumed" = 1 ] && ! pn_is_quiet && ! pn_is_raw && \
+	[ -z "${PN_PROMPT_SET:-}" ] && [ -z "${PN_BTW_ARG:-}" ]; then
 	session_print_recent >&2
 fi
 

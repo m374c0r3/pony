@@ -522,6 +522,8 @@ awk '
 	}
 ' "$T/unit-tmp/help.out" | LC_ALL=C sort -c -f && ok "help: commands sorted alphabetically" || ko "help: commands sorted alphabetically"
 PONY_HOME="$T/confhome" $PN_SH "$PN_TEST_SRC/bin/pony" --help > "$T/unit-tmp/cli-help.out" 2>&1
+grep -qF 'pony -s latest -p' "$T/unit-tmp/cli-help.out" && grep -qF 'pony -s latest -b' "$T/unit-tmp/cli-help.out" && \
+	ok "--help: -s with -p and -b examples shown" || ko "--help: -s with -p and -b examples shown"
 awk '
 	/^options:/ { sec = 1; next }
 	/^$/ { if (sec) exit }
@@ -2348,10 +2350,15 @@ btw_run() {
 btw_run -p "context question" > "$T/btw/out0.txt" 2>&1
 _bsess=$(ls "$T"/btw/data/sessions/*.output.jsonl 2>/dev/null | head -1)
 _bbefore=$(sha256sum "$_bsess" 2>/dev/null)
-btw_run -s latest --btw "what is this?" > "$T/btw/out.txt" 2>&1
+btw_run -s latest -b "what is this?" > "$T/btw/out.txt" 2>&1
 assert_eq "btw: exit 0" "0" "$?"
 assert_contains "btw: answer streamed" "$T/btw/out.txt" "SIDE-ANSWER"
 assert_contains "btw: note shown" "$T/btw/out.txt" "not saved"
+if grep -qF 'context question' "$T/btw/out.txt"; then
+	ko "btw: -s latest -b does not print history"
+else
+	ok "btw: -s latest -b does not print history"
+fi
 _bafter=$(sha256sum "$_bsess" 2>/dev/null)
 if [ "$_bbefore" = "$_bafter" ]; then
 	ok "btw: session file untouched"
@@ -2498,19 +2505,16 @@ printf '%s\n' \
 	PONY_RESUME_TAIL=2 PONY_HOME="$T/res/conf" \
 		PONY_DATA_DIR="$T/res/data" \
 		PONY_SESSIONS_DIR="$T/res/data/sessions" \
-		$PN_SH "$PN_TEST_SRC/bin/pony" -s 123456 \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -s latest \
 		--mock-dir "$T/res/mock" -p "continue" > "$T/res/out.txt" 2>&1
 )
-assert_eq "resume history: exit 0" "0" "$?"
-assert_contains "resume history: header shown" "$T/res/out.txt" "last 2 of 4 messages"
-assert_contains "resume history: recent message shown" "$T/res/out.txt" "THIRD-MESSAGE"
-assert_contains "resume history: latest message shown" "$T/res/out.txt" "LATEST-MESSAGE"
-if grep -q 'OLDEST-MESSAGE' "$T/res/out.txt"; then
-	ko "resume history: only last N messages"
+assert_eq "resume with -p: exit 0" "0" "$?"
+assert_contains "resume with -p: final answer shown" "$T/res/out.txt" "NEXT-ANSWER"
+if grep -qE 'THIRD-MESSAGE|LATEST-MESSAGE|last 2 of 4 messages' "$T/res/out.txt"; then
+	ko "resume with -p: history not printed"
 else
-	ok "resume history: only last N messages"
+	ok "resume with -p: history not printed"
 fi
-assert_contains "resume history: final answer still shown" "$T/res/out.txt" "NEXT-ANSWER"
 (
 	cd "$T/res/proj" || exit 1
 	PONY_RESUME_TAIL=2 PONY_HOME="$T/res/conf" \
@@ -3108,7 +3112,7 @@ _cli_bin="$PN_TEST_SRC/bin/pony"
 _cli_bad=0
 for _opt in -m --model --provider --api-base -k --key -s --session \
 	-p --prompt \
-	-c --conf --mock-dir --max-iter --limit --max-tool-calls --max-tokens --max-tokens-in --max-tokens-out --mode --goal --btw \
+	-c --conf --mock-dir --max-iter --limit --max-tool-calls --max-tokens --max-tokens-in --max-tokens-out --mode --goal -b --btw \
 	--directory --delete-session --rm-session --delete --import --variant \
 	-e --exec --send -a --attach; do
 	_out=$(PONY_HOME="$T/confhome" $PN_SH "$_cli_bin" "$_opt" 2>&1)

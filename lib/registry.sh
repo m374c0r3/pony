@@ -270,6 +270,47 @@ config_resolve() {
 	return 0
 }
 
+# config_apply_cli_selection — re-apply explicit CLI model/provider/variant
+# overrides after session resume restored saved metadata. CLI flags win over
+# session metadata (as documented in config/pony.conf), and the effective
+# variant is validated for the effective model in every mode.
+config_apply_cli_selection() {
+	_acs_clear_variant=0
+	if [ -n "${PN_CLI_MODEL:-}" ]; then
+		case "$PN_CLI_MODEL" in
+			*'#'*) ;;
+			*)
+				if [ "${PN_CLI_MODEL%%#*}" != "${PONY_MODEL:-}" ]; then
+					_acs_clear_variant=1
+					PONY_VARIANT=""
+				fi
+				;;
+		esac
+		config_apply_model "$PN_CLI_MODEL" || return 1
+		if [ "$_acs_clear_variant" = 1 ] && [ -z "${PN_CLI_VARIANT:-}" ] && \
+			[ -z "${PONY_VARIANT:-}" ]; then
+			_acs_fv=$(config_first_variant "$PONY_MODEL" 2>/dev/null) || _acs_fv=""
+			[ -n "$_acs_fv" ] && PONY_VARIANT=$_acs_fv
+		fi
+	fi
+	if [ -n "${PN_CLI_PROVIDER:-}" ]; then
+		config_apply_provider "$PN_CLI_PROVIDER" || \
+			pn_die "unknown provider: $PN_CLI_PROVIDER"
+	elif [ -n "${PN_CLI_MODEL:-}" ] && [ -n "$PN_MODEL_PROVIDER" ]; then
+		config_apply_provider "$PN_MODEL_PROVIDER" || \
+			pn_die "unknown provider for model $PONY_MODEL: $PN_MODEL_PROVIDER"
+	fi
+	if [ -n "${PN_CLI_VARIANT:-}" ]; then
+		PONY_VARIANT=$PN_CLI_VARIANT
+	fi
+	[ -n "${PN_CFG_BASE:-}" ] && PONY_API_BASE=$PN_CFG_BASE
+	[ -n "${PN_CFG_KEY:-}" ] && PONY_API_KEY=$PN_CFG_KEY
+	if [ -n "${PONY_VARIANT:-}" ] && ! model_has_variant "${PONY_MODEL:-}" "$PONY_VARIANT"; then
+		pn_die "unknown variant: $PONY_VARIANT for model $PONY_MODEL"
+	fi
+	return 0
+}
+
 # _models_sorted — model registry rows sorted by model name; list and index
 # selection both use this exact order.
 _models_sorted() {

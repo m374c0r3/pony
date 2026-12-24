@@ -478,6 +478,9 @@ session_resume() {
 	if [ -n "$_rs_variant" ]; then
 		PN_RT_VARIANT_SET=1
 	fi
+	if command -v config_apply_cli_selection >/dev/null 2>&1; then
+		config_apply_cli_selection || return 1
+	fi
 	if [ -n "$_rs_cwd" ]; then
 		if [ -d "$_rs_cwd" ]; then
 			[ "$_rs_cwd" = "$PWD" ] || cd "$_rs_cwd" 2>/dev/null || \

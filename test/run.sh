@@ -3121,6 +3121,7 @@ model_settings m '{"temperature":0.2,"reasoningEffort":"medium"}'
 model_body m '{"store":false}'
 model_variant m deep '{"reasoningEffort":"high","temperature":0.5}'
 model_variant m fast '{"reasoningEffort":"low"}'
+model_variant m off '{"reasoningEffort":"none"}'
 model_variant_body m deep '{"extra":true}'
 EOF
 cat > "$T/vt/mock/001.sse" <<'SSE'
@@ -3137,8 +3138,9 @@ vt_run() {
 	)
 }
 vt_run --list-variants > "$T/vt/lv.txt" 2>&1
-assert_contains_fixed "variant: --list-variants shows sorted variants" "$T/vt/lv.txt" "1 | deep"
-assert_contains_fixed "variant: --list-variants second entry" "$T/vt/lv.txt" "2 | fast"
+assert_contains_fixed "variant: --list-variants shows sorted variants" "$T/vt/lv.txt" "1 | off"
+assert_contains_fixed "variant: --list-variants second entry" "$T/vt/lv.txt" "2 | deep"
+assert_contains_fixed "variant: --list-variants third entry" "$T/vt/lv.txt" "3 | fast"
 rm -rf "${T:?}"/vt/tmp/pony.*
 vt_run -m 'm#deep' --mock-dir "$T/vt/mock" -p hi > "$T/vt/deep.txt" 2>&1
 _reqv=$(ls -t "$T"/vt/tmp/pony.*/req.json 2>/dev/null | head -1)
@@ -3156,6 +3158,35 @@ fi
 rm -rf "${T:?}"/vt/tmp/pony.*
 vt_run --variant nope --mock-dir "$T/vt/mock" -p hi > "$T/vt/bad.txt" 2>&1
 assert_contains_fixed "variant: unknown variant is rejected" "$T/vt/bad.txt" "unknown variant: nope"
+vt_reset_sess() {
+	printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mp","cwd":"'"$T/vt/proj"'","created":"2026-01-01T00:00:00Z","title":"sess01","variant":"deep"}' '{"role":"user","content":"old"}' > "$T/vt/data/sessions/sess01.output.jsonl"
+	rm -rf "${T:?}"/vt/tmp/pony.*
+}
+vt_reset_sess
+vt_run -s sess01 --variant off --mock-dir "$T/vt/mock" -p hi > "$T/vt/res-off.txt" 2>&1
+_reqoff=$(ls -t "$T"/vt/tmp/pony.*/req.json 2>/dev/null | head -1)
+assert_contains_fixed "variant: CLI --variant overrides resumed session variant" "$_reqoff" '"reasoning_effort":"none"'
+vt_reset_sess
+vt_run -q -s sess01 --variant fast --mock-dir "$T/vt/mock" -p hi > "$T/vt/res-q.txt" 2>&1
+_reqq=$(ls -t "$T"/vt/tmp/pony.*/req.json 2>/dev/null | head -1)
+assert_contains_fixed "variant: -q applies CLI variant after resume" "$_reqq" '"reasoning_effort":"low"'
+assert_contains_fixed "variant: -q output has no live labels" "$T/vt/res-q.txt" "VOK"
+if grep -qE '\[content\]|\[reasoning\]|\[bwt\]|\[end\]' "$T/vt/res-q.txt"; then
+	ko "variant: -q output has no markers/stats"
+else
+	ok "variant: -q output has no markers/stats"
+fi
+vt_reset_sess
+vt_run -s sess01 -b "side" --variant off --mock-dir "$T/vt/mock" > "$T/vt/res-btw.txt" 2>&1
+_reqb=$(ls -t "$T"/vt/tmp/pony.*/req.json 2>/dev/null | head -1)
+assert_contains_fixed "variant: btw applies CLI variant after resume" "$_reqb" '"reasoning_effort":"none"'
+vt_reset_sess
+vt_run -s sess01 -m 'm#fast' --mock-dir "$T/vt/mock" -p hi > "$T/vt/res-m.txt" 2>&1
+_reqm=$(ls -t "$T"/vt/tmp/pony.*/req.json 2>/dev/null | head -1)
+assert_contains_fixed "variant: CLI model#variant overrides resumed session" "$_reqm" '"reasoning_effort":"low"'
+vt_reset_sess
+vt_run -q -s sess01 --variant nope --mock-dir "$T/vt/mock" -p hi > "$T/vt/res-bad.txt" 2>&1
+assert_contains_fixed "variant: unknown variant rejected with -q resume" "$T/vt/res-bad.txt" "unknown variant: nope"
 rm -rf "${T:?}"/vt/tmp/pony.*
 
 # ---------------------------------------------------------------------------
@@ -3745,11 +3776,21 @@ rm -rf "$T/smeta/tmp"/*
 	cd "$T/smeta/proj" || exit 1
 	PONY_HOME="$T/smeta/conf" PONY_DATA_DIR="$T/smeta/data2" PONY_SESSIONS_DIR="$T/smeta/sessions" \
 		TMPDIR="$T/smeta/tmp" PONY_KEEP_TMP=1 \
-		$PN_SH "$PN_TEST_SRC/bin/pony" -m b -s meta01 --mock-dir "$T/smeta/mock" -p "continue" > "$T/smeta/out2.txt" 2>&1
+		$PN_SH "$PN_TEST_SRC/bin/pony" -s meta01 --mock-dir "$T/smeta/mock" -p "continue" > "$T/smeta/out2.txt" 2>&1
 )
 _smeta_req2=$(ls -t "$T"/smeta/tmp/pony.*/req.json 2>/dev/null | head -1)
 assert_contains_fixed "session meta: resume restores model" "$_smeta_req2" '"model":"wire-a"'
 assert_contains_fixed "session meta: resume restores variant" "$_smeta_req2" '"reasoning_effort":"high"'
+rm -rf "$T/smeta/tmp"/*
+(
+	cd "$T/smeta/proj" || exit 1
+	PONY_HOME="$T/smeta/conf" PONY_DATA_DIR="$T/smeta/data4" PONY_SESSIONS_DIR="$T/smeta/sessions" \
+		TMPDIR="$T/smeta/tmp" PONY_KEEP_TMP=1 \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -m b -s meta01 --mock-dir "$T/smeta/mock" -p "override" > "$T/smeta/out4.txt" 2>&1
+)
+_smeta_req4=$(ls -t "$T"/smeta/tmp/pony.*/req.json 2>/dev/null | head -1)
+assert_contains_fixed "session meta: CLI model overrides resumed model" "$_smeta_req4" '"model":"wire-b"'
+assert_contains_fixed "session meta: CLI model picks its first variant" "$_smeta_req4" '"reasoning_effort":"low"'
 (
 	cd "$T/smeta/proj" || exit 1
 	PONY_HOME="$T/smeta/conf" PONY_DATA_DIR="$T/smeta/data3" PONY_SESSIONS_DIR="$T/smeta/sessions" \

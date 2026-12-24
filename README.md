@@ -17,9 +17,9 @@ runtime.
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.60.1, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.60.2, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.60.1 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.60.2 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
 | CLI startup median | **2.6 ms** | 134.9 ms | 54.2 ms |
 | CLI startup RSS | **1.5 MB** | 103.0 MB | 98.7 MB |
@@ -68,6 +68,37 @@ standalone with `--title bench`, and pony runs `--no-session-output -q`.
 - **Safe automation** — background jobs with deferred results, process-tree
   cancellation, scoped secrets with output scrubbing, atomic file/meta writes,
   and configurable byte/time/result caps.
+
+## Use cases
+
+- **Unified-memory laptops** — run the harness alongside local models
+  (llama.cpp, Ollama, vLLM) without giving 100–400 MB of unified memory to a
+  Node/native runtime; pony uses ~21 MB RSS during an active turn, leaving
+  more memory for the model itself on Apple Silicon, AMD Ryzen AI, Snapdragon
+  X, and similar machines.
+- **Edge, rescue, and minimal Linux** — Raspberry Pi, Alpine, initramfs,
+  BusyBox rescue shells, routers, and tiny containers where only POSIX
+  `sh`/`awk` and `curl`/`wget` exist. Run with `busybox sh ./bin/pony`; no
+  package manager, Node, Python, or build step is required.
+- **Homelab and sysadmin assistant** — local-LLM workflows beyond coding:
+  inspect services and logs, summarize documents, query HTTP APIs, manage
+  files, and run guarded shell actions with explicit timeouts and per-turn
+  limits. `plan` mode gives read-only analysis, `-q` gives machine-friendly
+  output, and secrets stay in a local store.
+- **Air-gapped and privacy-first setups** — point pony at a local endpoint,
+  keep sessions/API responses on disk, and use the mock provider for offline
+  development and reproducible tests. No telemetry or hosted runtime is
+  involved.
+- **Multi-session and multi-agent workflows** — send messages between pony
+  sessions with `message`, share `PONY_*` globals, search/read past sessions,
+  and compose delayed or repeating actions with background `exec sleep` plus
+  self-messages. `/goal` adds reviewer-driven autonomous rounds, while
+  background results wake idle TUI sessions automatically.
+- **Automation, CI, and embedded agent labs** — use `-p`, stdin pipes,
+  `--no-session-output -q`, strict token/tool/iteration limits, and JSONL
+  input events for scripted jobs; extend pony with shell hooks, custom tools,
+  skills, and `AGENTS.md` to build a domain-specific agent without leaving
+  POSIX shell.
 
 ## Requirements
 

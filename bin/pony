@@ -32,7 +32,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.55.8"
+PN_VERSION="0.55.9"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -540,6 +540,17 @@ if [ -n "${PN_TITLE_SET:-}" ]; then
 	exit 0
 fi
 
+# Validate/read -p prompt before creating a session so invalid invocations
+# (e.g. empty stdin) do not leave an empty session file behind.
+if [ -n "${PN_PROMPT_SET:-}" ]; then
+	if [ "${PN_PROMPT_STDIN:-0}" = 1 ]; then
+		PN_PROMPT=$(cat)
+		[ -n "$PN_PROMPT" ] || pn_die "no prompt: empty stdin (use -p <text> or pipe a prompt with -p -)"
+	else
+		[ -n "$PN_PROMPT" ] || pn_die "no prompt: empty prompt (use -p <text> or -p -)"
+	fi
+fi
+
 # ---------------------------------------------------------------------------
 # session
 
@@ -599,12 +610,6 @@ fi
 # prompt: -p <text|-> ('-' reads stdin)
 
 if [ -n "${PN_PROMPT_SET:-}" ]; then
-	if [ "${PN_PROMPT_STDIN:-0}" = 1 ]; then
-		PN_PROMPT=$(cat)
-		[ -n "$PN_PROMPT" ] || pn_die "no prompt: empty stdin (use -p <text> or pipe a prompt with -p -)"
-	else
-		[ -n "$PN_PROMPT" ] || pn_die "no prompt: empty prompt (use -p <text> or -p -)"
-	fi
 	if [ "${PONY_MODE:-build}" = btw ]; then
 		tui_btw "$PN_PROMPT"
 		exit $?

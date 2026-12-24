@@ -79,9 +79,8 @@ session_alloc_name() {
 	done
 }
 
-# session_ensure_file — materialize the header of a lazily-created session
-# (session_new only allocates the name/file path; empty sessions therefore do
-# not appear in listings or shift resume indices before the first write).
+# session_ensure_file — materialize the session header (new sessions create it
+# immediately so empty sessions appear in listings and can be latest/resumed).
 session_ensure_file() {
 	[ "${PN_SESSION_LAZY:-0}" = 1 ] || return 0
 	[ -n "${PN_SESSION_FILE:-}" ] || return 0
@@ -107,6 +106,7 @@ session_new() {
 	PN_AGENTS_EXTRA_FILES=""
 	[ -n "${PN_TMP:-}" ] && : > "$PN_TMP/agents.extra" 2>/dev/null || :
 	PONY_TITLE=""
+	session_ensure_file || pn_die "cannot create session file: $PN_SESSION_FILE"
 	: > "$PN_TMP/messages.jsonl"
 	compact_reset
 	command -v goal_load >/dev/null 2>&1 && goal_load

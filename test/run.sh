@@ -3739,7 +3739,7 @@ T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/mod/unit/anthropic.sh" > "$T/mod/un
 assert_contains "modalities: anthropic image block" "$T/mod/unit/anthropic.out" '"type":"image","source":{"type":"base64"'
 assert_contains "modalities: anthropic document block" "$T/mod/unit/anthropic.out" '"type":"document","source":{"type":"base64"'
 
-# lazy session header: no empty session file appears in listings/indexes
+# session header materialized immediately: empty sessions appear in lists/latest
 mkdir -p "$T/lazy/sessions" "$T/lazy/tmp" "$T/lazy/proj"
 printf '%s\n' '{"type":"meta","version":1,"cwd":"/tmp","title":"old1"}' '{"role":"user","content":"a"}' > "$T/lazy/sessions/aaa111.output.jsonl"
 printf '%s\n' '{"type":"meta","version":1,"cwd":"/tmp","title":"old2"}' '{"role":"user","content":"b"}' > "$T/lazy/sessions/bbb222.output.jsonl"
@@ -3752,17 +3752,22 @@ export PN_AWK PN_TMP PONY_SESSIONS_DIR
 . "$PN_TEST_SRC/lib/session.sh"
 compact_reset() { :; }; goal_load() { :; }; todos_load() { :; }
 PONY_MODEL=m; PONY_PROVIDER=mock
+cd "$T/lazy/proj" || exit 1
 session_new
 printf 'LAZY=%s FILES=%s LIST=%s\n' "$PN_SESSION_LAZY" \
 	"$(ls "$PONY_SESSIONS_DIR"/*.output.jsonl 2>/dev/null | wc -l | tr -d ' ')" \
 	"$(session_list all | wc -l | tr -d ' ')"
-session_ensure_file
-printf 'AFTER=%s EXISTS=%s\n' "$(ls "$PONY_SESSIONS_DIR"/*.output.jsonl | wc -l | tr -d ' ')" \
-	"$([ -f "$PN_SESSION_FILE" ] && printf yes || printf no)"
+[ "$(session_latest)" = "$PN_SESSION_FILE" ] && echo "LATEST_MATCH=yes" || echo "LATEST_MATCH=no"
+if session_list all | head -n 1 | grep -Fq "| $PN_SESSION_NAME |"; then
+	echo "LISTHAS=yes"
+else
+	echo "LISTHAS=no"
+fi
 EOF
 T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/lazy/test.sh" > "$T/lazy/out.txt" 2>&1
-assert_contains_fixed "resume index: lazy new session not listed before first write" "$T/lazy/out.txt" "LAZY=1 FILES=2 LIST=2"
-assert_contains_fixed "resume index: lazy session materialized on first write" "$T/lazy/out.txt" "AFTER=3 EXISTS=yes"
+assert_contains_fixed "resume index: new empty session listed immediately" "$T/lazy/out.txt" "LAZY=0 FILES=3 LIST=3"
+assert_contains_fixed "resume index: new empty session is latest" "$T/lazy/out.txt" "LATEST_MATCH=yes"
+assert_contains_fixed "resume index: new empty session first in list" "$T/lazy/out.txt" "LISTHAS=yes"
 
 section "e2e: session metadata stores model and variant"
 mkdir -p "$T/smeta/conf" "$T/smeta/mock" "$T/smeta/proj" "$T/smeta/sessions" "$T/smeta/tmp"

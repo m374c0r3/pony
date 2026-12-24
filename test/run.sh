@@ -3754,7 +3754,7 @@ compact_reset() { :; }; goal_load() { :; }; todos_load() { :; }
 PONY_MODEL=m; PONY_PROVIDER=mock
 cd "$T/lazy/proj" || exit 1
 session_new
-printf 'LAZY=%s FILES=%s LIST=%s\n' "$PN_SESSION_LAZY" \
+printf 'FILES=%s LIST=%s\n' \
 	"$(ls "$PONY_SESSIONS_DIR"/*.output.jsonl 2>/dev/null | wc -l | tr -d ' ')" \
 	"$(session_list all | wc -l | tr -d ' ')"
 [ "$(session_latest)" = "$PN_SESSION_FILE" ] && echo "LATEST_MATCH=yes" || echo "LATEST_MATCH=no"
@@ -3763,11 +3763,15 @@ if session_list all | head -n 1 | grep -Fq "| $PN_SESSION_NAME |"; then
 else
 	echo "LISTHAS=no"
 fi
+rm -f "$PN_SESSION_FILE"
+session_ensure_file
+[ -f "$PN_SESSION_FILE" ] && echo "RECREATED=yes" || echo "RECREATED=no"
 EOF
 T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/lazy/test.sh" > "$T/lazy/out.txt" 2>&1
-assert_contains_fixed "resume index: new empty session listed immediately" "$T/lazy/out.txt" "LAZY=0 FILES=3 LIST=3"
+assert_contains_fixed "resume index: new empty session listed immediately" "$T/lazy/out.txt" "FILES=3 LIST=3"
 assert_contains_fixed "resume index: new empty session is latest" "$T/lazy/out.txt" "LATEST_MATCH=yes"
 assert_contains_fixed "resume index: new empty session first in list" "$T/lazy/out.txt" "LISTHAS=yes"
+assert_contains_fixed "resume index: missing session header repaired" "$T/lazy/out.txt" "RECREATED=yes"
 
 section "e2e: session metadata stores model and variant"
 mkdir -p "$T/smeta/conf" "$T/smeta/mock" "$T/smeta/proj" "$T/smeta/sessions" "$T/smeta/tmp"

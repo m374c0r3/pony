@@ -988,6 +988,35 @@ pn_report_switch() {
 	return 0
 }
 
+# _pn_ps_add_root PID — queue PID for pn_ps_report with its real PPID,
+# skipping invalid/dead processes and duplicates.
+_pn_ps_add_root() {
+	_psrep_ar_pid=$1
+	case "$_psrep_ar_pid" in '' | *[!0-9]*) return 0 ;; esac
+	[ -d "/proc/$_psrep_ar_pid" ] || return 0
+	case "$_psrep_added" in
+		*" $_psrep_ar_pid "*) return 0 ;;
+	esac
+	case "$_psrep_seen" in
+		*" $_psrep_ar_pid "*) return 0 ;;
+	esac
+	_psrep_added="${_psrep_added}$_psrep_ar_pid "
+	_psrep_ar_ppid=0
+	while IFS= read -r _psrep_l; do
+		case "$_psrep_l" in
+			PPid:*)
+				_psrep_ar_ppid=${_psrep_l#PPid:}
+				while :; do
+					case "$_psrep_ar_ppid" in ' '*) _psrep_ar_ppid=${_psrep_ar_ppid#?} ;; *) break ;; esac
+				done
+				break
+				;;
+		esac
+	done 2>/dev/null < "/proc/$_psrep_ar_pid/status"
+	case "$_psrep_ar_ppid" in '' | *[!0-9]*) _psrep_ar_ppid=0 ;; esac
+	_psrep_queue="$_psrep_queue $_psrep_ar_pid:$_psrep_ar_ppid"
+}
+
 # pn_ps_report — print current pony pid and all descendant processes, including
 # active background jobs for this session (their wrapper may have been
 # reparented after the tool subshell exited).
@@ -998,39 +1027,13 @@ pn_ps_report() {
 	_psrep_seen=" $$ "
 	_psrep_added=" $$ "
 	_psrep_queue=""
-	_psrep_add_root() {
-		_psrep_ar_pid=$1
-		case "$_psrep_ar_pid" in '' | *[!0-9]*) return 0 ;; esac
-		[ -d "/proc/$_psrep_ar_pid" ] || return 0
-		case "$_psrep_added" in
-			*" $_psrep_ar_pid "*) return 0 ;;
-		esac
-		case "$_psrep_seen" in
-			*" $_psrep_ar_pid "*) return 0 ;;
-		esac
-		_psrep_added="${_psrep_added}$_psrep_ar_pid "
-		_psrep_ar_ppid=0
-		while IFS= read -r _psrep_l; do
-			case "$_psrep_l" in
-				PPid:*)
-					_psrep_ar_ppid=${_psrep_l#PPid:}
-					while :; do
-						case "$_psrep_ar_ppid" in ' '*) _psrep_ar_ppid=${_psrep_ar_ppid#?} ;; *) break ;; esac
-					done
-					break
-					;;
-			esac
-		done 2>/dev/null < "/proc/$_psrep_ar_pid/status"
-		case "$_psrep_ar_ppid" in '' | *[!0-9]*) _psrep_ar_ppid=0 ;; esac
-		_psrep_queue="$_psrep_queue $_psrep_ar_pid:$_psrep_ar_ppid"
-	}
 	_psrep_kids=""
 	if [ -r "/proc/$$/task/$$/children" ]; then
 		IFS= read -r _psrep_kids < "/proc/$$/task/$$/children" 2>/dev/null || :
 	fi
 	for _psrep_c in $_psrep_kids; do
 		[ -n "$_psrep_c" ] || continue
-		_psrep_add_root "$_psrep_c"
+		_pn_ps_add_root "$_psrep_c"
 	done
 	if command -v bg_dir_set >/dev/null 2>&1; then
 		bg_dir_set
@@ -1040,7 +1043,7 @@ pn_ps_report() {
 			_psrep_sf=$(cat "$_psrep_d/session_file" 2>/dev/null)
 			[ "$_psrep_sf" = "${PN_SESSION_FILE:-~$$}" ] || continue
 			_psrep_bp=$(cat "$_psrep_d/pid" 2>/dev/null)
-			_psrep_add_root "$_psrep_bp"
+			_pn_ps_add_root "$_psrep_bp"
 		done
 	fi
 	_psrep_scanned=0
@@ -1093,7 +1096,7 @@ pn_ps_report() {
 		for _psrep_path in $_psrep_envfiles; do
 			_psrep_p=${_psrep_path#/proc/}
 			_psrep_p=${_psrep_p%/environ}
-			_psrep_add_root "$_psrep_p"
+			_pn_ps_add_root "$_psrep_p"
 		done
 	done
 	[ "$_psrep_found" -gt 0 ] || printf '(no child processes)\n'

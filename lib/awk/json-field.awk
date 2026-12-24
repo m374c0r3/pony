@@ -2,7 +2,7 @@
 # Requires jsonlib.awk as the first -f program.
 #
 #   -v KEY=name    field key
-#   -v MODE=m      str (default) | num | sub | arr | has | esc | unesc
+#   -v MODE=m      str (default) | num | bool | flag | sub | arr | has | esc | unesc
 #   -v OUT=file    write result to file instead of stdout (no trailing newline)
 #
 # Input is read from stdin (or file args). For MODE=esc/unesc the whole input
@@ -37,6 +37,14 @@ END {
 		val = jgetnum(buf, KEY)
 	} else if (MODE == "bool") {
 		val = jgetbool(buf, KEY)
+	} else if (MODE == "flag") {
+		_fl = jgetbool(buf, KEY)
+		if (_fl == 1) val = "1"
+		else if (_fl == 0) val = "0"
+		else if (jgetstrp(buf, KEY)) {
+			_fls = tolower(G_VAL)
+			val = (_fls == "1" || _fls == "true" || _fls == "yes" || _fls == "on") ? "1" : "0"
+		} else val = "0"
 	} else if (MODE == "sub") {
 		val = jsubobj(buf, KEY)
 	} else if (MODE == "arr") {

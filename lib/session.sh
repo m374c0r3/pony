@@ -79,21 +79,18 @@ session_alloc_name() {
 	done
 }
 
-# session_ensure_file — materialize the session header (new sessions create it
-# immediately so empty sessions appear in listings and can be latest/resumed).
+# session_ensure_file — create the session header when the file is missing
+# (new sessions call it immediately; other callers repair a missing file).
 session_ensure_file() {
-	[ "${PN_SESSION_LAZY:-0}" = 1 ] || return 0
 	[ -n "${PN_SESSION_FILE:-}" ] || return 0
-	if [ ! -f "$PN_SESSION_FILE" ]; then
-		json_esc_str "$PONY_MODEL"; _m=$PN_JSON_ESC
-		json_esc_str "$PONY_PROVIDER"; _p=$PN_JSON_ESC
-		json_esc_str "$PWD"; _c=$PN_JSON_ESC
-		json_esc_str "${PONY_VARIANT:-(none)}"; _v=$PN_JSON_ESC
-		( umask 077 && printf '{"type":"meta","version":1,"model":"%s","provider":"%s","cwd":"%s","created":"%s","title":"","variant":"%s"}\n' \
-			"$_m" "$_p" "$_c" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$_v" > "$PN_SESSION_FILE" ) || \
-			return 1
-	fi
-	PN_SESSION_LAZY=0
+	[ -f "$PN_SESSION_FILE" ] && return 0
+	json_esc_str "$PONY_MODEL"; _m=$PN_JSON_ESC
+	json_esc_str "$PONY_PROVIDER"; _p=$PN_JSON_ESC
+	json_esc_str "$PWD"; _c=$PN_JSON_ESC
+	json_esc_str "${PONY_VARIANT:-(none)}"; _v=$PN_JSON_ESC
+	( umask 077 && printf '{"type":"meta","version":1,"model":"%s","provider":"%s","cwd":"%s","created":"%s","title":"","variant":"%s"}\n' \
+		"$_m" "$_p" "$_c" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$_v" > "$PN_SESSION_FILE" ) || \
+		return 1
 	return 0
 }
 
@@ -101,7 +98,6 @@ session_new() {
 	session_init
 	command -v config_prepare_new_session >/dev/null 2>&1 && config_prepare_new_session || :
 	session_alloc_name
-	PN_SESSION_LAZY=1
 	PN_SESSION_TITLE_SET=0
 	PN_AGENTS_EXTRA_FILES=""
 	[ -n "${PN_TMP:-}" ] && : > "$PN_TMP/agents.extra" 2>/dev/null || :
@@ -123,9 +119,6 @@ session_new() {
 _session_meta_set() {
 	_msm_file=$1
 	shift
-	if [ "${PN_SESSION_LAZY:-0}" = 1 ] && [ "$_msm_file" = "${PN_SESSION_FILE:-}" ]; then
-		session_ensure_file || return 1
-	fi
 	[ -n "$_msm_file" ] && [ -f "$_msm_file" ] || return 1
 	[ "$#" -ge 2 ] || return 1
 	_msm_dir=$(mktemp -d "${PN_TMP:-/tmp}/meta.XXXXXX" 2>/dev/null) || return 1
@@ -442,7 +435,6 @@ session_resume() {
 	PN_SESSION_FILE=$_rs_file
 	_rs_bn=${PN_SESSION_FILE##*/}
 	PN_SESSION_NAME=${_rs_bn%.output.jsonl}
-	PN_SESSION_LAZY=0
 	PN_SESSION_TITLE_SET=1
 	PN_AGENTS_EXTRA_FILES=""
 	[ -n "${PN_TMP:-}" ] && : > "$PN_TMP/agents.extra" 2>/dev/null || :

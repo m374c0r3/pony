@@ -110,6 +110,17 @@ tui_turn_stats() { # MS ITER
 		"${PN_LAST_OUT_TOKENS:-0}" "$_ts_out" "$PN_C_RESET"
 }
 
+# tui_btw_stats MS IN_TOKENS OUT_TOKENS — btw request summary line.
+# Iteration/tool-call counters do not apply to btw and are rendered as -/-.
+tui_btw_stats() {
+	{ pn_is_quiet || pn_is_raw; } && return 0
+	_stats_color=${PN_C_GRAY:-$PN_C_DIM}
+	limit_value_show_set "${PONY_MAX_TOKENS_IN:-off}"; _ts_in=$PN_LIMIT_SHOW
+	limit_value_show_set "${PONY_MAX_TOKENS_OUT:-off}"; _ts_out=$PN_LIMIT_SHOW
+	printf '\n%s[end] %s ms | iter -/- | calls -/- | in %s/%s | out %s/%s%s\n' \
+		"$_stats_color" "$1" "$2" "$_ts_in" "$3" "$_ts_out" "$PN_C_RESET"
+}
+
 tui_stream_error() {
 	if [ -s "$PN_TMP/stream.error" ]; then
 		printf '%s  error: %s%s\n' "$PN_C_RED" "$(cat "$PN_TMP/stream.error")" "$PN_C_RESET" >&2
@@ -355,7 +366,7 @@ tui_btw() {
 		"$_tb_esc" "$_tb_att" >> "$PN_TMP/btw_msgs.jsonl"
 	[ -n "$_tb_att" ] && command -v media_pending_reset >/dev/null 2>&1 && media_pending_reset
 	if ! pn_is_quiet && ! pn_is_raw; then
-		printf '\n%s[bwt]%s\n' "$PN_C_GRAY" "$PN_C_RESET"
+		printf '%s[bwt]%s\n' "$PN_C_GRAY" "$PN_C_RESET"
 	fi
 	_tb_live=1
 	pn_is_quiet && _tb_live=0
@@ -364,10 +375,24 @@ tui_btw() {
 	PN_REQ_TOOLS=""
 	PN_LIVE="$_tb_live"
 	unset PN_REQ_MAX_TOKENS 2>/dev/null || :
+	pn_now_ms_set
+	_tb_t0=$PN_NOW_MS
 	llm_build_request
+	pn_file_size "$PN_TMP/req.json"
+	_tb_in=$(((PN_SIZE + 3) / 4))
 	llm_stream
 	_tb_rc=$?
+	pn_now_ms_set
+	_tb_ms=$((PN_NOW_MS - _tb_t0))
 	llm_req_env_restore
+	pn_usage_read "$PN_TMP/usage.txt"
+	[ "$PN_USAGE_IN" -ge 0 ] 2>/dev/null && _tb_in=$PN_USAGE_IN
+	if [ "$PN_USAGE_OUT" -ge 0 ] 2>/dev/null; then
+		_tb_out=$PN_USAGE_OUT
+	else
+		pn_file_size "$PN_TMP/content.txt"
+		_tb_out=$(((PN_SIZE + 3) / 4))
+	fi
 	if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
 		PN_INTERRUPTED=0
 		tui_note "btw interrupted"
@@ -380,12 +405,13 @@ tui_btw() {
 		fi
 		return "$_tb_rc"
 	fi
-	printf '\n'
 	if [ "$_tb_rc" -ne 0 ]; then
+		printf '\n'
 		tui_note "btw failed"
 		tui_stream_error
 		return 1
 	fi
+	tui_btw_stats "$_tb_ms" "$_tb_in" "$_tb_out"
 	return 0
 }
 

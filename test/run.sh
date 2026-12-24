@@ -2354,10 +2354,16 @@ btw_run -s latest -b "what is this?" > "$T/btw/out.txt" 2>&1
 assert_eq "btw: exit 0" "0" "$?"
 assert_contains "btw: answer streamed" "$T/btw/out.txt" "SIDE-ANSWER"
 assert_contains_fixed "btw: note shown as [bwt]" "$T/btw/out.txt" "[bwt]"
+assert_eq "btw: no blank line before [bwt]" "[bwt]" "$(head -n 1 "$T/btw/out.txt")"
 if grep -qF 'answer is not saved to the session' "$T/btw/out.txt"; then
 	ko "btw: old note text removed"
 else
 	ok "btw: old note text removed"
+fi
+if grep -qE '^\[end\] [0-9]+ ms \| iter -/- \| calls -/- \| in [0-9]+/off \| out [0-9]+/off$' "$T/btw/out.txt"; then
+	ok "btw: summary line with - for inapplicable fields"
+else
+	ko "btw: summary line with - for inapplicable fields"
 fi
 if grep -qF 'context question' "$T/btw/out.txt"; then
 	ko "btw: -s latest -b does not print history"

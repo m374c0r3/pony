@@ -280,9 +280,18 @@ skill_read() {
 	case "$_skrd_max" in '' | *[!0-9]* | 0) _skrd_max=262144 ;; esac
 	pn_file_size "$_skrd_path"; _skrd_sz=$PN_SIZE
 	printf 'Skill resource: %s\nPath: %s\n\n' "$_skrd_rel" "$_skrd_path"
-	head -c "$_skrd_max" "$_skrd_path" 2>/dev/null
 	if [ "$_skrd_sz" -gt "$_skrd_max" ]; then
+		_skrd_tmp="${PN_TOOL_TMP:-$PN_TMP}/skill_read.out"
+		if cp "$_skrd_path" "$_skrd_tmp" 2>/dev/null; then
+			pn_trunc "$_skrd_tmp" "$_skrd_max"
+			cat "$_skrd_tmp" 2>/dev/null
+			rm -f "$_skrd_tmp" 2>/dev/null || :
+		else
+			head -c "$_skrd_max" "$_skrd_path" 2>/dev/null
+		fi
 		printf '\n... [truncated: %s bytes total]\n' "$_skrd_sz"
+	else
+		cat "$_skrd_path" 2>/dev/null
 	fi
 	return 0
 }
@@ -335,10 +344,13 @@ skill_run() {
 	secrets_scrub_file "$_skrun_out" 2>/dev/null || :
 	_skrun_max="${PONY_EXEC_MAX:-262144}"
 	case "$_skrun_max" in '' | *[!0-9]* | 0) _skrun_max=262144 ;; esac
-	head -c "$_skrun_max" "$_skrun_out" 2>/dev/null
 	pn_file_size "$_skrun_out"; _skrun_sz=$PN_SIZE
 	if [ "$_skrun_sz" -gt "$_skrun_max" ]; then
+		pn_trunc "$_skrun_out" "$_skrun_max"
+		cat "$_skrun_out" 2>/dev/null
 		printf '\n... [truncated: %s bytes total]\n' "$_skrun_sz"
+	else
+		cat "$_skrun_out" 2>/dev/null
 	fi
 	rm -f "$_skrun_out" 2>/dev/null || :
 	return "$_skrun_rc"

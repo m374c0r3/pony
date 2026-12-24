@@ -1270,6 +1270,99 @@ _unisess=$(ls "$T"/uni/sessions/*.output.jsonl 2>/dev/null | head -1)
 assert_contains_fixed "utf8 http: session keeps decoded unicode" "$_unisess" '"content":"Привет 🦄"'
 
 # ---------------------------------------------------------------------------
+section "unit: UTF-8 tool consistency"
+
+mkdir -p "$T/u8/tmp" "$T/u8/sessions" "$T/u8/proj/подпапка" "$T/u8/conf/skills/скилл"
+cat > "$T/u8/conf/skills/скилл/SKILL.md" <<'SK'
+---
+name: Навык
+description: Описание 🦄
+---
+Тело навыка
+SK
+cat > "$T/u8/test.sh" <<'EOF'
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+. "$PN_TEST_SRC/lib/session.sh"
+. "$PN_TEST_SRC/lib/compact.sh"
+. "$PN_TEST_SRC/lib/tools.sh"
+. "$PN_TEST_SRC/lib/skills.sh"
+. "$PN_TEST_SRC/lib/mode.sh"
+. "$PN_TEST_SRC/lib/llm.sh"
+. "$PN_TEST_SRC/lib/media.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"; PN_TMP="$T/u8/tmp"; PN_HOME="$PN_TEST_SRC"
+PONY_HOME="$T/u8/conf"; PONY_DATA_DIR="$T/u8/conf"; PONY_SESSIONS_DIR="$T/u8/sessions"
+PONY_PROVIDER=mock; PN_PROVIDER_KIND=mock; PONY_MODEL=m; PN_MODEL_WIRE=m
+PONY_SKILLS=auto; PONY_AGENTS=off; PONY_MEDIA_MAX_BYTES=20971520
+export PN_AWK PN_TMP PN_HOME PONY_HOME PONY_DATA_DIR PONY_SESSIONS_DIR
+export PONY_PROVIDER PN_PROVIDER_KIND PONY_MODEL PN_MODEL_WIRE PONY_SKILLS PONY_AGENTS PONY_MEDIA_MAX_BYTES
+: > "$PN_TMP/toolreg"; : > "$PN_TMP/modeltune.tsv"; : > "$PN_TMP/modalities.tsv"
+: > "$PN_TMP/attachments.jsonl"; : > "$PN_TMP/messages.jsonl"
+printf '0\n' > "$PN_TMP/context_tokens"
+compact_reset() { :; }; goal_load() { :; }; todos_load() { :; }
+cd "$T/u8/proj" || exit 1
+run() { _n=$1; _j=$2; printf '%s' "$_j" > "$T/u8/tmp/args.json"; "$_n" "$T/u8/tmp/args.json"; }
+
+run tool_write '{"path":"привет.txt","content":"Привет, мир! 🦄\nвторая строка"}' >/dev/null
+python3 -c 'import sys; b=open(sys.argv[1],"rb").read(); sys.exit(0 if b == "Привет, мир! 🦄\nвторая строка".encode() else 1)' "привет.txt" && echo "WRITE=yes" || echo "WRITE=no"
+run tool_read '{"path":"привет.txt"}' > "$T/u8/read.out"
+grep -qF '1| Привет, мир! 🦄' "$T/u8/read.out" && echo "READ=yes" || echo "READ=no"
+run tool_edit '{"path":"привет.txt","old_text":"вторая строка","new_text":"строка изменена 🚀"}' >/dev/null
+python3 -c 'import sys; b=open(sys.argv[1],"rb").read(); sys.exit(0 if "строка изменена 🚀".encode() in b else 1)' "привет.txt" && echo "EDIT=yes" || echo "EDIT=no"
+run tool_patch '{"patchText":"*** Begin Patch\n*** Add File: подпапка/файл.txt\n+Привет 🦄\n+строка\n*** Update File: подпапка/файл.txt\n@@\n Привет 🦄\n-строка\n+строка два\n*** End Patch"}' >/dev/null
+python3 -c 'import sys; b=open(sys.argv[1],"rb").read(); sys.exit(0 if b == "Привет 🦄\nстрока два\n".encode() else 1)' "подпапка/файл.txt" && echo "PATCH=yes" || echo "PATCH=no"
+run tool_grep '{"pattern":"строка","path":"."}' > "$T/u8/grep.out"
+grep -qF 'строка изменена 🚀' "$T/u8/grep.out" && echo "GREP=yes" || echo "GREP=no"
+printf 'x' > "🦄.txt"
+run tool_glob '{"pattern":"?.txt"}' > "$T/u8/glob1.out"
+grep -qF '🦄.txt' "$T/u8/glob1.out" && echo "GLOB_QMARK=yes" || echo "GLOB_QMARK=no"
+run tool_glob '{"pattern":"[а-я]*.txt"}' > "$T/u8/glob2.out"
+grep -qF 'привет.txt' "$T/u8/glob2.out" && echo "GLOB_CLASS=yes" || echo "GLOB_CLASS=no"
+run tool_ls '{"path":"."}' > "$T/u8/ls.out"
+grep -qF 'привет.txt' "$T/u8/ls.out" && echo "LS=yes" || echo "LS=no"
+printf '%s' '<html><body>Привет &#1055;&#x440;ивет 🦄</body></html>' | \
+	LC_ALL=C awk -f "$PN_AWK/html2text.awk" > "$T/u8/html.out"
+grep -qF 'Привет Привет 🦄' "$T/u8/html.out" && echo "HTML2TEXT=yes" || echo "HTML2TEXT=no"
+printf '%s' '<a rel="nofollow" class="result__a" href="https://x.test/?uddg=https%3A%2F%2Fx.test%2F%D0%BF%D1%80%D0%B8%D0%B2%D0%B5%D1%82">Привет</a><a class="result__snippet">сниппет 🦄</a>' | \
+	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/websearch-parse.awk" -v MAX=5 > "$T/u8/ws.out"
+grep -qF 'https://x.test/привет' "$T/u8/ws.out" && echo "WEBSEARCH=yes" || echo "WEBSEARCH=no"
+export PONY_EXEC_MAX=7
+run tool_exec '{"command":"printf привет"}' > "$T/u8/exec.out"
+unset PONY_EXEC_MAX
+printf 'EXEC_BYTES=%s EXEC_OK=%s\n' "$(wc -c < "$T/u8/exec.out" | tr -d ' ')" "$(grep -qF 'при' "$T/u8/exec.out" && printf yes || printf no)"
+run tool_todowrite '{"todos":[{"content":"сделать 🦄 задачу","status":"pending"}]}' >/dev/null
+grep -qF 'сделать 🦄 задачу' "$PN_TMP/todos.json" && echo "TODO=yes" || echo "TODO=no"
+PN_SESSION_NAME=abc123; PN_SESSION_FILE="$T/u8/sessions/abc123.output.jsonl"
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/u8/proj"'","created":"2026-01-01T00:00:00Z","title":"Заголовок 🦄"}' '{"role":"user","content":"Привет мир"}' > "$PN_SESSION_FILE"
+run tool_pony '{"action":"title","value":"Заголовок 🦄!"}' >/dev/null
+grep -qF 'Заголовок 🦄!' "$PN_SESSION_FILE" && echo "TITLE=yes" || echo "TITLE=no"
+printf '%s' '{"query":"ПРИВЕТ"}' > "$PN_TMP/sa.json"
+tool_session_search "$PN_TMP/sa.json" > "$T/u8/search.out"
+grep -qF 'Привет мир' "$T/u8/search.out" && echo "SEARCH=yes" || echo "SEARCH=no"
+session_export "$T/u8/export.json"
+session_import "$T/u8/export.json" "$T/u8/proj" >/dev/null
+grep -qF 'Привет мир' "$T/u8/sessions/$PN_IMPORTED_NAME.output.jsonl" && echo "EXPORT_IMPORT=yes" || echo "EXPORT_IMPORT=no"
+printf 'привет' > "заметка.txt"
+media_attach_add auto "заметка.txt" "$T/u8/media.jsonl"
+grep -qF 'заметка.txt' "$T/u8/media.jsonl" && echo "MEDIA=yes" || echo "MEDIA=no"
+skills_scan
+run tool_skill '{"id":"скилл"}' > "$T/u8/skill.out"
+grep -qF 'Тело навыка' "$T/u8/skill.out" && echo "SKILL=yes" || echo "SKILL=no"
+skills_prompt > "$T/u8/skillprompt.out"
+grep -qF 'Описание 🦄' "$T/u8/skillprompt.out" && echo "SKILL_PROMPT=yes" || echo "SKILL_PROMPT=no"
+EOF
+T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/u8/test.sh" > "$T/u8/out.txt" 2>&1
+for _u8chk in WRITE READ EDIT PATCH GREP GLOB_QMARK GLOB_CLASS LS HTML2TEXT WEBSEARCH TODO TITLE SEARCH EXPORT_IMPORT MEDIA SKILL SKILL_PROMPT; do
+	if grep -qF "${_u8chk}=yes" "$T/u8/out.txt"; then
+		ok "utf8 tools: $_u8chk"
+	else
+		ko "utf8 tools: $_u8chk"
+	fi
+done
+assert_contains_fixed "utf8 tools: exec cap keeps whole characters" "$T/u8/out.txt" "EXEC_BYTES=6 EXEC_OK=yes"
+
+# ---------------------------------------------------------------------------
 section "e2e: truncated stream is an error + rollback"
 
 mkdir -p "$T/mocktrunc"

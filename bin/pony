@@ -32,7 +32,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.44.0"
+PN_VERSION="0.45.0"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -104,7 +104,7 @@ usage: pony [options]
        pony --send <session_id/index> [event_json]
 
 options:
-  --api-base <url>             API base URL
+  --api-base <url>             override provider API base URL (e.g. http://127.0.0.1:8080/v1)
   --attach, -a <file>          attach a file (repeatable; type auto-detected)
   --btw <question>             side question using session context, not saved
   --conf, -c <file>            extra config file, sourced after the main configs

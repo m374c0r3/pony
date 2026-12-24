@@ -58,7 +58,7 @@ function process_file(path,   line, size, n, role, content, low, hits, firstpos,
 			}
 			# title hits are reported with index 0 (beyond message numbers)
 			if (title != "") {
-				tlow = tolower(title)
+				tlow = jutf8_lower(title)
 				th = 0
 				tf = 0
 				for (i = 1; i <= NT; i++) {
@@ -86,7 +86,7 @@ function process_file(path,   line, size, n, role, content, low, hits, firstpos,
 		if (role != "user" && role != "assistant") continue
 		content = jgetstr(line, "content")
 		if (content == "") continue
-		low = tolower(content)
+		low = jutf8_lower(content)
 		hits = 0
 		firstpos = 0
 		for (i = 1; i <= NT; i++) {
@@ -116,7 +116,7 @@ BEGIN {
 	if (MAXBYTES == "") MAXBYTES = 4194304
 	MAXBYTES += 0
 	if (SCOPE == "") SCOPE = "project"
-	nt = split(tolower(QUERY), TOK, /[ \t]+/)
+	nt = split(jutf8_lower(QUERY), TOK, /[ \t]+/)
 	NT = 0
 	for (i = 1; i <= nt; i++) {
 		if (TOK[i] != "") { NT++; T[NT] = TOK[i] }

@@ -213,6 +213,43 @@ function jutf8_trunc(s, max,   out, i, n, c, cnt, b) {
 	return out
 }
 
+# jutf8_lower(s) — lowercase common Unicode letters (ASCII, Latin-1,
+# Cyrillic, Greek basic) while preserving raw UTF-8 bytes of everything else.
+# Used for case-insensitive session search under LC_ALL=C.
+function jutf8_lower(s,   out, i, n, c, b, b2, cp) {
+	out = ""
+	n = length(s)
+	i = 1
+	while (i <= n) {
+		c = substr(s, i, 1)
+		b = JORD[c]
+		if (b == 0 || b < 128) {
+			if (b >= 65 && b <= 90) out = out sprintf("%c", b + 32)
+			else out = out c
+			i++
+			continue
+		}
+		if (b >= 194 && b <= 223 && i + 1 <= n) {
+			b2 = JORD[substr(s, i + 1, 1)]
+			if (b2 >= 128 && b2 < 192) {
+				cp = (b - 192) * 64 + (b2 - 128)
+				if (cp >= 1040 && cp <= 1071) cp += 32          # А-Я -> а-я
+				else if (cp == 1025) cp = 1105                  # Ё -> ё
+				else if (cp >= 913 && cp <= 937) cp += 32       # Α-Ω -> α-ω
+				else if (cp >= 192 && cp <= 214) cp += 32       # À-Ö
+				else if (cp >= 216 && cp <= 222) cp += 32       # Ø-Þ
+				if (cp < 2048) out = out sprintf("%c%c", 192 + int(cp / 64), 128 + cp % 64)
+				else out = out utf8(cp)
+				i += 2
+				continue
+			}
+		}
+		out = out c
+		i++
+	}
+	return out
+}
+
 # jsetraw(s, key, raw) — replace the value of top-level "key" with the raw
 # JSON value raws (e.g. "\"escaped\"" for a string or 42 for a number), or
 # append `"key":raw` before the closing brace when the key is absent.

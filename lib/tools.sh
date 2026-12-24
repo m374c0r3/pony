@@ -1090,7 +1090,8 @@ tool_websearch() {
 		return 1
 	fi
 	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/websearch-parse.awk" \
-		-v MAX="$_ws_max" "$_ws_out" 2>/dev/null | head -c "${PONY_TOOL_RESULT_MAX:-262144}"
+		-v MAX="$_ws_max" "$_ws_out" 2>/dev/null | \
+		LC_ALL=C awk -v max="${PONY_TOOL_RESULT_MAX:-262144}" "$PN_CAP_AWK"
 	return 0
 }
 
@@ -1558,7 +1559,7 @@ tool_ls() {
 	_p=$(json_get path "" "$_a")
 	[ -n "$_p" ] || _p="."
 	if [ ! -d "$_p" ]; then printf 'ls: not a directory: %s\n' "$_p"; return 1; fi
-	ls -la "$_p" | head -c "${PONY_TOOL_RESULT_MAX:-262144}"
+	ls -la "$_p" | LC_ALL=C awk -v max="${PONY_TOOL_RESULT_MAX:-262144}" "$PN_CAP_AWK"
 }
 
 # tool_grep — rc 1 (no matches) is a success with a note.

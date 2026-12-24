@@ -335,22 +335,41 @@ pn_export_pony_env() {
 	PONY_SESSION=${PN_SESSION_NAME:-}
 	PONY_SESSION_DIR=$PWD
 	PONY_SESSION_FILE=${PN_SESSION_FILE:-}
+	if [ -n "${PN_SESSION_FILE:-}" ]; then
+		_pe_base=${PN_SESSION_FILE%.jsonl}
+		PONY_INPUT_FILE="${_pe_base}.input"
+		PONY_OUTPUT_FILE="${_pe_base}.output"
+	else
+		PONY_INPUT_FILE=${PONY_INPUT_FILE:-${PN_TMP:-/tmp}/input}
+		PONY_OUTPUT_FILE=${PONY_OUTPUT_FILE:-${PN_TMP:-/tmp}/output}
+	fi
 	PONY_TITLE=${PONY_TITLE:-}
 	[ -n "${PN_VERSION:-}" ] && PONY_VERSION=$PN_VERSION
 	[ -n "${PONY_PID:-}" ] || PONY_PID=$$
 	PONY_MODEL_WIRE=${PN_MODEL_WIRE:-$PONY_MODEL}
 	export PONY_SESSION PONY_SESSION_DIR PONY_SESSION_FILE PONY_TITLE PONY_PID PONY_MODEL_WIRE 2>/dev/null || :
+	export PONY_INPUT_FILE PONY_OUTPUT_FILE 2>/dev/null || :
 	[ -n "${PONY_VERSION:-}" ] && export PONY_VERSION 2>/dev/null || :
 	return 0
 }
 
 # pn_input_init — ensure the auxiliary input file exists (mode 600 dir).
 pn_input_init() {
-	[ -n "${PONY_INPUT_FILE:-}" ] || return 0
-	( umask 077 && mkdir -p "$(dirname "$PONY_INPUT_FILE")" ) 2>/dev/null || :
-	if [ ! -f "$PONY_INPUT_FILE" ]; then
-		( umask 077 && : > "$PONY_INPUT_FILE" ) 2>/dev/null || :
-	fi
+	for _pii_f in "${PONY_INPUT_FILE:-}" "${PONY_OUTPUT_FILE:-}"; do
+		[ -n "$_pii_f" ] || continue
+		( umask 077 && mkdir -p "$(dirname "$_pii_f")" ) 2>/dev/null || :
+		if [ ! -f "$_pii_f" ]; then
+			( umask 077 && : > "$_pii_f" ) 2>/dev/null || :
+		fi
+	done
+	return 0
+}
+
+# pn_output_sync — mirror current assistant text to PONY_OUTPUT_FILE.
+pn_output_sync() {
+	[ -n "${PONY_OUTPUT_FILE:-}" ] || return 0
+	[ -f "$PN_TMP/content.txt" ] || return 0
+	( umask 077 && cat "$PN_TMP/content.txt" > "$PONY_OUTPUT_FILE" ) 2>/dev/null || :
 	return 0
 }
 
@@ -464,7 +483,7 @@ pn_print_exported_pony_env() {
 		for _ppe_n in PONY_MODEL PONY_VARIANT PONY_PROVIDER PONY_MODE \
 			PONY_COMPACT PONY_MODEL_CONTEXT PONY_MODEL_OUTPUT PONY_MODEL_WIRE \
 			PONY_SESSION PONY_SESSION_DIR PONY_SESSION_FILE PONY_INPUT_FILE \
-			PONY_TITLE PONY_PID PONY_VERSION $_PN_ENV_VARS; do
+			PONY_OUTPUT_FILE PONY_TITLE PONY_PID PONY_VERSION $_PN_ENV_VARS; do
 			[ -n "$_ppe_n" ] && printf '%s\n' "$_ppe_n"
 		done
 	} | LC_ALL=C sort -u | while IFS= read -r _ppe_n; do

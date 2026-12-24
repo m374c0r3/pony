@@ -187,7 +187,7 @@ Python at runtime.
    ```
 
 9. **Offline deterministic agent development** — script SSE turns with the mock
-   provider, run the hermetic 625-check suite on three shells, and reproduce
+   provider, run the hermetic 627-check suite on three shells, and reproduce
    local benchmark numbers without API calls.
 
    ```sh
@@ -301,9 +301,12 @@ shell `export` form, e.g. `export PONY_PROVIDER='metacore'`; `/vars` (alias
 `/env`) lists all exported PONY_* runtime variables, and `/vars NAME` focuses
 one key (with or without the `PONY_` prefix). Runtime switch reports print only
 changed variables in the same `export PONY_*='value'` format. The banner also
-exports `PONY_SESSION_FILE` (JSONL session output path) and `PONY_INPUT_FILE`
-(auxiliary input event file). Events are read line-by-line during generation
-and shown in the interactive UI:
+exports `PONY_SESSION_FILE` (JSONL session output path) and per-session
+`PONY_INPUT_FILE` / `PONY_OUTPUT_FILE` sidecars stored next to the session
+file (`<session>.input` / `<session>.output`; ephemeral runs use `$PN_TMP`).
+`PONY_OUTPUT_FILE` mirrors the latest assistant text. Events are read
+line-by-line from `PONY_INPUT_FILE` during generation and shown in the
+interactive UI:
 
 Event names are exact, uppercase, and identifiers-only (no numeric prefixes):
 
@@ -946,7 +949,7 @@ busybox sh test/run.sh
 ```
 
 The suite is hermetic (fake `PONY_HOME` with include chain/extensions, isolated
-project/data dirs, mock SSE turns) and currently has **625 checks** covering:
+project/data dirs, mock SSE turns) and currently has **627 checks** covering:
 JSON/SSE parsing, UTF-8 (Cyrillic, `\u` escapes, surrogate pairs, truncation),
 e2e read/write/edit/exec flows, hooks and extension tools, resume and session
 ids, provider/model registry and overrides, AGENTS.md, grep ignore, compaction

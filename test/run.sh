@@ -639,13 +639,14 @@ chmod +x "$T/inp/bin/curl"
 (
 	cd "$T/inp/proj" || exit 1
 	exec env PATH="$T/inp/bin:$PATH" PONY_HOME="$T/inp/conf" PONY_DATA_DIR="$T/inp/data" \
-		PONY_SESSIONS_DIR="$T/inp/data/sessions" PONY_INPUT_FILE="$T/inp/input" \
+		PONY_SESSIONS_DIR="$T/inp/data/sessions" \
 		TMPDIR="$T/inp/tmp" $PN_SH "$PN_TEST_SRC/bin/pony" -p "hi"
 ) > "$T/inp/out" 2>&1 &
 _ipid=$!
 _i=0
 while [ ! -f "$T/inp/started" ] && [ "$_i" -lt 100 ]; do sleep 0.05; _i=$((_i + 1)); done
-printf 'MSG NEW-INPUT\n' > "$T/inp/input"
+_inpfile=$(ls "$T"/inp/data/sessions/*.input 2>/dev/null | head -1)
+printf 'MSG NEW-INPUT\n' > "${_inpfile:-$T/inp/input}"
 wait "$_ipid"; _irc=$?
 assert_eq "input-file: exits 0 after processing input" "0" "$_irc"
 assert_contains "input-file: new input answered" "$T/inp/out" "NEW-ANSWER"
@@ -661,6 +662,13 @@ if grep -qF 'OLD-PART' "$_inpsess" 2>/dev/null; then
 else
 	ko "input-file: partial assistant preserved"
 fi
+_inpbase=${_inpsess%.jsonl}
+if [ -f "$_inpbase.input" ] && [ -f "$_inpbase.output" ]; then
+	ok "session sidecars: input/output live next to session file"
+else
+	ko "session sidecars: input/output live next to session file"
+fi
+assert_contains_fixed "session sidecars: output mirrors assistant text" "$_inpbase.output" "NEW-ANSWER"
 
 # ---------------------------------------------------------------------------
 section "unit: PONY_INPUT_FILE event protocol"

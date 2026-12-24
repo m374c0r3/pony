@@ -111,6 +111,7 @@ session_new() {
 	command -v todos_load >/dev/null 2>&1 && todos_load
 	session_pid_register
 	pn_export_pony_env
+	command -v pn_input_init >/dev/null 2>&1 && pn_input_init
 	pn_debug "session new: $PN_SESSION_FILE"
 }
 
@@ -500,6 +501,7 @@ session_resume() {
 	command -v goal_load >/dev/null 2>&1 && goal_load
 	command -v todos_load >/dev/null 2>&1 && todos_load
 	pn_export_pony_env
+	command -v pn_input_init >/dev/null 2>&1 && pn_input_init
 	pn_debug "session resume: $PN_SESSION_FILE ($(wc -l < "$PN_TMP/messages.jsonl") msgs)"
 	return 0
 }
@@ -513,7 +515,7 @@ session_delete() {
 		return 1
 	fi
 	_sd_name=$(basename "$_sd_file" .jsonl)
-	rm -f "$_sd_file" "$_sd_file.pid" || {
+	rm -f "$_sd_file" "$_sd_file.pid" "${_sd_file%.jsonl}.input" "${_sd_file%.jsonl}.output" || {
 		pn_warn "delete: cannot remove session: $_sd_name"
 		return 1
 	}
@@ -604,6 +606,7 @@ session_clear() {
 		session_meta_set todos "" 2>/dev/null || :
 	fi
 	compact_reset
+	[ -n "${PONY_OUTPUT_FILE:-}" ] && ( umask 077 && : > "$PONY_OUTPUT_FILE" ) 2>/dev/null || :
 }
 
 # session_export [FILE] — export the current session as one JSON object to

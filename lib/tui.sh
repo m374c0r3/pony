@@ -60,6 +60,7 @@ tui_banner() {
 	pn_export_line PONY_MODE "${PONY_MODE:-build}"
 	pn_export_line PONY_MODEL "$PONY_MODEL"
 	pn_export_line PONY_MODEL_CONTEXT "$_ctx"
+	pn_export_line PONY_OUTPUT_FILE "${PONY_OUTPUT_FILE:-}"
 	pn_export_line PONY_PID "${PONY_PID:-$$}"
 	pn_export_line PONY_PROVIDER "$PONY_PROVIDER"
 	pn_export_line PONY_SESSION "${PN_SESSION_NAME:-}"

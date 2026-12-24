@@ -120,6 +120,7 @@ agent_turn() {
 						_pmsg_esc=$(json_esc < "$PN_TMP/content.txt")
 						[ -n "$_pmsg_esc" ] && msg_append "{\"role\":\"assistant\",\"content\":\"$_pmsg_esc\"}"
 					fi
+					command -v pn_output_sync >/dev/null 2>&1 && pn_output_sync || :
 					PN_EVENT_MSG=0
 				else
 					agent_rollback "$_snap_m" "$_snap_s"
@@ -193,6 +194,7 @@ agent_turn() {
 		else
 			msg_append "{\"role\":\"assistant\",\"content\":\"$_cesc\"}"
 		fi
+		command -v pn_output_sync >/dev/null 2>&1 && pn_output_sync || :
 
 		if [ "$_nt" -eq 0 ]; then
 			if [ "${PN_MAX_TOKENS_IN_REACHED:-0}" = 1 ]; then

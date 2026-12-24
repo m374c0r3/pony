@@ -2,6 +2,7 @@
 
 PN_TAB=$(printf '\t')
 PN_CR=$(printf '\r')
+PN_US=$(printf '\037')
 PN_NL='
 '
 
@@ -97,8 +98,15 @@ pn_cap() { head -c "$2" "$1"; }
 # Used to upsert entries in tool/provider/model registries (last wins).
 pn_reg_remove() {
 	[ -f "$1" ] || return 0
-	LC_ALL=C awk -F "$PN_TAB" -v n="$2" '$1 != n' "$1" > "$1.tmp" 2>/dev/null \
-		&& mv "$1.tmp" "$1"
+	_prr_present=0
+	while IFS= read -r _prr_line || [ -n "$_prr_line" ]; do
+		[ "${_prr_line%%"$PN_TAB"*}" = "$2" ] && { _prr_present=1; break; }
+	done < "$1"
+	[ "$_prr_present" = 1 ] || return 0
+	: > "$1.tmp" 2>/dev/null || return 0
+	while IFS= read -r _prr_line || [ -n "$_prr_line" ]; do
+		[ "${_prr_line%%"$PN_TAB"*}" = "$2" ] || printf '%s\n' "$_prr_line"
+	done < "$1" > "$1.tmp" 2>/dev/null && mv "$1.tmp" "$1"
 }
 
 # pn_reg_get FILE KEY COL — last TSV row's COL where first field == KEY.
@@ -305,21 +313,69 @@ pn_debug() {
 	printf '[%s] %s\n' "$(date +%H:%M:%S)" "$1" >> "${PN_TMP:-/tmp}/debug.log"
 }
 
-# pn_kill_tree PID [SIGNAL] — recursively signal a process and its children
-# (uses Linux /proc children when available; falls back to a single kill).
+# pn_kill_tree PID [SIGNAL] — iteratively signal a process and all its
+# descendants (children first), using Linux /proc children when available.
 pn_kill_tree() {
 	_pkt_pid=$1
 	_pkt_sig=${2:-TERM}
 	case "$_pkt_pid" in '' | *[!0-9]*) return 0 ;; esac
-	_pkt_kids=""
-	if [ -r "/proc/$_pkt_pid/task/$_pkt_pid/children" ]; then
-		_pkt_kids=$(cat "/proc/$_pkt_pid/task/$_pkt_pid/children" 2>/dev/null)
-	fi
-	for _pkt_c in $_pkt_kids; do
-		pn_kill_tree "$_pkt_c" "$_pkt_sig"
+	_pkt_queue=$_pkt_pid
+	_pkt_order=""
+	while [ -n "$_pkt_queue" ]; do
+		set -- $_pkt_queue
+		_pkt_cur=$1
+		shift
+		_pkt_queue=$*
+		_pkt_order="$_pkt_cur $_pkt_order"
+		_pkt_kids=""
+		if [ -r "/proc/$_pkt_cur/task/$_pkt_cur/children" ]; then
+			IFS= read -r _pkt_kids < "/proc/$_pkt_cur/task/$_pkt_cur/children" 2>/dev/null || :
+		fi
+		for _pkt_c in $_pkt_kids; do
+			_pkt_queue="$_pkt_queue $_pkt_c"
+		done
 	done
-	kill -"$_pkt_sig" "$_pkt_pid" 2>/dev/null || :
+	for _pkt_cur in $_pkt_order; do
+		kill -"$_pkt_sig" "$_pkt_cur" 2>/dev/null || :
+	done
 	return 0
+}
+
+# pn_children_signal SIGNAL — recursively signal all child processes of the
+# current pony process without signaling the shell itself.
+pn_children_signal() {
+	_pcs_sig=${1:-TERM}
+	_pcs_kids=""
+	if [ -r "/proc/$$/task/$$/children" ]; then
+		IFS= read -r _pcs_kids < "/proc/$$/task/$$/children" 2>/dev/null || :
+	fi
+	for _pcs_c in $_pcs_kids; do
+		pn_kill_tree "$_pcs_c" "$_pcs_sig"
+	done
+	# Also signal any active background job processes for this session.
+	if command -v pn_bg_dir >/dev/null 2>&1; then
+		_pcs_bg=$(pn_bg_dir)
+		for _pcs_d in "$_pcs_bg"/bg_*; do
+			[ -d "$_pcs_d" ] || continue
+			[ -f "$_pcs_d/rc" ] && continue
+			_pcs_bsfile=$(cat "$_pcs_d/session_file" 2>/dev/null)
+			[ "$_pcs_bsfile" = "${PN_SESSION_FILE:-~$$}" ] || continue
+			_pcs_bp=$(cat "$_pcs_d/pid" 2>/dev/null)
+			case "$_pcs_bp" in '' | *[!0-9]*) continue ;; esac
+			pn_kill_tree "$_pcs_bp" "$_pcs_sig"
+		done
+	fi
+	return 0
+}
+
+# pn_exit_kill — kill all subprocesses and self-terminate with SIGKILL (137).
+pn_exit_kill() {
+	pn_children_signal KILL
+	if [ -n "${PN_PID_FILE:-}" ] && [ -f "$PN_PID_FILE" ]; then
+		rm -f "$PN_PID_FILE" 2>/dev/null || :
+	fi
+	kill -s 9 "$$"
+	exit 137
 }
 
 # pn_export_pony_env — export configured PONY_* variables to subprocesses.
@@ -336,50 +392,90 @@ pn_export_pony_env() {
 	PONY_SESSION_DIR=$PWD
 	PONY_SESSION_FILE=${PN_SESSION_FILE:-}
 	if [ -n "${PN_SESSION_FILE:-}" ]; then
-		_pe_base=${PN_SESSION_FILE%.jsonl}
-		PONY_INPUT_FILE="${_pe_base}.input"
-		PONY_OUTPUT_FILE="${_pe_base}.output"
+		_pe_base=${PN_SESSION_FILE%.output.jsonl}
+		PONY_INPUT_FILE="${_pe_base}.input.jsonl"
 	else
-		PONY_INPUT_FILE=${PONY_INPUT_FILE:-${PN_TMP:-/tmp}/input}
-		PONY_OUTPUT_FILE=${PONY_OUTPUT_FILE:-${PN_TMP:-/tmp}/output}
+		PONY_INPUT_FILE=${PONY_INPUT_FILE:-${PN_TMP:-/tmp}/input.jsonl}
+	fi
+	if [ "${PONY_INPUT_FILE:-}" != "${PN_INPUT_LAST_PATH:-}" ]; then
+		PN_INPUT_LAST_PATH=$PONY_INPUT_FILE
+		PN_INPUT_META=""
+		PN_INPUT_OFFSET=0
+		PN_INPUT_NEXT_POLL_MS=0
+		if [ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ]; then
+			printf '0\n' > "$PN_TMP/input.offset" 2>/dev/null || :
+			: > "$PN_TMP/input.meta" 2>/dev/null || :
+			: > "$PN_TMP/input.sig" 2>/dev/null || :
+		fi
 	fi
 	PONY_TITLE=${PONY_TITLE:-}
 	[ -n "${PN_VERSION:-}" ] && PONY_VERSION=$PN_VERSION
 	[ -n "${PONY_PID:-}" ] || PONY_PID=$$
 	PONY_MODEL_WIRE=${PN_MODEL_WIRE:-$PONY_MODEL}
 	export PONY_SESSION PONY_SESSION_DIR PONY_SESSION_FILE PONY_TITLE PONY_PID PONY_MODEL_WIRE 2>/dev/null || :
-	export PONY_INPUT_FILE PONY_OUTPUT_FILE 2>/dev/null || :
+	export PONY_INPUT_FILE 2>/dev/null || :
 	[ -n "${PONY_VERSION:-}" ] && export PONY_VERSION 2>/dev/null || :
 	return 0
 }
 
-# pn_input_init — ensure the auxiliary input file exists (mode 600 dir).
+# pn_input_init — ensure the session input event file exists (mode 600 dir)
+# and initialize the incremental-read cursor state when absent.
 pn_input_init() {
-	for _pii_f in "${PONY_INPUT_FILE:-}" "${PONY_OUTPUT_FILE:-}"; do
-		[ -n "$_pii_f" ] || continue
-		( umask 077 && mkdir -p "$(dirname "$_pii_f")" ) 2>/dev/null || :
-		if [ ! -f "$_pii_f" ]; then
-			( umask 077 && : > "$_pii_f" ) 2>/dev/null || :
-		fi
-	done
+	_pii_f=${PONY_INPUT_FILE:-}
+	[ -n "$_pii_f" ] || return 0
+	( umask 077 && mkdir -p "$(dirname "$_pii_f")" ) 2>/dev/null || :
+	if [ ! -f "$_pii_f" ]; then
+		( umask 077 && : > "$_pii_f" ) 2>/dev/null || :
+	fi
+	if [ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ]; then
+		[ -f "$PN_TMP/input.offset" ] || printf '0\n' > "$PN_TMP/input.offset" 2>/dev/null || :
+		[ -f "$PN_TMP/input.meta" ] || : > "$PN_TMP/input.meta" 2>/dev/null || :
+		[ -f "$PN_TMP/input.sig" ] || : > "$PN_TMP/input.sig" 2>/dev/null || :
+	fi
 	return 0
 }
 
-# pn_output_sync — mirror current assistant text to PONY_OUTPUT_FILE.
-pn_output_sync() {
-	[ -n "${PONY_OUTPUT_FILE:-}" ] || return 0
-	[ -f "$PN_TMP/content.txt" ] || return 0
-	( umask 077 && cat "$PN_TMP/content.txt" > "$PONY_OUTPUT_FILE" ) 2>/dev/null || :
-	return 0
-}
-
-# pn_poll_sleep — one low-frequency input/event poll step (default 1 s).
+# pn_poll_sleep — wait one low-frequency input poll step (default 10 s).
+# Background sleep + wait lets SIGUSR1/SIGUSR2 interrupt the wait promptly.
 pn_poll_sleep() {
-	_poll_t=${PONY_INPUT_POLL_INTERVAL:-1}
+	_poll_t=${PONY_INPUT_POLL_INTERVAL:-10}
 	case "$_poll_t" in
-		'' | *[!0-9.]*) _poll_t=1 ;;
+		'' | *[!0-9.]*) _poll_t=10 ;;
 	esac
-	sleep "$_poll_t" 2>/dev/null || sleep 1
+	sleep "$_poll_t" 2>/dev/null &
+	_poll_pid=$!
+	wait "$_poll_pid" 2>/dev/null || :
+	kill "$_poll_pid" 2>/dev/null || :
+	wait "$_poll_pid" 2>/dev/null || :
+	return 0
+}
+
+# pn_poll_due — true when the regular input poll interval has elapsed.
+pn_poll_due() {
+	update_next=${1:-1}
+	_pd_now=$(pn_now_ms)
+	_pd_next=${PN_INPUT_NEXT_POLL_MS:-0}
+	_pd_iv=${PONY_INPUT_POLL_INTERVAL:-10}
+	case "$_pd_iv" in '' | *[!0-9.]*) _pd_iv=10 ;; esac
+	_pd_ms=0
+	case "$_pd_iv" in
+		*.*)
+			_pd_i=${_pd_iv%%.*}
+			_pd_f=${_pd_iv#*.}
+			case "$_pd_i" in '' | *[!0-9]*) _pd_i=0 ;; esac
+			_pd_f=${_pd_f}000
+			_pd_f=${_pd_f%"${_pd_f#???}"}
+			case "$_pd_f" in '' | *[!0-9]*) _pd_f=0 ;; esac
+			_pd_ms=$((_pd_i * 1000 + 1$_pd_f - 1000))
+			;;
+		*) _pd_ms=$((_pd_iv * 1000)) ;;
+	esac
+	[ "$_pd_ms" -gt 0 ] || _pd_ms=10000
+	if [ "$_pd_now" -ge "$_pd_next" ]; then
+		[ "$update_next" = 1 ] && PN_INPUT_NEXT_POLL_MS=$((_pd_now + _pd_ms))
+		return 0
+	fi
+	return 1
 }
 
 # pn_event_display LABEL [TEXT] — show a received input-file event.
@@ -399,82 +495,233 @@ pn_event_display() {
 	fi
 }
 
-# pn_event_poll — consume events from PONY_INPUT_FILE.
-# Strict case-sensitive names (no numeric prefixes):
-#   SIGKILL   SIGTERM   SIGCONT   SIGSTOP   MSG <message>
-# Unknown lines are ignored.
+# pn_wait_until_cont — while paused by signal.stop, wait for signal.cont
+# while still polling input and system signals. Keeps children stopped until
+# resumed or another event interrupts the wait.
+pn_wait_until_cont() {
+	while [ "${PN_PAUSED:-0}" = 1 ]; do
+		if [ "${PN_SIGNAL_USR2:-0}" = 1 ] || [ -f "${PN_TMP:-}/sig.usr2" ]; then
+			rm -f "${PN_TMP:-}/sig.usr2" 2>/dev/null || :
+			PN_SIGNAL_USR2=0
+			pn_event_poll force || :
+			continue
+		fi
+		if [ "${PN_EVENT_KILL:-0}" = 1 ] || [ "${PN_EVENT_TERM:-0}" = 1 ] || \
+			[ "${PN_EVENT_INT:-0}" = 1 ] || [ "${PN_INPUT_RECEIVED:-0}" = 1 ]; then
+			break
+		fi
+		if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "${PN_TMP:-}/sig.usr1" ]; then
+			break
+		fi
+		pn_event_poll force || :
+		pn_poll_sleep
+	done
+	return 0
+}
+
+# pn_event_poll [force] — consume the next JSONL event from PONY_INPUT_FILE.
+# Incremental: tracks file metadata (size/inode/mtime) and a byte offset, reads
+# only newly appended bytes, and never truncates the input log. One event is
+# handled per call; remaining lines stay pending at the updated offset.
+# Supported events:
+#   {"event":"signal.term"}
+#   {"event":"signal.stop"}
+#   {"event":"signal.cont"}
+#   {"event":"signal.kill"}
+#   {"event":"signal.int"}
+#   {"event":"message.created","from":"...","data":"..."}
+# Unknown events and malformed lines are ignored.
 pn_event_poll() {
+	_evp_force=${1:-0}
 	_evp_f=${PONY_INPUT_FILE:-}
-	[ -n "$_evp_f" ] && [ -s "$_evp_f" ] || return 1
-	_evp_tmp="$PN_TMP/input.events.$$"
-	cp "$_evp_f" "$_evp_tmp" 2>/dev/null || {
-		head -c "${PONY_READ_MAX:-262144}" "$_evp_f" > "$_evp_tmp" 2>/dev/null || return 1
+	[ -n "$_evp_f" ] && [ -f "$_evp_f" ] || return 1
+	[ -n "${PN_TMP:-}" ] || return 1
+	_evp_state_off="$PN_TMP/input.offset"
+	_evp_state_meta="$PN_TMP/input.meta"
+	_evp_state_sig="$PN_TMP/input.sig"
+	_evp_off=0
+	[ -f "$_evp_state_off" ] && { IFS= read -r _evp_off < "$_evp_state_off" 2>/dev/null || :; }
+	case "$_evp_off" in '' | *[!0-9]*) _evp_off=0 ;; esac
+	_evp_old_sig=""
+	[ -f "$_evp_state_sig" ] && { IFS= read -r _evp_old_sig < "$_evp_state_sig" 2>/dev/null || :; }
+	if [ "$_evp_force" = 1 ] || [ "${PN_INPUT_LAST_PATH:-}" != "$_evp_f" ] || [ -z "${PN_INPUT_META:-}" ]; then
+		_evp_meta_check=1
+	else
+		_evp_prev_size=${PN_INPUT_META%%:*}
+		case "$_evp_prev_size" in '' | *[!0-9]*) _evp_prev_size=0 ;; esac
+		if [ "$_evp_off" -lt "$_evp_prev_size" ]; then
+			_evp_meta_check=0
+			_evp_meta=$PN_INPUT_META
+		else
+			_evp_meta_check=1
+		fi
+	fi
+	if [ "$_evp_meta_check" = 1 ]; then
+		_evp_meta=$(stat -c '%s:%i:%y' "$_evp_f" 2>/dev/null) || {
+			_evp_sz=$(wc -c < "$_evp_f" 2>/dev/null)
+			case "$_evp_sz" in '' | *[!0-9]*) _evp_sz=0 ;; esac
+			_evp_meta="${_evp_sz}:0:$(pn_mtime "$_evp_f")"
+		}
+		_evp_size=${_evp_meta%%:*}
+		case "$_evp_size" in '' | *[!0-9]*) _evp_size=0 ;; esac
+		if [ "${PN_INPUT_META:-}" != "$_evp_meta" ] && [ "$_evp_off" -gt 0 ]; then
+			if [ "$_evp_size" -le "$_evp_off" ]; then
+				# shorter/same-size rewrite or truncation: reprocess from start
+				_evp_off=0
+				_evp_old_sig=""
+			elif [ -n "$_evp_old_sig" ]; then
+				IFS=: read -r _evp_sl _evp_sf _evp_ss <<EOF
+$_evp_old_sig
+EOF
+				case "$_evp_sl" in '' | *[!0-9]*) _evp_sl=0 ;; esac
+				if [ "$_evp_sl" -gt 0 ]; then
+					_evp_curf=$(head -c "$_evp_sl" "$_evp_f" 2>/dev/null | cksum | { read -r _a _b; printf '%s' "$_a"; })
+					_evp_curs=$(tail -c +"$((_evp_off - _evp_sl + 1))" "$_evp_f" 2>/dev/null | head -c "$_evp_sl" | cksum | { read -r _a _b; printf '%s' "$_a"; })
+					if [ "$_evp_curf" != "$_evp_sf" ] || [ "$_evp_curs" != "$_evp_ss" ]; then
+						# rewritten larger file (prefix/suffix changed): restart at 0
+						_evp_off=0
+						_evp_old_sig=""
+					fi
+				fi
+			fi
+		fi
+		PN_INPUT_META=$_evp_meta
+		PN_INPUT_LAST_PATH=$_evp_f
+		printf '%s' "$_evp_meta" > "$_evp_state_meta" 2>/dev/null || :
+	else
+		_evp_size=${PN_INPUT_META%%:*}
+		case "$_evp_size" in '' | *[!0-9]*) _evp_size=0 ;; esac
+	fi
+	if [ "$_evp_size" -le "$_evp_off" ]; then
+		PN_INPUT_OFFSET=$_evp_off
+		return 1
+	fi
+	_evp_tmp="$PN_TMP/input.chunk.$$"
+	_evp_table="$PN_TMP/input.table.$$"
+	_evp_chunk_size=$((_evp_size - _evp_off))
+	tail -c +"$((_evp_off + 1))" "$_evp_f" > "$_evp_tmp" 2>/dev/null || {
+		rm -f "$_evp_tmp" 2>/dev/null
+		return 1
 	}
-	: > "$_evp_f" 2>/dev/null || :
+	_evp_chunk_size=$(wc -c < "$_evp_tmp" 2>/dev/null)
+	case "$_evp_chunk_size" in '' | *[!0-9]*) _evp_chunk_size=0 ;; esac
+	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/events-parse.awk" "$_evp_tmp" > "$_evp_table" 2>/dev/null
 	_evp_handled=0
-	_evp_n=0
-	_evp_total=$(LC_ALL=C awk 'END { print NR + 0 }' "$_evp_tmp" 2>/dev/null)
-	case "$_evp_total" in '' | *[!0-9]*) _evp_total=0 ;; esac
-	while IFS= read -r _evp_line || [ -n "$_evp_line" ]; do
-		_evp_n=$((_evp_n + 1))
-		_evp_line=${_evp_line%$PN_CR}
-		[ -n "$_evp_line" ] || continue
-		case "$_evp_line" in
-			SIGKILL)
-				pn_event_display SIGKILL
+	_evp_consumed=0
+	while IFS="$PN_US" read -r _evp_ev _evp_from_e _evp_data_e _evp_len || [ -n "$_evp_ev" ]; do
+		case "$_evp_len" in '' | *[!0-9]*) _evp_len=0 ;; esac
+		_evp_consumed=$((_evp_consumed + _evp_len))
+		[ -n "$_evp_ev" ] || continue
+		if command -v json_unesc >/dev/null 2>&1; then
+			_evp_from=$(printf '%s' "$_evp_from_e" | json_unesc)
+			_evp_data=$(printf '%s' "$_evp_data_e" | json_unesc)
+		else
+			_evp_from=$_evp_from_e
+			_evp_data=$_evp_data_e
+		fi
+		case "$_evp_ev" in
+			signal.kill)
+				pn_event_display signal.kill
 				PN_EVENT_KILL=1
 				PN_INTERRUPTED=1
 				_evp_handled=1
 				break
 				;;
-			SIGTERM)
-				pn_event_display SIGTERM
+			signal.term)
+				pn_event_display signal.term
 				PN_EVENT_TERM=1
 				PN_INTERRUPTED=1
 				_evp_handled=1
 				break
 				;;
-			SIGCONT)
-				pn_event_display SIGCONT
-				PN_INPUT_TEXT=continue
+			signal.int)
+				pn_event_display signal.int
+				PN_EVENT_INT=1
+				PN_INTERRUPTED=1
+				_evp_handled=1
+				break
+				;;
+			signal.stop)
+				pn_event_display signal.stop
+				PN_PAUSED=1
+				if [ "${PN_IN_AGENT_TURN:-0}" = 1 ]; then
+					pn_children_signal STOP
+				fi
+				_evp_handled=1
+				break
+				;;
+			signal.cont)
+				pn_event_display signal.cont
+				PN_PAUSED=0
+				if [ "${PN_IN_AGENT_TURN:-0}" = 1 ]; then
+					pn_children_signal CONT
+				fi
+				PN_EVENT_CONT=1
+				_evp_handled=1
+				break
+				;;
+			message.created)
+				[ -n "$_evp_data" ] || continue
+				pn_event_display message.created "$_evp_data"
+				PN_INPUT_TEXT=$_evp_data
+				PN_INPUT_FROM=$_evp_from
 				PN_INPUT_RECEIVED=1
 				PN_INTERRUPTED=1
+				PN_EVENT_MESSAGE=1
 				_evp_handled=1
 				break
 				;;
-			SIGSTOP)
-				pn_event_display SIGSTOP
-				PN_EVENT_STOP=1
-				PN_INTERRUPTED=1
-				_evp_handled=1
-				break
-				;;
-			MSG\ *)
-				_evp_msg=${_evp_line#MSG }
-				[ -n "$_evp_msg" ] || continue
-				pn_event_display MSG "$_evp_msg"
-				PN_INPUT_TEXT=$_evp_msg
-				PN_INPUT_RECEIVED=1
-				PN_INTERRUPTED=1
-				PN_EVENT_MSG=1
-				_evp_handled=1
-				break
-				;;
-			*)
-				continue
-				;;
+			*) continue ;;
 		esac
-	done < "$_evp_tmp"
-	if [ -s "$_evp_tmp" ] && [ "$_evp_n" -lt "$_evp_total" ]; then
-		tail -n +"$((_evp_n + 1))" "$_evp_tmp" >> "$_evp_f" 2>/dev/null || :
+	done < "$_evp_table"
+	[ "$_evp_consumed" -gt "$_evp_chunk_size" ] && _evp_consumed=$_evp_chunk_size
+	_evp_off=$((_evp_off + _evp_consumed))
+	PN_INPUT_OFFSET=$_evp_off
+	printf '%s\n' "$_evp_off" > "$_evp_state_off" 2>/dev/null || :
+	printf '%s' "$PN_INPUT_META" > "$_evp_state_meta" 2>/dev/null || :
+	if [ "$_evp_off" -gt 0 ]; then
+		_evp_sl=128
+		[ "$_evp_off" -lt "$_evp_sl" ] && _evp_sl=$_evp_off
+		_evp_sf=$(head -c "$_evp_sl" "$_evp_f" 2>/dev/null | cksum | { read -r _a _b; printf '%s' "$_a"; })
+		_evp_ss=$(tail -c +"$((_evp_off - _evp_sl + 1))" "$_evp_f" 2>/dev/null | head -c "$_evp_sl" | cksum | { read -r _a _b; printf '%s' "$_a"; })
+		printf '%s:%s:%s' "$_evp_sl" "$_evp_sf" "$_evp_ss" > "$_evp_state_sig" 2>/dev/null || :
+	else
+		: > "$_evp_state_sig" 2>/dev/null || :
 	fi
-	rm -f "$_evp_tmp" 2>/dev/null || :
+	rm -f "$_evp_tmp" "$_evp_table" 2>/dev/null || :
 	[ "$_evp_handled" = 1 ] && return 0
 	return 1
 }
 
 # Backwards-compatible name used by older callers.
 pn_input_poll() { pn_event_poll; }
+
+# pn_process_signals — handle asynchronous SIGUSR1 (reload config) and
+# SIGUSR2 (poll input events) at a safe point outside an LLM stream.
+pn_process_signals() {
+	_ps_done=0
+	if [ "${PN_SIGNAL_USR2:-0}" = 1 ] || [ -f "${PN_TMP:-}/sig.usr2" ]; then
+		rm -f "${PN_TMP:-}/sig.usr2" 2>/dev/null || :
+		PN_SIGNAL_USR2=0
+		pn_event_poll force || :
+		_ps_done=1
+	fi
+	if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "${PN_TMP:-}/sig.usr1" ]; then
+		rm -f "${PN_TMP:-}/sig.usr1" 2>/dev/null || :
+		PN_SIGNAL_USR1=0
+		if command -v config_reload >/dev/null 2>&1; then
+			config_reload >/dev/null 2>&1 || :
+		fi
+		if command -v tui_note >/dev/null 2>&1; then
+			tui_note "configuration reloaded"
+		else
+			printf 'configuration reloaded\n'
+		fi
+		_ps_done=1
+	fi
+	[ "$_ps_done" = 1 ] && return 0
+	return 1
+}
 
 # pn_print_exported_pony_env — print exported PONY_* values in `export` style,
 # sorted by variable name (credentials excluded).
@@ -483,7 +730,7 @@ pn_print_exported_pony_env() {
 		for _ppe_n in PONY_MODEL PONY_VARIANT PONY_PROVIDER PONY_MODE \
 			PONY_COMPACT PONY_MODEL_CONTEXT PONY_MODEL_OUTPUT PONY_MODEL_WIRE \
 			PONY_SESSION PONY_SESSION_DIR PONY_SESSION_FILE PONY_INPUT_FILE \
-			PONY_OUTPUT_FILE PONY_TITLE PONY_PID PONY_VERSION $_PN_ENV_VARS; do
+			PONY_TITLE PONY_PID PONY_VERSION $_PN_ENV_VARS; do
 			[ -n "$_ppe_n" ] && printf '%s\n' "$_ppe_n"
 		done
 	} | LC_ALL=C sort -u | while IFS= read -r _ppe_n; do

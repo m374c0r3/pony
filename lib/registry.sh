@@ -17,14 +17,20 @@
 # which is what config layering (global -> project -> -c) relies on.
 
 provider_register() {
-	_pr_note=$(printf '%s' "${6:-}" | tr '\t\n\r' '   ')
+	_pr_note=${6:-}
+	case "$_pr_note" in
+		*"$PN_TAB"* | *"$PN_NL"* | *"$PN_CR"*) _pr_note=$(printf '%s' "$_pr_note" | tr '\t\n\r' '   ') ;;
+	esac
 	pn_reg_remove "$PN_TMP/provreg" "$1"
 	printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
 		"$1" "$2" "${3:-}" "${4:-}" "${5:-0}" "$_pr_note" >> "$PN_TMP/provreg"
 }
 
 model_register() {
-	_mr_note=$(printf '%s' "${6:-}" | tr '\t\n\r' '   ')
+	_mr_note=${6:-}
+	case "$_mr_note" in
+		*"$PN_TAB"* | *"$PN_NL"* | *"$PN_CR"*) _mr_note=$(printf '%s' "$_mr_note" | tr '\t\n\r' '   ') ;;
+	esac
 	pn_reg_remove "$PN_TMP/modelreg" "$1"
 	printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
 		"$1" "${2:-}" "${3:-}" "${4:-0}" "${5:-0}" "$_mr_note" >> "$PN_TMP/modelreg"
@@ -422,19 +428,14 @@ _model_tune_set() {
 		settings | body) ;;
 		*) pn_warn "model tune: bad kind: $_mt_kind"; return 1 ;;
 	esac
-	_mt_json=$(printf '%s' "$_mt_json" | json_compact 2>/dev/null)
+	case "$_mt_json" in
+		*"$PN_NL"* | *"$PN_TAB"*) _mt_json=$(printf '%s' "$_mt_json" | json_compact 2>/dev/null) ;;
+	esac
 	[ -n "$_mt_json" ] || _mt_json='{}'
-	_mt_file="$PN_TMP/modeltune.tsv"
-	_mt_tmp="$PN_TMP/modeltune.tmp"
-	if [ -f "$_mt_file" ]; then
-		LC_ALL=C awk -F "$PN_TAB" -v OFS="$PN_TAB" -v m="$_mt_model" -v v="$_mt_var" \
-			-v kd="$_mt_kind" -v j="$_mt_json" '
-			!($1 == m && $2 == v && $3 == kd) { print }
-			END { print m, v, kd, j }
-		' "$_mt_file" > "$_mt_tmp" && mv "$_mt_tmp" "$_mt_file"
-	else
-		printf '%s\t%s\t%s\t%s\n' "$_mt_model" "$_mt_var" "$_mt_kind" "$_mt_json" > "$_mt_file"
-	fi
+	# Append-only registry: readers apply rows in order (last registration
+	# wins), so no per-call rewrite/awk process is needed during startup.
+	printf '%s\t%s\t%s\t%s\n' "$_mt_model" "$_mt_var" "$_mt_kind" "$_mt_json" \
+		>> "$PN_TMP/modeltune.tsv"
 }
 
 model_settings() {

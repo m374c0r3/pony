@@ -21,7 +21,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.40.1"
+PN_VERSION="0.41.0"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 
@@ -116,6 +116,7 @@ options:
 config (all sourced, in order):
   \$PONY_HOME/pony.conf   ~/.pony/pony.conf
   .pony/pony.conf         project config
+  sessions:               $PONY_SESSIONS_DIR/<id>.output.jsonl (log), <id>.input.jsonl (events)
   -c FILE                       extra
   \$PONY_HOME/extensions/*.sh, .pony/extensions/*.sh
   \$PONY_HOME/models.conf / providers.conf (created by --init and auto-loaded when present)
@@ -262,6 +263,10 @@ PN_TMP=$(mktemp -d "${TMPDIR:-/tmp}/pony.XXXXXX") || \
 printf '0\n' > "$PN_TMP/context_tokens"
 trap 'session_pid_unregister 2>/dev/null; pn_cleanup' EXIT
 trap 'PN_INTERRUPTED=1' INT
+PN_SIGNAL_USR1=0
+PN_SIGNAL_USR2=0
+trap 'PN_SIGNAL_USR1=1; : > "$PN_TMP/sig.usr1"' USR1
+trap 'if [ -f "$PN_TMP/sse.done" ]; then :; else PN_SIGNAL_USR2=1; : > "$PN_TMP/sig.usr2"; fi' USR2
 
 # ---------------------------------------------------------------------------
 # config

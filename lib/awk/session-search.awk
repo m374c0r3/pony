@@ -34,7 +34,7 @@ function u8_start(s, i) {
 function basename(p,   b) {
 	b = p
 	sub(/.*\//, "", b)
-	sub(/\.jsonl$/, "", b)
+	sub(/\.output\.jsonl$/, "", b)
 	return b
 }
 

@@ -60,7 +60,6 @@ tui_banner() {
 	pn_export_line PONY_MODE "${PONY_MODE:-build}"
 	pn_export_line PONY_MODEL "$PONY_MODEL"
 	pn_export_line PONY_MODEL_CONTEXT "$_ctx"
-	pn_export_line PONY_OUTPUT_FILE "${PONY_OUTPUT_FILE:-}"
 	pn_export_line PONY_PID "${PONY_PID:-$$}"
 	pn_export_line PONY_PROVIDER "$PONY_PROVIDER"
 	pn_export_line PONY_SESSION "${PN_SESSION_NAME:-}"
@@ -159,17 +158,35 @@ tui_read_line() {
 		-v HMAX="${PONY_HISTORY_MAX:-500}" < /dev/tty &
 	_rl_awk=$!
 	(
+		_rl_sleep=""
+		trap 'kill "$_rl_sleep" 2>/dev/null; exit 0' TERM INT
+		_rl_iv=${PONY_INPUT_POLL_INTERVAL:-10}
+		case "$_rl_iv" in '' | *[!0-9.]*) _rl_iv=10 ;; esac
 		while kill -0 "$_rl_awk" 2>/dev/null; do
-			if [ -n "${PONY_INPUT_FILE:-}" ] && [ -s "$PONY_INPUT_FILE" ]; then
+			_rl_new=0
+			if [ -n "${PONY_INPUT_FILE:-}" ] && [ -f "$PONY_INPUT_FILE" ]; then
+				_rl_meta=$(stat -c '%s:%i:%y' "$PONY_INPUT_FILE" 2>/dev/null) || _rl_meta=""
+				_rl_last=""; [ -f "$PN_TMP/input.meta" ] && { IFS= read -r _rl_last < "$PN_TMP/input.meta" 2>/dev/null || :; }
+				_rl_off=0; [ -f "$PN_TMP/input.offset" ] && { IFS= read -r _rl_off < "$PN_TMP/input.offset" 2>/dev/null || :; }
+				case "$_rl_off" in '' | *[!0-9]*) _rl_off=0 ;; esac
+				_rl_sz=${_rl_meta%%:*}
+				case "$_rl_sz" in '' | *[!0-9]*) _rl_sz=0 ;; esac
+				if [ "$_rl_sz" -gt "$_rl_off" ]; then
+					_rl_new=1
+				elif [ -n "$_rl_meta" ] && [ "$_rl_meta" != "$_rl_last" ] && [ "$_rl_sz" -gt 0 ]; then
+					_rl_new=1
+				fi
+			fi
+			if [ "$_rl_new" = 1 ] || [ -f "$PN_TMP/sig.usr1" ] || [ -f "$PN_TMP/sig.usr2" ]; then
 				: > "$_rl_marker" 2>/dev/null || :
 				kill -TERM "$_rl_awk" 2>/dev/null || :
 				break
 			fi
-			if command -v pn_poll_sleep >/dev/null 2>&1; then
-				pn_poll_sleep
-			else
-				sleep 1 2>/dev/null || sleep 1
-			fi
+			sleep "$_rl_iv" 2>/dev/null &
+			_rl_sleep=$!
+			wait "$_rl_sleep" 2>/dev/null || :
+			kill "$_rl_sleep" 2>/dev/null || :
+			_rl_sleep=""
 		done
 	) &
 	_rl_watch=$!
@@ -773,30 +790,56 @@ tui_dispatch_line() {
 	return 0
 }
 
-# tui_handle_idle_events — process input-file events while pony is waiting
-# for terminal input. Returns 9 when a kill event requests exiting the loop.
+# tui_handle_idle_events — process input-file events and SIGUSR1/SIGUSR2
+# while pony is waiting for terminal input. Returns 9 when signal.term
+# requests exiting the loop.
 tui_handle_idle_events() {
-	while command -v pn_event_poll >/dev/null 2>&1 && pn_event_poll; do
-		if [ "${PN_EVENT_KILL:-0}" = 1 ] || [ "${PN_EVENT_TERM:-0}" = 1 ]; then
+	while :; do
+		if command -v pn_process_signals >/dev/null 2>&1; then
+			pn_process_signals || :
+		fi
+		if [ "${PN_EVENT_KILL:-0}" = 1 ]; then
+			command -v pn_exit_kill >/dev/null 2>&1 && pn_exit_kill
+			return 9
+		fi
+		if [ "${PN_EVENT_TERM:-0}" = 1 ]; then
+			PN_EVENT_TERM=0
+			PN_INTERRUPTED=0
 			return 9
 		fi
 		if [ "${PN_INPUT_RECEIVED:-0}" = 1 ]; then
 			_tie_text=$PN_INPUT_TEXT
 			PN_INPUT_RECEIVED=0
 			PN_INPUT_TEXT=""
+			PN_INPUT_FROM=""
 			PN_INTERRUPTED=0
-			PN_EVENT_MSG=0
+			PN_EVENT_MESSAGE=0
 			tui_submit_line "$_tie_text"
-			if [ "${PN_EVENT_KILL:-0}" = 1 ] || [ "${PN_EVENT_TERM:-0}" = 1 ]; then
+			if [ "${PN_EVENT_KILL:-0}" = 1 ]; then
+				command -v pn_exit_kill >/dev/null 2>&1 && pn_exit_kill
+				return 9
+			fi
+			if [ "${PN_EVENT_TERM:-0}" = 1 ]; then
+				PN_EVENT_TERM=0
+				PN_INTERRUPTED=0
 				return 9
 			fi
 			return 0
 		fi
-		if [ "${PN_EVENT_STOP:-0}" = 1 ]; then
-			PN_EVENT_STOP=0
+		if [ "${PN_EVENT_INT:-0}" = 1 ]; then
+			PN_EVENT_INT=0
 			PN_INTERRUPTED=0
 			return 0
 		fi
+		if [ "${PN_EVENT_CONT:-0}" = 1 ]; then
+			PN_EVENT_CONT=0
+			PN_INTERRUPTED=0
+			return 0
+		fi
+		if command -v pn_event_poll >/dev/null 2>&1 && pn_event_poll; then
+			continue
+		fi
+		break
 	done
 	return 0
 }

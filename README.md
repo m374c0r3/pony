@@ -187,7 +187,7 @@ Python at runtime.
    ```
 
 9. **Offline deterministic agent development** — script SSE turns with the mock
-   provider, run the hermetic 645-check suite on three shells, and reproduce
+   provider, run the hermetic 673-check suite on three shells, and reproduce
    local benchmark numbers without API calls.
 
    ```sh
@@ -307,27 +307,46 @@ shell `export` form, e.g. `export PONY_PROVIDER='metacore'`; `/vars` (alias
 `/env`) lists all exported PONY_* runtime variables, and `/vars NAME` focuses
 one key (with or without the `PONY_` prefix). Runtime switch reports print only
 changed variables in the same `export PONY_*='value'` format. The banner also
-exports `PONY_SESSION_FILE` (JSONL session output path) and per-session
-`PONY_INPUT_FILE` / `PONY_OUTPUT_FILE` sidecars stored next to the session
-file (`<session>.input` / `<session>.output`; ephemeral runs use `$PN_TMP`).
-`PONY_OUTPUT_FILE` mirrors the latest assistant text. Events are read
-line-by-line from `PONY_INPUT_FILE` during generation and shown in the
-interactive UI:
+exports `PONY_SESSION_FILE` (`<id>.output.jsonl`, the session log) and
+`PONY_INPUT_FILE` (`<id>.input.jsonl`, the input event log). Both live next to
+each other in `$PONY_SESSIONS_DIR` (`~/.pony/sessions` by default); ephemeral
+runs use `$PN_TMP/input.jsonl`. Input events are JSONL objects (no legacy
+plain-text events):
 
-Event names are exact, uppercase, and identifiers-only (no numeric prefixes):
+```jsonl
+{"event":"signal.term"}
+{"event":"signal.stop"}
+{"event":"signal.cont"}
+{"event":"signal.kill"}
+{"event":"signal.int"}
+{"event":"message.created","from":"user","data":"..."}
+```
 
-- `SIGKILL` — stop generation and exit pony immediately
-- `SIGTERM` — gracefully terminate generation/subprocesses and exit
-- `SIGSTOP` — stop generation and return to the prompt
-- `SIGCONT` — inject the normal user message `continue` and continue
-- `MSG <message>` — stop generation, keep the partial assistant output in history, append `<message>` as user input and continue
+- `signal.term` — stop execution gracefully, clean up subprocesses and exit
+- `signal.stop` — stop generation and subprocesses, wait for `signal.cont`
+- `signal.cont` — resume stopped subprocesses and generation
+- `signal.kill` — immediately kill subprocesses and self-terminate (`kill -s 9`)
+- `signal.int` — interrupt generation and return to input
+- `message.created` — new message; `from` is an arbitrary source id and `data`
+  is arbitrary JSON (strings are decoded, objects/arrays/scalars are kept as
+  compact JSON). The partial assistant output is preserved, `data` is appended
+  as user input and generation continues.
 
-Unknown/lowercase lines are ignored. In interactive mode events are polled both
-during generation and while waiting for terminal input (the line editor is
-interrupted and the event is displayed/handled immediately); `MSG`/`SIGCONT`
-received while idle start the corresponding user turn. Polling uses
-`PONY_INPUT_POLL_INTERVAL` (default `1` second) to keep idle CPU overhead
-negligible.
+Unknown/malformed lines are ignored. Polling is incremental and append-only:
+the reader tracks file metadata (size/inode/mtime) plus a byte offset, reads
+only newly appended bytes from the offset, never truncates the input file, and
+consumes one complete event per poll so queued messages are processed
+progressively in order. The default interval is `PONY_INPUT_POLL_INTERVAL=10`
+seconds. During interactive input the line-editor watcher only checks metadata
+versus the consumed offset, so idle typing is never interrupted; it interrupts
+the editor only when unread input bytes actually exist (or SIGUSR1/SIGUSR2
+arrives) and then handles the event immediately.
+
+System signals are handled by the pony process too:
+
+- `SIGUSR1` — stop current generation (if active), reload configuration, then
+  resume generation if it was running
+- `SIGUSR2` — immediately poll `PONY_INPUT_FILE` (bypassing the timer wait)
 
 `PONY_API_KEY` and stored secrets are intentionally
 kept out of the exported environment; API keys are passed to curl via a
@@ -657,7 +676,9 @@ default, matching earlier behavior; lower them if you want tighter limits).
 ## Sessions
 
 Sessions are JSONL files in `$PONY_SESSIONS_DIR`
-(`~/.pony/sessions/<id>.jsonl`; 6-character random `a-z0-9` ids):
+(`~/.pony/sessions/<id>.output.jsonl`; 6-character random `a-z0-9` ids). The
+matching event log is `<id>.input.jsonl`; there is no separate `.output`
+sidecar:
 
 ```jsonl
 {"type":"meta","version":1,"model":"...","provider":"...","cwd":"...","created":"...","title":"...","goal":"...","goal_status":"active","goal_rounds":0,"goal_reason":"","todos":"..."}
@@ -685,7 +706,7 @@ Sessions are JSONL files in `$PONY_SESSIONS_DIR`
 - Export produces `type: "pony-session"` JSON; import accepts any `*-session`
   type (JSON or JSONL), either into a new session or via `--import`.
 - While a session is active, the process writes a pid file
-  `<session>.jsonl.pid` (removed on exit) used by `session_interrupt`.
+  `<id>.output.jsonl.pid` (removed on exit) used by `session_interrupt`.
 
 ## TUI
 
@@ -787,6 +808,9 @@ over both.
 | `PONY_HOME` | `~/.pony` | Unified config/state directory |
 | `PONY_DATA_DIR` | `$PONY_HOME` (`~/.pony`) | Data/sessions directory (merged into `PONY_HOME`) |
 | `PONY_SESSIONS_DIR` | `$PONY_DATA_DIR/sessions` | Sessions |
+| `PONY_SESSION_FILE` | `$PONY_SESSIONS_DIR/<id>.output.jsonl` | Active session log (derived) |
+| `PONY_INPUT_FILE` | `<id>.input.jsonl` (ephemeral `$PN_TMP/input.jsonl`) | JSONL input events (derived) |
+| `PONY_INPUT_POLL_INTERVAL` | `10` | Input poll interval seconds |
 | `PONY_PROVIDER` | `openai` | Provider profile/protocol |
 | `PONY_MODEL` | `gpt-4o-mini` | Model alias |
 | `PONY_VARIANT` | — | Default variant |
@@ -926,17 +950,18 @@ pony --provider mock --mock-dir mock -p "read it"
 OpenAI-compatible SSE server with isolated configurations (12 cold-start and 7
 one-shot runs, medians; no tools are executed). Reference run on Linux 7.3.4
 x86_64, AMD Ryzen AI 9 H 365 (20 threads), 29 GiB RAM, Node v26.13.0
-(2026-12-23), with pony 0.31.7, pi 1.5.2 and opencode v2.5.1:
+(2026-12-24), with pony 0.41.0, pi 1.5.2 and opencode v2.5.1:
 
-| Metric | pony 0.31.7 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.41.0 | pi 1.5.2 | opencode v2.5.1 |
 |---|---|---|---|
 | Runtime | POSIX sh + awk + curl/wget | Node.js | native binary (bundled) |
 | Installed footprint | ~0.7 MB repo (~9k LOC) | ~160 MB npm package | ~1.1 GB npm package (262 MB active Linux binary) |
-| CLI startup (`--version`), median | 8.6 ms | 124.4 ms | 51.1 ms |
-| CLI startup peak RSS | 3.6 MB | 99.3 MB | 83.9 MB |
-| One-shot mock turn, median | 224.4 ms | 204.5 ms | 622.2 ms |
-| One-shot mock turn peak RSS | 15.7 MB | 114.9 MB | 395.6 MB |
+| CLI startup (`--version`), median | 69.5 ms | 900.6 ms | 332.1 ms |
+| CLI startup peak RSS | 6.5 MB | 100.2 MB | 89.7 MB |
+| One-shot mock turn, median | 806.6 ms | 1380.3 ms | 5981.3 ms |
+| One-shot mock turn peak RSS | 31.5 MB | 114.7 MB | 610.9 MB |
 | HTTP requests per turn | 1 | 1 | 1 (`--title` set) |
+| Request bytes | 9724 | 5477 | 20497 |
 
 Commands: `python3 tools/bench.py`. The mock server returns a fixed `OK`
 stream; latency excludes external API/model time. pi runs with `--offline
@@ -955,7 +980,7 @@ busybox sh test/run.sh
 ```
 
 The suite is hermetic (fake `PONY_HOME` with include chain/extensions, isolated
-project/data dirs, mock SSE turns) and currently has **645 checks** covering:
+project/data dirs, mock SSE turns) and currently has **673 checks** covering:
 JSON/SSE parsing, UTF-8 (Cyrillic, `\u` escapes, surrogate pairs, truncation),
 e2e read/write/edit/exec flows, hooks and extension tools, resume and session
 ids, provider/model registry and overrides, AGENTS.md, grep ignore, compaction

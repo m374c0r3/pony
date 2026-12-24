@@ -309,11 +309,46 @@ llm_write_curl_cfg() {
 _llm_wait_done() {
 	_lwd_stop=0
 	while [ ! -f "$PN_TMP/sse.done" ]; do
+		if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "$PN_TMP/sig.usr1" ]; then
+			rm -f "$PN_TMP/sig.usr1" 2>/dev/null || :
+			PN_SIGNAL_USR1=0
+			PN_EVENT_USR1=1
+			PN_INTERRUPTED=1
+			_lwd_stop=1
+			break
+		fi
+		if [ "${PN_SIGNAL_USR2:-0}" = 1 ] || [ -f "$PN_TMP/sig.usr2" ]; then
+			rm -f "$PN_TMP/sig.usr2" 2>/dev/null || :
+			PN_SIGNAL_USR2=0
+			pn_event_poll force || :
+		fi
 		if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
 			_lwd_stop=1
 			break
 		fi
+		if [ "${PN_PAUSED:-0}" = 1 ]; then
+			pn_wait_until_cont
+			if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "$PN_TMP/sig.usr1" ]; then
+				rm -f "$PN_TMP/sig.usr1" 2>/dev/null || :
+				PN_SIGNAL_USR1=0
+				PN_EVENT_USR1=1
+				PN_INTERRUPTED=1
+				_lwd_stop=1
+				break
+			fi
+			if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
+				_lwd_stop=1
+				break
+			fi
+			if [ "${PN_PAUSED:-0}" = 1 ]; then
+				pn_poll_sleep
+				continue
+			fi
+		fi
 		if command -v pn_event_poll >/dev/null 2>&1 && pn_event_poll; then
+			if [ "${PN_PAUSED:-0}" = 1 ]; then
+				pn_wait_until_cont
+			fi
 			if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
 				_lwd_stop=1
 				break
@@ -322,9 +357,12 @@ _llm_wait_done() {
 		if command -v pn_poll_sleep >/dev/null 2>&1; then
 			pn_poll_sleep
 		else
-			sleep 1 2>/dev/null || sleep 1
+			sleep 10 2>/dev/null || sleep 10
 		fi
 	done
+	if [ "${PN_EVENT_USR1:-0}" = 1 ]; then
+		return 131
+	fi
 	if [ "$_lwd_stop" = 1 ]; then
 		return 130
 	fi
@@ -352,11 +390,16 @@ llm_stream_exec() {
 				_lse_prc=$?
 				printf '%s\n' "$_lse_prc" > "$PN_TMP/sse.rc"
 				: > "$PN_TMP/sse.done"
+				kill -USR2 "$$" 2>/dev/null || :
 			) &
 			_lse_ppid=$!
 			_llm_wait_done
 			_lse_rc=$?
-			if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
+			if [ "${PN_PAUSED:-0}" = 1 ]; then
+				pn_children_signal CONT
+				PN_PAUSED=0
+			fi
+			if [ "${PN_INTERRUPTED:-0}" = 1 ] || [ "${PN_EVENT_USR1:-0}" = 1 ]; then
 				if [ "${PN_EVENT_TERM:-0}" = 1 ]; then
 					if command -v pn_kill_tree >/dev/null 2>&1; then
 						pn_kill_tree "$_lse_ppid" TERM 2>/dev/null || :
@@ -365,7 +408,7 @@ llm_stream_exec() {
 						kill "$_lse_ppid" 2>/dev/null || :
 						kill "$_lse_pid" 2>/dev/null || :
 					fi
-				else
+				elif [ "${PN_EVENT_KILL:-0}" = 1 ]; then
 					if command -v pn_kill_tree >/dev/null 2>&1; then
 						pn_kill_tree "$_lse_ppid" KILL 2>/dev/null || :
 						pn_kill_tree "$_lse_pid" KILL 2>/dev/null || :
@@ -373,10 +416,36 @@ llm_stream_exec() {
 						kill -KILL "$_lse_ppid" 2>/dev/null || :
 						kill -KILL "$_lse_pid" 2>/dev/null || :
 					fi
+				else
+					# Stop the producer, then let the parser drain what was already
+					# written before killing it so partial output is not lost.
+					if command -v pn_kill_tree >/dev/null 2>&1; then
+						pn_kill_tree "$_lse_pid" KILL 2>/dev/null || :
+					else
+						kill -KILL "$_lse_pid" 2>/dev/null || :
+					fi
+					_lse_w=0
+					while kill -0 "$_lse_ppid" 2>/dev/null && [ ! -f "$PN_TMP/sse.done" ] && [ "$_lse_w" -lt 40 ]; do
+						sleep 0.05 2>/dev/null || sleep 1
+						_lse_w=$((_lse_w + 1))
+					done
+					if kill -0 "$_lse_ppid" 2>/dev/null && [ ! -f "$PN_TMP/sse.done" ]; then
+						if command -v pn_kill_tree >/dev/null 2>&1; then
+							pn_kill_tree "$_lse_ppid" KILL 2>/dev/null || :
+						else
+							kill -KILL "$_lse_ppid" 2>/dev/null || :
+						fi
+					fi
 				fi
 				wait "$_lse_ppid" 2>/dev/null || :
 				wait "$_lse_pid" 2>/dev/null || :
 				rm -f "$_lse_fifo" "$PN_TMP/sse.done" "$PN_TMP/sse.rc" 2>/dev/null || :
+				if [ "${PN_EVENT_KILL:-0}" = 1 ]; then
+					command -v pn_exit_kill >/dev/null 2>&1 && pn_exit_kill
+				fi
+				if [ "${PN_EVENT_USR1:-0}" = 1 ]; then
+					return 131
+				fi
 				return 130
 			fi
 			if command -v pn_kill_tree >/dev/null 2>&1; then
@@ -395,11 +464,16 @@ llm_stream_exec() {
 		_lse_prc=$?
 		printf '%s\n' "$_lse_prc" > "$PN_TMP/sse.rc"
 		: > "$PN_TMP/sse.done"
+		kill -USR2 "$$" 2>/dev/null || :
 	) &
 	_lse_ppid=$!
 	_llm_wait_done
 	_lse_rc=$?
-	if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
+	if [ "${PN_PAUSED:-0}" = 1 ]; then
+		pn_children_signal CONT
+		PN_PAUSED=0
+	fi
+	if [ "${PN_INTERRUPTED:-0}" = 1 ] || [ "${PN_EVENT_USR1:-0}" = 1 ]; then
 		if [ "${PN_EVENT_TERM:-0}" = 1 ]; then
 			if command -v pn_kill_tree >/dev/null 2>&1; then
 				pn_kill_tree "$_lse_ppid" TERM 2>/dev/null || :
@@ -415,6 +489,12 @@ llm_stream_exec() {
 		fi
 		wait "$_lse_ppid" 2>/dev/null || :
 		rm -f "$PN_TMP/sse.done" "$PN_TMP/sse.rc" 2>/dev/null || :
+		if [ "${PN_EVENT_KILL:-0}" = 1 ]; then
+			command -v pn_exit_kill >/dev/null 2>&1 && pn_exit_kill
+		fi
+		if [ "${PN_EVENT_USR1:-0}" = 1 ]; then
+			return 131
+		fi
 		return 130
 	fi
 	wait "$_lse_ppid" 2>/dev/null || :

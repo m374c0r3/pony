@@ -354,7 +354,7 @@ PONY_MODE=plan;  printf 'plan=[%s]\n' "\$(tui_prompt_text)"
 PONY_MODE=btw;   printf 'btw=[%s]\n' "\$(tui_prompt_text)"
 PONY_MODEL=m PONY_VARIANT=off PONY_MODE=build
 printf 'prompt-var=[%s]\n' "\$(tui_prompt_text)"
-PN_VERSION=9.9.9 PONY_PROVIDER=openai PONY_MODEL=m PONY_VARIANT= PONY_MODE=build PONY_TITLE=Example PONY_SESSION_FILE=/tmp/sess.jsonl PONY_INPUT_FILE=/tmp/inp
+PN_VERSION=9.9.9 PONY_PROVIDER=openai PONY_MODEL=m PONY_VARIANT= PONY_MODE=build PONY_TITLE=Example PONY_SESSION_FILE=/tmp/sess.output.jsonl PONY_INPUT_FILE=/tmp/inp
 PN_C_BLUE=""; PN_C_BOLD=""; PN_C_GREEN=""; PN_C_DIM=""; PN_C_YELLOW=""; PN_C_GRAY=""; PN_C_RESET=""
 tui_banner > "$T/unit-tmp/banner.out" 2>&1
 # color switches: never/off and PONY_NO_COLOR disable ANSI
@@ -448,7 +448,7 @@ assert_contains_fixed "banner: session dir displayed as PONY_SESSION_DIR" "$T/un
 assert_contains_fixed "banner: session displayed as PONY_SESSION" "$T/unit-tmp/banner.out" "export PONY_SESSION='"
 assert_contains_fixed "banner: title displayed as PONY_TITLE" "$T/unit-tmp/banner.out" "export PONY_TITLE='Example'"
 assert_contains "banner: pid displayed as PONY_PID" "$T/unit-tmp/banner.out" "export PONY_PID='[0-9]"
-assert_contains_fixed "banner: session file displayed" "$T/unit-tmp/banner.out" "export PONY_SESSION_FILE='/tmp/sess.jsonl'"
+assert_contains_fixed "banner: session file displayed" "$T/unit-tmp/banner.out" "export PONY_SESSION_FILE='/tmp/sess.output.jsonl'"
 assert_contains_fixed "banner: input file displayed" "$T/unit-tmp/banner.out" "export PONY_INPUT_FILE='/tmp/inp'"
 assert_contains_fixed "/vars: lists PONY_ variables in export format" "$T/unit-tmp/vars-all.out" "export PONY_MODEL='m'"
 assert_contains_fixed "/vars: accepts PONY_ prefixed key" "$T/unit-tmp/vars-key.out" "export PONY_MODEL='m'"
@@ -601,7 +601,7 @@ else
 	ok "interrupt: generation stopped without later chunks"
 fi
 assert_contains "interrupt: interrupted note shown" "$T/int2/out" "interrupted"
-_intersess=$(ls "$T"/int2/data/sessions/*.jsonl 2>/dev/null | head -1)
+_intersess=$(ls "$T"/int2/data/sessions/*.output.jsonl 2>/dev/null | head -1)
 assert_contains_fixed "interrupt: rollback keeps user message" "$_intersess" '"role":"user","content":"hi"'
 if grep -qF '"role":"assistant"' "$_intersess" 2>/dev/null; then
 	ko "interrupt: rollback drops partial assistant"
@@ -610,7 +610,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-section "e2e: external PONY_INPUT_FILE stops generation and becomes user input"
+section "e2e: PONY_INPUT_FILE message.created stops generation and becomes user input"
 mkdir -p "$T/inp/conf" "$T/inp/data/sessions" "$T/inp/proj" "$T/inp/tmp" "$T/inp/bin"
 cat > "$T/inp/conf/pony.conf" <<'EOF'
 PONY_PROVIDER="openai"
@@ -639,14 +639,15 @@ chmod +x "$T/inp/bin/curl"
 (
 	cd "$T/inp/proj" || exit 1
 	exec env PATH="$T/inp/bin:$PATH" PONY_HOME="$T/inp/conf" PONY_DATA_DIR="$T/inp/data" \
-		PONY_SESSIONS_DIR="$T/inp/data/sessions" \
+		PONY_SESSIONS_DIR="$T/inp/data/sessions" PONY_INPUT_POLL_INTERVAL=0.05 \
 		TMPDIR="$T/inp/tmp" $PN_SH "$PN_TEST_SRC/bin/pony" -p "hi"
 ) > "$T/inp/out" 2>&1 &
 _ipid=$!
 _i=0
 while [ ! -f "$T/inp/started" ] && [ "$_i" -lt 100 ]; do sleep 0.05; _i=$((_i + 1)); done
-_inpfile=$(ls "$T"/inp/data/sessions/*.input 2>/dev/null | head -1)
-printf 'MSG NEW-INPUT\n' > "${_inpfile:-$T/inp/input}"
+_inpsess=$(ls "$T"/inp/data/sessions/*.output.jsonl 2>/dev/null | head -1)
+_inpfile=${_inpsess%.output.jsonl}.input.jsonl
+printf '{"event":"message.created","from":"user","data":"NEW-INPUT"}\n' > "${_inpfile:-$T/inp/input.jsonl}"
 wait "$_ipid"; _irc=$?
 assert_eq "input-file: exits 0 after processing input" "0" "$_irc"
 assert_contains "input-file: new input answered" "$T/inp/out" "NEW-ANSWER"
@@ -655,77 +656,385 @@ if grep -qF 'OLD-SECOND' "$T/inp/out"; then
 else
 	ok "input-file: old generation stopped"
 fi
-_inpsess=$(ls "$T"/inp/data/sessions/*.jsonl 2>/dev/null | head -1)
+_inpsess=$(ls "$T"/inp/data/sessions/*.output.jsonl 2>/dev/null | head -1)
 assert_contains_fixed "input-file: content stored as user message" "$_inpsess" '"role":"user","content":"NEW-INPUT"'
 if grep -qF 'OLD-PART' "$_inpsess" 2>/dev/null; then
 	ok "input-file: partial assistant preserved"
 else
 	ko "input-file: partial assistant preserved"
 fi
-_inpbase=${_inpsess%.jsonl}
-if [ -f "$_inpbase.input" ] && [ -f "$_inpbase.output" ]; then
-	ok "session sidecars: input/output live next to session file"
+_inpbase=${_inpsess%.output.jsonl}
+if [ -f "$_inpbase.input.jsonl" ] && [ -f "$_inpbase.output.jsonl" ]; then
+	ok "session files: input/output jsonl live next to each other"
 else
-	ko "session sidecars: input/output live next to session file"
+	ko "session files: input/output jsonl live next to each other"
 fi
-assert_contains_fixed "session sidecars: output mirrors assistant text" "$_inpbase.output" "NEW-ANSWER"
+if [ ! -e "$_inpbase.output" ]; then
+	ok "session files: legacy .output sidecar is not created"
+else
+	ko "session files: legacy .output sidecar is not created"
+fi
 
 # ---------------------------------------------------------------------------
-section "unit: PONY_INPUT_FILE event protocol"
+section "e2e: progressive message.created queue (one event per poll)"
+mkdir -p "$T/prog/conf" "$T/prog/data/sessions" "$T/prog/proj" "$T/prog/tmp" "$T/prog/bin"
+cat > "$T/prog/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="openai"
+PONY_API_BASE="http://prog.invalid/v1"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+EOF
+cat > "$T/prog/bin/curl" <<EOF
+#!/bin/sh
+n=\$(cat "$T/prog/cnt" 2>/dev/null || echo 0); n=\$((n+1)); printf '%s' "\$n" > "$T/prog/cnt"
+if [ "\$n" -eq 1 ]; then
+printf 'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"PROG-OLD"},"finish_reason":null}]}\n'
+: > "$T/prog/started"
+sleep 20
+elif [ "\$n" -eq 2 ]; then
+printf 'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"PROG-PART2"},"finish_reason":null}]}\n'
+sleep 20
+else
+printf 'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"PROG-FINAL"},"finish_reason":"stop"}]}\n'
+printf 'data: [DONE]\n'
+fi
+EOF
+chmod +x "$T/prog/bin/curl"
+(
+	cd "$T/prog/proj" || exit 1
+	exec env PATH="$T/prog/bin:$PATH" PONY_HOME="$T/prog/conf" PONY_DATA_DIR="$T/prog/data" \
+		PONY_SESSIONS_DIR="$T/prog/data/sessions" PONY_INPUT_POLL_INTERVAL=0.05 \
+		TMPDIR="$T/prog/tmp" $PN_SH "$PN_TEST_SRC/bin/pony" -p "hi"
+) > "$T/prog/out" 2>&1 &
+_progpid=$!
+_i=0
+while [ ! -f "$T/prog/started" ] && [ "$_i" -lt 100 ]; do sleep 0.05; _i=$((_i + 1)); done
+_progsess=$(ls "$T"/prog/data/sessions/*.output.jsonl 2>/dev/null | head -1)
+_proginp=${_progsess%.output.jsonl}.input.jsonl
+printf '%s\n%s\n' \
+	'{"event":"message.created","from":"a","data":"PROG-M1"}' \
+	'{"event":"message.created","from":"b","data":"PROG-M2"}' >> "$_proginp"
+wait "$_progpid"; _progrc=$?
+assert_eq "progressive messages: exit 0" "0" "$_progrc"
+assert_contains "progressive messages: final answer reached" "$T/prog/out" "PROG-FINAL"
+assert_contains_fixed "progressive messages: first queued message stored" "$_progsess" '"role":"user","content":"PROG-M1"'
+assert_contains_fixed "progressive messages: second queued message stored" "$_progsess" '"role":"user","content":"PROG-M2"'
+_m1line=$(grep -n '"role":"user","content":"PROG-M1"' "$_progsess" | head -1 | cut -d: -f1)
+_m2line=$(grep -n '"role":"user","content":"PROG-M2"' "$_progsess" | head -1 | cut -d: -f1)
+if [ -n "$_m1line" ] && [ -n "$_m2line" ] && [ "$_m1line" -lt "$_m2line" ]; then
+	ok "progressive messages: queue order preserved"
+else
+	ko "progressive messages: queue order preserved"
+fi
+assert_contains "progressive messages: both passes streamed" "$T/prog/out" "PROG-PART2"
+
+# ---------------------------------------------------------------------------
+section "e2e: signal.kill terminates children and pony with SIGKILL"
+mkdir -p "$T/kill/conf" "$T/kill/data/sessions" "$T/kill/proj" "$T/kill/tmp" "$T/kill/bin"
+cat > "$T/kill/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="openai"
+PONY_API_BASE="http://kill.invalid/v1"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+EOF
+cat > "$T/kill/bin/curl" <<EOF
+#!/bin/sh
+printf '%s\n' "\$\$" > "$T/kill/childpid"
+printf 'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"KILL-PART"},"finish_reason":null}]}\n'
+: > "$T/kill/started"
+sleep 20
+printf 'data: {"choices":[{"index":0,"delta":{"content":"KILL-AFTER"},"finish_reason":"stop"}]}\n'
+printf 'data: [DONE]\n'
+EOF
+chmod +x "$T/kill/bin/curl"
+(
+	cd "$T/kill/proj" || exit 1
+	exec env PATH="$T/kill/bin:$PATH" PONY_HOME="$T/kill/conf" PONY_DATA_DIR="$T/kill/data" \
+		PONY_SESSIONS_DIR="$T/kill/data/sessions" PONY_INPUT_POLL_INTERVAL=0.05 \
+		TMPDIR="$T/kill/tmp" $PN_SH "$PN_TEST_SRC/bin/pony" -p "hi"
+) > "$T/kill/out" 2>&1 &
+_killpid=$!
+_i=0
+while [ ! -f "$T/kill/started" ] && [ "$_i" -lt 100 ]; do sleep 0.05; _i=$((_i + 1)); done
+_killsess=$(ls "$T"/kill/data/sessions/*.output.jsonl 2>/dev/null | head -1)
+_killinp=${_killsess%.output.jsonl}.input.jsonl
+printf '{"event":"signal.kill"}\n' > "$_killinp"
+wait "$_killpid" 2>/dev/null; _killrc=$?
+assert_eq "signal.kill: process exits by SIGKILL (137)" "137" "$_killrc"
+_killcpid=$(cat "$T/kill/childpid" 2>/dev/null)
+if [ -n "$_killcpid" ] && ! kill -0 "$_killcpid" 2>/dev/null; then
+	ok "signal.kill: child subprocess terminated"
+else
+	ko "signal.kill: child subprocess terminated"
+fi
+if [ ! -e "${_killsess}.pid" ]; then
+	ok "signal.kill: session pid file removed"
+else
+	ko "signal.kill: session pid file removed"
+fi
+if grep -qF 'KILL-AFTER' "$T/kill/out"; then
+	ko "signal.kill: later output suppressed"
+else
+	ok "signal.kill: later output suppressed"
+fi
+
+# ---------------------------------------------------------------------------
+section "e2e: signal.stop pauses generation/subprocesses, signal.cont resumes"
+mkdir -p "$T/st/conf" "$T/st/data/sessions" "$T/st/proj" "$T/st/tmp" "$T/st/bin"
+cat > "$T/st/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="openai"
+PONY_API_BASE="http://st.invalid/v1"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+EOF
+cat > "$T/st/bin/curl" <<EOF
+#!/bin/sh
+printf 'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"STOP-PART"},"finish_reason":null}]}\n'
+: > "$T/st/started"
+i=0
+while [ ! -f "$T/st/release" ] && [ "\$i" -lt 200 ]; do sleep 0.05; i=\$((i+1)); done
+printf 'data: {"choices":[{"index":0,"delta":{"content":"STOP-CONT"},"finish_reason":null}]}\n'
+printf 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n'
+printf 'data: [DONE]\n'
+EOF
+chmod +x "$T/st/bin/curl"
+(
+	cd "$T/st/proj" || exit 1
+	exec env PATH="$T/st/bin:$PATH" PONY_HOME="$T/st/conf" PONY_DATA_DIR="$T/st/data" \
+		PONY_SESSIONS_DIR="$T/st/data/sessions" PONY_INPUT_POLL_INTERVAL=0.05 \
+		TMPDIR="$T/st/tmp" $PN_SH "$PN_TEST_SRC/bin/pony" -p "hi"
+) > "$T/st/out" 2>&1 &
+_stpid=$!
+_i=0
+while [ ! -f "$T/st/started" ] && [ "$_i" -lt 100 ]; do sleep 0.05; _i=$((_i + 1)); done
+_stsess=$(ls "$T"/st/data/sessions/*.output.jsonl 2>/dev/null | head -1)
+_stinp=${_stsess%.output.jsonl}.input.jsonl
+printf '{"event":"signal.stop"}\n' > "$_stinp"
+sleep 0.3
+: > "$T/st/release"
+sleep 0.3
+if grep -qF 'STOP-CONT' "$T/st/out"; then
+	ko "signal.stop: subprocess paused until signal.cont"
+else
+	ok "signal.stop: subprocess paused until signal.cont"
+fi
+if kill -0 "$_stpid" 2>/dev/null; then
+	ok "signal.stop: process stays alive while paused"
+else
+	ko "signal.stop: process stays alive while paused"
+fi
+printf '{"event":"signal.cont"}\n' > "$_stinp"
+wait "$_stpid"; _strc=$?
+assert_eq "signal.cont: exits 0 after resumed generation" "0" "$_strc"
+assert_contains "signal.cont: resumed generation completed" "$T/st/out" "STOP-CONT"
+assert_contains "signal.stop: event displayed" "$T/st/out" "event: signal.stop"
+assert_contains "signal.cont: event displayed" "$T/st/out" "event: signal.cont"
+
+# ---------------------------------------------------------------------------
+section "e2e: SIGUSR1 reloads config and resumes generation"
+mkdir -p "$T/usr/conf" "$T/usr/data/sessions" "$T/usr/proj" "$T/usr/tmp" "$T/usr/bin"
+cat > "$T/usr/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="openai"
+PONY_API_BASE="http://usr.invalid/v1"
+PONY_MODEL="before"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+EOF
+cat > "$T/usr/bin/curl" <<EOF
+#!/bin/sh
+n=\$(cat "$T/usr/cnt" 2>/dev/null || echo 0); n=\$((n+1)); printf '%s' "\$n" > "$T/usr/cnt"
+prev=""
+req=""
+for a in "\$@"; do
+	[ "\$prev" = "--data-binary" ] && req=\${a#@}
+	prev=\$a
+done
+[ -n "\$req" ] && cp "\$req" "$T/usr/req\$n.json" 2>/dev/null
+if [ "\$n" -eq 1 ]; then
+printf 'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"BEFORE-PART"},"finish_reason":null}]}\n'
+: > "$T/usr/started"
+sleep 10
+printf 'data: {"choices":[{"index":0,"delta":{"content":"SHOULD-NOT-APPEAR"},"finish_reason":null}]}\n'
+printf 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n'
+printf 'data: [DONE]\n'
+else
+printf 'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"AFTER-USR1"},"finish_reason":null}]}\n'
+printf 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n'
+printf 'data: [DONE]\n'
+fi
+EOF
+chmod +x "$T/usr/bin/curl"
+(
+	cd "$T/usr/proj" || exit 1
+	exec env PATH="$T/usr/bin:$PATH" PONY_HOME="$T/usr/conf" PONY_DATA_DIR="$T/usr/data" \
+		PONY_SESSIONS_DIR="$T/usr/data/sessions" PONY_INPUT_POLL_INTERVAL=0.05 \
+		TMPDIR="$T/usr/tmp" $PN_SH "$PN_TEST_SRC/bin/pony" -p "hi"
+) > "$T/usr/out" 2>&1 &
+_usrpid=$!
+_i=0
+while [ ! -f "$T/usr/started" ] && [ "$_i" -lt 100 ]; do sleep 0.05; _i=$((_i + 1)); done
+cat > "$T/usr/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="openai"
+PONY_API_BASE="http://usr.invalid/v1"
+PONY_MODEL="after"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+EOF
+kill -USR1 "$_usrpid" 2>/dev/null || :
+wait "$_usrpid"; _usrrc=$?
+assert_eq "SIGUSR1: exits 0 after reload+continue" "0" "$_usrrc"
+assert_contains "SIGUSR1: generation continued after reload" "$T/usr/out" "AFTER-USR1"
+assert_contains_fixed "SIGUSR1: reloaded model used for retry" "$T/usr/req2.json" '"model":"after"'
+assert_contains "SIGUSR1: reload note shown" "$T/usr/out" "configuration reloaded"
+
+# ---------------------------------------------------------------------------
+section "e2e: SIGUSR2 immediately polls input events"
+mkdir -p "$T/u2/conf" "$T/u2/data/sessions" "$T/u2/proj" "$T/u2/tmp" "$T/u2/bin"
+cat > "$T/u2/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="openai"
+PONY_API_BASE="http://u2.invalid/v1"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+EOF
+cat > "$T/u2/bin/curl" <<EOF
+#!/bin/sh
+n=\$(cat "$T/u2/cnt" 2>/dev/null || echo 0); n=\$((n+1)); printf '%s' "\$n" > "$T/u2/cnt"
+if [ "\$n" -eq 1 ]; then
+printf 'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"U2-PART"},"finish_reason":null}]}\n'
+: > "$T/u2/started"
+sleep 10
+printf 'data: {"choices":[{"index":0,"delta":{"content":"U2-OLD"},"finish_reason":null}]}\n'
+printf 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n'
+printf 'data: [DONE]\n'
+else
+printf 'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"U2-NEW"},"finish_reason":null}]}\n'
+printf 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n'
+printf 'data: [DONE]\n'
+fi
+EOF
+chmod +x "$T/u2/bin/curl"
+(
+	cd "$T/u2/proj" || exit 1
+	exec env PATH="$T/u2/bin:$PATH" PONY_HOME="$T/u2/conf" PONY_DATA_DIR="$T/u2/data" \
+		PONY_SESSIONS_DIR="$T/u2/data/sessions" PONY_INPUT_POLL_INTERVAL=60 \
+		TMPDIR="$T/u2/tmp" $PN_SH "$PN_TEST_SRC/bin/pony" -p "hi"
+) > "$T/u2/out" 2>&1 &
+_u2pid=$!
+_i=0
+while [ ! -f "$T/u2/started" ] && [ "$_i" -lt 100 ]; do sleep 0.05; _i=$((_i + 1)); done
+_u2sess=$(ls "$T"/u2/data/sessions/*.output.jsonl 2>/dev/null | head -1)
+_u2inp=${_u2sess%.output.jsonl}.input.jsonl
+printf '{"event":"message.created","from":"agent","data":"FROM-USR2"}\n' > "$_u2inp"
+kill -USR2 "$_u2pid" 2>/dev/null || :
+wait "$_u2pid"; _u2rc=$?
+assert_eq "SIGUSR2: exits 0 after immediate event poll" "0" "$_u2rc"
+assert_contains "SIGUSR2: event processed promptly" "$T/u2/out" "U2-NEW"
+assert_contains_fixed "SIGUSR2: message stored from input event" "$_u2sess" '"content":"FROM-USR2"'
+
+# ---------------------------------------------------------------------------
+section "unit: PONY_INPUT_FILE JSONL event protocol"
 mkdir -p "$T/ev/tmp" "$T/ev/out"
 cat > "$T/ev/unit.sh" <<'EOF'
 #!/bin/sh
 . "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"
 PN_TMP="$EV_TMP"
-PONY_INPUT_FILE="$EV_TMP/input"
+PONY_INPUT_FILE="$EV_TMP/input.jsonl"
 tui_note() { printf 'NOTE:%s\n' "$1"; }
-for _ev_line in 'MSG HELLO' 'SIGCONT' 'SIGSTOP' 'SIGKILL' 'SIGTERM' 'MSG NAMED' 'sigkill' '09'; do
-	PN_EVENT_KILL=0; PN_EVENT_TERM=0; PN_EVENT_STOP=0; PN_INPUT_RECEIVED=0; PN_INPUT_TEXT=""; PN_INTERRUPTED=0
+ev_reset() {
+	PN_EVENT_KILL=0; PN_EVENT_TERM=0; PN_EVENT_INT=0; PN_EVENT_MESSAGE=0
+	PN_EVENT_CONT=0; PN_PAUSED=0; PN_INPUT_RECEIVED=0; PN_INPUT_TEXT=""
+	PN_INPUT_FROM=""; PN_INTERRUPTED=0
+}
+for _ev_line in \
+	'{"event":"signal.term"}' \
+	'{"event":"signal.kill"}' \
+	'{"event":"signal.stop"}' \
+	'{"event":"signal.cont"}' \
+	'{"event":"signal.int"}' \
+	'{"event":"message.created","from":"user","data":"HELLO"}' \
+	'{"event":"message.created","from":"agent","data":{"x":1}}' \
+	'{"event":"bogus"}' \
+	'{"event":"SIGKILL"}' \
+	'MSG HELLO'; do
+	ev_reset
 	printf '%s\n' "$_ev_line" > "$PONY_INPUT_FILE"
 	pn_event_poll
-	printf 'EV=[%s]|K=%s|TERM=%s|S=%s|R=%s|I=%s|T=%s|LEFT=[%s]\n' \
-		"$_ev_line" "${PN_EVENT_KILL:-}" "${PN_EVENT_TERM:-}" "${PN_EVENT_STOP:-}" \
-		"${PN_INPUT_RECEIVED:-}" "${PN_INTERRUPTED:-}" "$PN_INPUT_TEXT" "$(cat "$PONY_INPUT_FILE")"
+	printf 'EV=[%s]|K=%s|TERM=%s|INT=%s|MSG=%s|CONT=%s|P=%s|R=%s|I=%s|F=%s|T=%s|LEFT=[%s]\n' \
+		"$_ev_line" "${PN_EVENT_KILL:-}" "${PN_EVENT_TERM:-}" "${PN_EVENT_INT:-}" \
+		"${PN_EVENT_MESSAGE:-}" "${PN_EVENT_CONT:-}" "${PN_PAUSED:-}" \
+		"${PN_INPUT_RECEIVED:-}" "${PN_INTERRUPTED:-}" "$PN_INPUT_FROM" "$PN_INPUT_TEXT" \
+		"$(cat "$PONY_INPUT_FILE")"
 done
+# progressive append: consumed lines are never replayed; only new tail is read
+ev_reset
+printf '{"event":"message.created","from":"a","data":"ONE"}\n' > "$PONY_INPUT_FILE"
+pn_event_poll
+printf 'PROG1=[%s] OFF=[%s] SIZE=[%s]\n' "$PN_INPUT_TEXT" "$(cat "$PN_TMP/input.offset")" "$(wc -c < "$PONY_INPUT_FILE" | tr -d ' ')"
+printf '{"event":"message.created","from":"b","data":"TWO"}\n' >> "$PONY_INPUT_FILE"
+ev_reset
+pn_event_poll
+printf 'PROG2=[%s:%s] OFF=[%s] SIZE=[%s]\n' "$PN_INPUT_FROM" "$PN_INPUT_TEXT" "$(cat "$PN_TMP/input.offset")" "$(wc -c < "$PONY_INPUT_FILE" | tr -d ' ')"
+ev_reset
+pn_event_poll; printf 'PROG_NONE_RC=%s\n' "$?"
 . "$PN_TEST_SRC/lib/tui.sh"
 tui_note() { printf 'NOTE:%s\n' "$1"; }
 tui_submit_line() { printf 'SUBMIT:[%s]\n' "$1"; }
-PN_EVENT_KILL=0; PN_EVENT_TERM=0; PN_EVENT_STOP=0; PN_INPUT_RECEIVED=0; PN_INPUT_TEXT=""; PN_INTERRUPTED=0
-printf 'MSG IDLE-MSG\n' > "$PONY_INPUT_FILE"
+pn_exit_kill() { printf 'EXIT_KILL\n'; }
+ev_reset
+printf '{"event":"message.created","from":"user","data":"IDLE-MSG"}\n' > "$PONY_INPUT_FILE"
 tui_handle_idle_events; printf 'IDLE_MSG_RC=%s\n' "$?"
-PN_EVENT_KILL=0; PN_EVENT_TERM=0; PN_EVENT_STOP=0; PN_INPUT_RECEIVED=0; PN_INPUT_TEXT=""; PN_INTERRUPTED=0
-printf 'SIGKILL\n' > "$PONY_INPUT_FILE"
+ev_reset
+printf '{"event":"signal.kill"}\n' > "$PONY_INPUT_FILE"
 tui_handle_idle_events; printf 'IDLE_KILL_RC=%s\n' "$?"
-PN_EVENT_KILL=0; PN_EVENT_TERM=0; PN_EVENT_STOP=0; PN_INPUT_RECEIVED=0; PN_INPUT_TEXT=""; PN_INTERRUPTED=0
-printf 'SIGTERM\n' > "$PONY_INPUT_FILE"
+ev_reset
+printf '{"event":"signal.term"}\n' > "$PONY_INPUT_FILE"
 tui_handle_idle_events; printf 'IDLE_TERM_RC=%s\n' "$?"
-PN_EVENT_KILL=0; PN_EVENT_TERM=0; PN_EVENT_STOP=0; PN_INPUT_RECEIVED=0; PN_INPUT_TEXT=""; PN_INTERRUPTED=0
-printf 'SIGSTOP\n' > "$PONY_INPUT_FILE"
-tui_handle_idle_events; printf 'IDLE_STOP_RC=%s\n' "$?"
+ev_reset
+printf '{"event":"signal.stop"}\n' > "$PONY_INPUT_FILE"
+tui_handle_idle_events; printf 'IDLE_STOP_RC=%s P=%s\n' "$?" "${PN_PAUSED:-}"
+ev_reset
+printf '{"event":"signal.cont"}\n' > "$PONY_INPUT_FILE"
+tui_handle_idle_events; printf 'IDLE_CONT_RC=%s P=%s\n' "$?" "${PN_PAUSED:-}"
+ev_reset
+printf '{"event":"signal.int"}\n' > "$PONY_INPUT_FILE"
+tui_handle_idle_events; printf 'IDLE_INT_RC=%s\n' "$?"
 EOF
 (
 	cd "$T/ev" || exit 1
 	PN_TEST_SRC="$PN_TEST_SRC" EV_TMP="$T/ev/tmp" EV_OUT="$T/ev/out" \
-		$PN_SH "$T/ev/unit.sh" > "$T/ev/out.txt" 2>&1
+	$PN_SH "$T/ev/unit.sh" > "$T/ev/out.txt" 2>&1
 )
 assert_eq "events: parser exit 0" "0" "$?"
-assert_contains_fixed "events: MSG sets input and stops generation" "$T/ev/out.txt" "EV=[MSG HELLO]|K=0|TERM=0|S=0|R=1|I=1|T=HELLO|LEFT=[]"
-assert_contains_fixed "events: MSG display label" "$T/ev/out.txt" "NOTE:event: MSG HELLO"
-assert_contains_fixed "events: SIGCONT maps to continue" "$T/ev/out.txt" "EV=[SIGCONT]|K=0|TERM=0|S=0|R=1|I=1|T=continue|LEFT=[]"
-assert_contains_fixed "events: SIGCONT display" "$T/ev/out.txt" "NOTE:event: SIGCONT"
-assert_contains_fixed "events: SIGSTOP sets stop" "$T/ev/out.txt" "EV=[SIGSTOP]|K=0|TERM=0|S=1|R=0|I=1|T=|LEFT=[]"
-assert_contains_fixed "events: SIGSTOP display" "$T/ev/out.txt" "NOTE:event: SIGSTOP"
-assert_contains_fixed "events: SIGKILL sets kill" "$T/ev/out.txt" "EV=[SIGKILL]|K=1|TERM=0|S=0|R=0|I=1|T=|LEFT=[]"
-assert_contains_fixed "events: SIGKILL display" "$T/ev/out.txt" "NOTE:event: SIGKILL"
-assert_contains_fixed "events: SIGTERM sets term" "$T/ev/out.txt" "EV=[SIGTERM]|K=0|TERM=1|S=0|R=0|I=1|T=|LEFT=[]"
-assert_contains_fixed "events: SIGTERM display" "$T/ev/out.txt" "NOTE:event: SIGTERM"
-assert_contains_fixed "events: MSG symbolic name supported" "$T/ev/out.txt" "EV=[MSG NAMED]|K=0|TERM=0|S=0|R=1|I=1|T=NAMED|LEFT=[]"
-assert_contains_fixed "events: lowercase event name ignored" "$T/ev/out.txt" "EV=[sigkill]|K=0|TERM=0|S=0|R=0|I=0|T=|LEFT=[]"
-assert_contains_fixed "events: numeric event code ignored" "$T/ev/out.txt" "EV=[09]|K=0|TERM=0|S=0|R=0|I=0|T=|LEFT=[]"
-assert_contains_fixed "events: idle MSG submits message immediately" "$T/ev/out.txt" "SUBMIT:[IDLE-MSG]"
-assert_contains_fixed "events: idle SIGKILL exits loop" "$T/ev/out.txt" "IDLE_KILL_RC=9"
-assert_contains_fixed "events: idle SIGTERM exits loop gracefully" "$T/ev/out.txt" "IDLE_TERM_RC=9"
-assert_contains_fixed "events: idle SIGSTOP stays in prompt" "$T/ev/out.txt" "IDLE_STOP_RC=0"
+assert_contains_fixed "events: signal.term sets term" "$T/ev/out.txt" 'EV=[{"event":"signal.term"}]|K=0|TERM=1|INT=0|MSG=0|CONT=0|P=0|R=0|I=1|F=|T=|LEFT=[{"event":"signal.term"}]'
+assert_contains_fixed "events: signal.term display" "$T/ev/out.txt" "NOTE:event: signal.term"
+assert_contains_fixed "events: signal.kill sets kill" "$T/ev/out.txt" 'EV=[{"event":"signal.kill"}]|K=1|TERM=0|INT=0|MSG=0|CONT=0|P=0|R=0|I=1|F=|T=|LEFT=[{"event":"signal.kill"}]'
+assert_contains_fixed "events: signal.stop pauses" "$T/ev/out.txt" 'EV=[{"event":"signal.stop"}]|K=0|TERM=0|INT=0|MSG=0|CONT=0|P=1|R=0|I=0|F=|T=|LEFT=[{"event":"signal.stop"}]'
+assert_contains_fixed "events: signal.cont resumes" "$T/ev/out.txt" 'EV=[{"event":"signal.cont"}]|K=0|TERM=0|INT=0|MSG=0|CONT=1|P=0|R=0|I=0|F=|T=|LEFT=[{"event":"signal.cont"}]'
+assert_contains_fixed "events: signal.int interrupts" "$T/ev/out.txt" 'EV=[{"event":"signal.int"}]|K=0|TERM=0|INT=1|MSG=0|CONT=0|P=0|R=0|I=1|F=|T=|LEFT=[{"event":"signal.int"}]'
+assert_contains_fixed "events: message.created sets input/from" "$T/ev/out.txt" 'EV=[{"event":"message.created","from":"user","data":"HELLO"}]|K=0|TERM=0|INT=0|MSG=1|CONT=0|P=0|R=1|I=1|F=user|T=HELLO|LEFT=[{"event":"message.created","from":"user","data":"HELLO"}]'
+assert_contains_fixed "events: message.created arbitrary object data" "$T/ev/out.txt" 'F=agent|T={"x":1}|'
+assert_contains_fixed "events: message.created display" "$T/ev/out.txt" "NOTE:event: message.created HELLO"
+assert_contains_fixed "events: unknown JSON event ignored" "$T/ev/out.txt" 'EV=[{"event":"bogus"}]|K=0|TERM=0|INT=0|MSG=0|CONT=0|P=0|R=0|I=0|F=|T=|LEFT=[{"event":"bogus"}]'
+assert_contains_fixed "events: legacy line format ignored" "$T/ev/out.txt" 'EV=[MSG HELLO]|K=0|TERM=0|INT=0|MSG=0|CONT=0|P=0|R=0|I=0|F=|T=|LEFT=[MSG HELLO]'
+assert_contains "events: progressive first append read" "$T/ev/out.txt" "PROG1=\[ONE\]"
+assert_contains_fixed "events: progressive second append reads only new tail" "$T/ev/out.txt" "PROG2=[b:TWO]"
+assert_contains_fixed "events: input file is append-only (not truncated)" "$T/ev/out.txt" "PROG1=[ONE] OFF=[52] SIZE=[52]"
+assert_contains_fixed "events: second append offset grows" "$T/ev/out.txt" "PROG2=[b:TWO] OFF=[104] SIZE=[104]"
+assert_contains_fixed "events: unchanged file yields no event" "$T/ev/out.txt" "PROG_NONE_RC=1"
+assert_contains_fixed "events: idle message.created submits message immediately" "$T/ev/out.txt" "SUBMIT:[IDLE-MSG]"
+assert_contains_fixed "events: idle signal.kill exits via kill helper" "$T/ev/out.txt" "EXIT_KILL"
+assert_contains_fixed "events: idle signal.term exits loop gracefully" "$T/ev/out.txt" "IDLE_TERM_RC=9"
+assert_contains_fixed "events: idle signal.stop stays in prompt paused" "$T/ev/out.txt" "IDLE_STOP_RC=0 P=1"
+assert_contains_fixed "events: idle signal.cont clears pause" "$T/ev/out.txt" "IDLE_CONT_RC=0 P=0"
+assert_contains_fixed "events: idle signal.int stays in prompt" "$T/ev/out.txt" "IDLE_INT_RC=0"
+
+# ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
 section "unit: sse parser (llama.cpp tool_call fragment)"
 
@@ -780,7 +1089,7 @@ assert_contains "e2e: live text streamed" "$T/out-a.txt" "Let me read it."
 assert_contains "e2e: final answer" "$T/out-a.txt" "hello from readme"
 assert_contains "e2e: tool call rendered" "$T/out-a.txt" "read"
 
-_sess=$(ls "$T/data/sessions"/*.jsonl 2>/dev/null | head -1)
+_sess=$(ls "$T/data/sessions"/*.output.jsonl 2>/dev/null | head -1)
 if [ -n "$_sess" ]; then
 	assert_contains "e2e: session header model (include chain)" "$_sess" '"model":"from-include"'
 	assert_contains "e2e: session user msg" "$_sess" '"role":"user","content":"read the readme"'
@@ -804,7 +1113,7 @@ assert_contains "session list: new session preview" "$T/list-new.txt" "read the 
 
 # old session without meta.title: preview derived from first user message,
 # file itself is not rewritten
-_old="$T/data/sessions/old-preview-session.jsonl"
+_old="$T/data/sessions/old-preview-session.output.jsonl"
 printf '%s\n' \
 	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z"}' \
 	'{"role":"user","content":"Привет\nмир — это старый запрос, который должен обрезаться по ширине"}' \
@@ -837,7 +1146,7 @@ run_pony --mock-dir "$T/mock4" -p "скажи привет" \
 	> "$T/out-ru.txt" 2> "$T/err-ru.txt"
 assert_eq "e2e utf8: exit 0" "0" "$?"
 assert_contains "e2e utf8: streamed cyrillic" "$T/out-ru.txt" "Привет, мир!"
-_rusess=$(grep -l 'скажи привет' "$T"/data/sessions/*.jsonl | head -1)
+_rusess=$(grep -l 'скажи привет' "$T"/data/sessions/*.output.jsonl | head -1)
 assert_contains "e2e utf8: session keeps cyrillic text" "$_rusess" '"content":"скажи привет"'
 assert_contains "e2e utf8: session keeps cyrillic answer" "$_rusess" '"content":"Привет, мир!"'
 
@@ -857,7 +1166,7 @@ else
 	ko "truncated stream: non-zero exit"
 fi
 assert_contains "truncated stream: reason reported" "$T/err-trunc.txt" "without finish_reason"
-_tsess=$(grep -l 'trunc test' "$T"/data/sessions/*.jsonl | head -1)
+_tsess=$(grep -l 'trunc test' "$T"/data/sessions/*.output.jsonl | head -1)
 if grep -q 'PARTIAL-ANSWER' "$_tsess" 2>/dev/null; then
 	ko "truncated stream: partial assistant rolled back"
 else
@@ -881,8 +1190,8 @@ assert_contains "e2e2: hook log edit" "$T/data/tool-calls.log" "edit"
 section "e2e: resume"
 
 run_pony -p "another question" > "$T/out-c.txt" 2>/dev/null
-_sid=$(grep -l 'check clock and edit readme' "$T"/data/sessions/*.jsonl | head -1)
-_sid=$(basename "$_sid" .jsonl)
+_sid=$(grep -l 'check clock and edit readme' "$T"/data/sessions/*.output.jsonl | head -1)
+_sid=$(basename "$_sid" .output.jsonl)
 (
 	cd "$T/proj" || exit 1
 	PONY_HOME="$T/confhome" \
@@ -892,8 +1201,8 @@ _sid=$(basename "$_sid" .jsonl)
 		--mock-dir "$T/mock2" > "$T/out-d.txt" 2>&1
 )
 assert_eq "resume: exit 0" "0" "$?"
-assert_contains "resume: old msgs kept" "$T/data/sessions/$_sid.jsonl" "check clock and edit readme"
-assert_contains "resume: new msg appended" "$T/data/sessions/$_sid.jsonl" '"role":"user","content":"continued"'
+assert_contains "resume: old msgs kept" "$T/data/sessions/$_sid.output.jsonl" "check clock and edit readme"
+assert_contains "resume: new msg appended" "$T/data/sessions/$_sid.output.jsonl" '"role":"user","content":"continued"'
 
 # session id validation: path traversal, missing, ambiguous prefix
 run_pony -s "../etc" -p "bad" > "$T/out-sbad.txt" 2> "$T/err-sbad.txt"
@@ -905,8 +1214,8 @@ if [ "$?" -ne 0 ]; then ok "resume missing: non-zero exit"; else ko "resume miss
 assert_contains "resume missing: reason" "$T/err-smiss.txt" "session not found"
 
 printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z"}' \
-	> "$T/data/sessions/dup-aaa.jsonl"
-cp "$T/data/sessions/dup-aaa.jsonl" "$T/data/sessions/dup-bbb.jsonl"
+	> "$T/data/sessions/dup-aaa.output.jsonl"
+cp "$T/data/sessions/dup-aaa.output.jsonl" "$T/data/sessions/dup-bbb.output.jsonl"
 run_pony -s dup -p "bad" > "$T/out-samb.txt" 2> "$T/err-samb.txt"
 if [ "$?" -ne 0 ]; then ok "resume ambiguous: non-zero exit"; else ko "resume ambiguous: non-zero exit"; fi
 assert_contains "resume ambiguous: reason" "$T/err-samb.txt" "ambiguous session id"
@@ -974,7 +1283,7 @@ if grep -qF 'AGENTS-MARKER-42' "$_req" 2>/dev/null; then
 else
 	ko "AGENTS.md injected into system prompt"
 fi
-_rsess=$(ls -t "$T/data/sessions"/*.jsonl 2>/dev/null | head -1)
+_rsess=$(ls -t "$T/data/sessions"/*.output.jsonl 2>/dev/null | head -1)
 assert_contains "session keeps model alias" "$_rsess" '"model":"m_alias"'
 rm -f "$T/proj/AGENTS.md"
 
@@ -1010,7 +1319,7 @@ mkdir -p "$T/ktmp2"
 		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/mock" \
 		-p "env override test" > "$T/out-env.txt" 2>&1
 )
-_esess=$(ls -t "$T/data-env/sessions"/*.jsonl 2>/dev/null | head -1)
+_esess=$(ls -t "$T/data-env/sessions"/*.output.jsonl 2>/dev/null | head -1)
 assert_contains "env override: model wins over config" "$_esess" '"model":"env-model"'
 _reqenv=$(ls -t "$T"/ktmp2/pony.*/req.json 2>/dev/null | head -1)
 if grep -qF '"model":"env-model"' "$_reqenv" 2>/dev/null; then
@@ -1349,7 +1658,7 @@ data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"FINAL-ANSWER
 data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
 data: [DONE]
 SSE
-_csess="$T/comp/data/sessions/pre.jsonl"
+_csess="$T/comp/data/sessions/pre.output.jsonl"
 printf '%s\n' '{"type":"meta","version":1,"model":"tiny","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z"}' > "$_csess"
 _cbig=""
 _i=0
@@ -1420,7 +1729,7 @@ else
 fi
 EOF
 chmod +x "$T/cstream/bin/curl"
-_cssess="$T/cstream/data/sessions/pre.jsonl"
+_cssess="$T/cstream/data/sessions/pre.output.jsonl"
 printf '%s\n' '{"type":"meta","version":1,"model":"cs","provider":"csp","cwd":"/tmp","created":"2026-01-01T00:00:00Z"}' > "$_cssess"
 _csbig=""
 _i=0
@@ -1493,7 +1802,7 @@ _pt1=$(date +%s%3N)
 _pt_ms=$((_pt1 - _pt0))
 assert_eq "parallel: exit 0" "0" "$_pt_rc"
 assert_contains "parallel: final answer" "$T/par/out.txt" "PAR-DONE"
-_psess=$(ls "$T"/par/data/sessions/*.jsonl 2>/dev/null | head -1)
+_psess=$(ls "$T"/par/data/sessions/*.output.jsonl 2>/dev/null | head -1)
 assert_contains_fixed "parallel: first tool result" "$_psess" '"tool_call_id":"p1","content":"PAR-A-OK"'
 assert_contains_fixed "parallel: second tool result" "$_psess" '"tool_call_id":"p2","content":"PAR-B-OK"'
 _p1ln=$(grep -n '"tool_call_id":"p1"' "$_psess" 2>/dev/null | head -1 | cut -d: -f1)
@@ -1553,7 +1862,7 @@ SSE
 )
 assert_eq "internal: exit 0" "0" "$?"
 assert_contains "internal: turn continues after commands" "$T/int/out.txt" "INTERNAL-OK"
-_isess=$(ls "$T"/int/data/sessions/*.jsonl 2>/dev/null | head -1)
+_isess=$(ls "$T"/int/data/sessions/*.output.jsonl 2>/dev/null | head -1)
 assert_contains_fixed "internal: variant applied in main shell" "$_isess" "\"tool_call_id\":\"i1\",\"content\":\"export PONY_VARIANT='high'"
 assert_contains "internal: reload result" "$_isess" '"tool_call_id":"i2","content":"reloaded: models=2'
 assert_contains_fixed "internal: model switch persisted" "$_isess" "\"tool_call_id\":\"i3\",\"content\":\"export PONY_MODEL='m2'"
@@ -1604,7 +1913,7 @@ assert_contains "internal compact: summary displayed" "$T/ic/out.txt" "DEFERRED-
 _icsum_n=$(grep -o 'DEFERRED-SUMMARY' "$T/ic/out.txt" 2>/dev/null | wc -l | tr -d ' ')
 assert_eq "internal compact: summary streamed once" "1" "$_icsum_n"
 assert_contains "internal compact: turn continues" "$T/ic/out.txt" "AFTER-COMPACT"
-_icsess=$(ls "$T"/ic/data/sessions/*.jsonl 2>/dev/null | head -1)
+_icsess=$(ls "$T"/ic/data/sessions/*.output.jsonl 2>/dev/null | head -1)
 assert_contains_fixed "internal compact: queued result" "$_icsess" '"tool_call_id":"cc","content":"compaction queued"'
 assert_contains "internal compact: summary stored" "$_icsess" "DEFERRED-SUMMARY"
 assert_contains "internal compact: final stored" "$_icsess" "AFTER-COMPACT"
@@ -1640,7 +1949,7 @@ ft_run -p "original prompt" > "$T/ft/out-orig.txt" 2>&1
 assert_eq "ft: initial session" "0" "$?"
 ft_run --list-sessions > "$T/ft/list1.txt" 2>&1
 assert_contains "ft: preview from first prompt" "$T/ft/list1.txt" "original prompt"
-_ftname=$(ls -1t "$T/ft/data/sessions"/*.jsonl | head -1 | sed 's#.*/##; s/\.jsonl$//')
+_ftname=$(ls -1t "$T/ft/data/sessions"/*.output.jsonl | head -1 | sed 's#.*/##; s/\.output\.jsonl$//')
 
 ft_run -s "$_ftname" --rename "Custom Title" < /dev/null > "$T/ft/out-ren.txt" 2>&1
 assert_eq "ft: rename exit 0" "0" "$?"
@@ -1652,7 +1961,7 @@ ft_run --list-sessions > "$T/ft/list-ren2.txt" 2>&1
 assert_contains "ft: reset title falls back to first prompt" "$T/ft/list-ren2.txt" "original prompt"
 
 # old session without title: explicit rename adds meta.title
-_oldsess="$T/ft/data/sessions/old-norename.jsonl"
+_oldsess="$T/ft/data/sessions/old-norename.output.jsonl"
 printf '%s\n' \
 	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z"}' \
 	'{"role":"user","content":"old session question"}' > "$_oldsess"
@@ -1671,18 +1980,18 @@ assert_contains_fixed "ft: sanitized export redacts cwd" "$T/ft/export-s.json" '
 ft_run --import "$T/ft/export.json" --directory "$T/ft/imported-dir" > "$T/ft/import.out" 2>&1
 assert_eq "ft: import exit 0" "0" "$?"
 assert_contains "ft: import reports session name" "$T/ft/import.out" "imported session:"
-if grep -qF '"cwd":"'"$T/ft/imported-dir"'"' "$T"/ft/data/sessions/*.jsonl 2>/dev/null; then
+if grep -qF '"cwd":"'"$T/ft/imported-dir"'"' "$T"/ft/data/sessions/*.output.jsonl 2>/dev/null; then
 	ok "ft: import applies --directory as cwd"
 else
 	ko "ft: import applies --directory as cwd"
 fi
 _impn=$(sed -n 's/^imported session: //p' "$T/ft/import.out" | head -1)
-if [ -n "$_impn" ] && [ -f "$T/ft/data/sessions/$_impn.jsonl" ]; then
+if [ -n "$_impn" ] && [ -f "$T/ft/data/sessions/$_impn.output.jsonl" ]; then
 	case "$_impn" in
 		[0-9a-z][0-9a-z][0-9a-z][0-9a-z][0-9a-z][0-9a-z]) ok "ft: imported session name is 6 chars a-z0-9" ;;
 		*) ko "ft: imported session name is 6 chars a-z0-9 ($_impn)" ;;
 	esac
-	_msgs=$(grep -c '"role"' "$T/ft/data/sessions/$_impn.jsonl")
+	_msgs=$(grep -c '"role"' "$T/ft/data/sessions/$_impn.output.jsonl")
 	assert_eq "ft: imported session keeps messages" "2" "$_msgs"
 	ft_run --list-sessions > "$T/ft/list-imp.txt" 2>&1
 	assert_contains "ft: imported session preview" "$T/ft/list-imp.txt" "original prompt"
@@ -1721,8 +2030,8 @@ cat > "$T/ft/pretty.json" <<'EOF'
 EOF
 ft_run --import "$T/ft/pretty.json" > "$T/ft/import-pretty.out" 2>&1
 _imp_pretty=$(sed -n 's/^imported session: //p' "$T/ft/import-pretty.out" | head -1)
-if [ -n "$_imp_pretty" ] && [ -f "$T/ft/data/sessions/$_imp_pretty.jsonl" ] && \
-	[ "$(wc -l < "$T/ft/data/sessions/$_imp_pretty.jsonl" | tr -d ' ')" = "2" ]; then
+if [ -n "$_imp_pretty" ] && [ -f "$T/ft/data/sessions/$_imp_pretty.output.jsonl" ] && \
+	[ "$(wc -l < "$T/ft/data/sessions/$_imp_pretty.output.jsonl" | tr -d ' ')" = "2" ]; then
 	ok "ft: pretty JSON import produces 2 JSONL lines"
 else
 	ko "ft: pretty JSON import produces 2 JSONL lines"
@@ -1774,7 +2083,7 @@ NEXT:"
 assert_eq "goal: exit 0" "0" "$?"
 assert_contains "goal: rounds rendered" "$T/goal/out.txt" "goal round 2/5"
 assert_contains "goal: achieved note" "$T/goal/out.txt" "goal achieved"
-_gsess=$(ls "$T"/goal/data/sessions/*.jsonl 2>/dev/null | head -1)
+_gsess=$(ls "$T"/goal/data/sessions/*.output.jsonl 2>/dev/null | head -1)
 assert_contains "goal: status achieved in meta" "$_gsess" '"goal_status":"achieved"'
 assert_contains "goal: rounds persisted" "$_gsess" '"goal_rounds":2'
 assert_contains "goal: objective persisted" "$_gsess" '"goal":"fix all tests"'
@@ -1802,7 +2111,7 @@ NEXT: more"
 		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/goalmax/mock" \
 		--goal "endless goal" > "$T/goalmax/out.txt" 2>&1
 )
-_maxsess=$(ls "$T"/goalmax/data/sessions/*.jsonl 2>/dev/null | head -1)
+_maxsess=$(ls "$T"/goalmax/data/sessions/*.output.jsonl 2>/dev/null | head -1)
 assert_contains "goal: max rounds pauses" "$_maxsess" '"goal_status":"paused"'
 assert_contains_fixed "goal: max rounds reason" "$_maxsess" 'max rounds (1) reached'
 
@@ -1829,7 +2138,7 @@ btw_run() {
 	)
 }
 btw_run -p "context question" > "$T/btw/out0.txt" 2>&1
-_bsess=$(ls "$T"/btw/data/sessions/*.jsonl 2>/dev/null | head -1)
+_bsess=$(ls "$T"/btw/data/sessions/*.output.jsonl 2>/dev/null | head -1)
 _bbefore=$(sha256sum "$_bsess" 2>/dev/null)
 btw_run -s latest --btw "what is this?" > "$T/btw/out.txt" 2>&1
 assert_eq "btw: exit 0" "0" "$?"
@@ -1854,7 +2163,7 @@ assert_eq "btw: session message count unchanged" "2" "$_bn"
 )
 assert_eq "btw: --btw without session exits 0" "0" "$?"
 assert_contains "btw: --btw without session answers" "$T/btw/out-nosess.txt" "SIDE-ANSWER"
-if ls "$T/btw/data-nosess/sessions"/*.jsonl >/dev/null 2>&1; then
+if ls "$T/btw/data-nosess/sessions"/*.output.jsonl >/dev/null 2>&1; then
 	ko "btw: --btw without session creates no session file"
 else
 	ok "btw: --btw without session creates no session file"
@@ -1876,7 +2185,7 @@ tui_note() { :; }
 PONY_SESSIONS_DIR="$T/unit-tmp/gsessions"
 mkdir -p "\$PONY_SESSIONS_DIR"
 PN_SESSION_NAME=gt
-PN_SESSION_FILE="\$PONY_SESSIONS_DIR/gt.jsonl"
+PN_SESSION_FILE="\$PONY_SESSIONS_DIR/gt.output.jsonl"
 printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z","title":""}' > "\$PN_SESSION_FILE"
 goal_load
 goal_set "test objective"
@@ -1890,7 +2199,7 @@ $PN_SH "$T/unit-tmp/goal-test.sh" > "$T/unit-tmp/goal-test.out" 2>&1
 assert_contains_fixed "goal api: goal persisted while paused" "$T/unit-tmp/goal-paused.jsonl" '"goal":"test objective"'
 assert_contains_fixed "goal api: pause persisted in meta" "$T/unit-tmp/goal-paused.jsonl" '"goal_status":"paused"'
 assert_contains "goal api: pause status shown" "$T/unit-tmp/goal-test.out" "status: paused"
-assert_contains_fixed "goal api: clear empties meta goal" "$T/unit-tmp/gsessions/gt.jsonl" '"goal":""'
+assert_contains_fixed "goal api: clear empties meta goal" "$T/unit-tmp/gsessions/gt.output.jsonl" '"goal":""'
 assert_contains "goal api: clear shows none" "$T/unit-tmp/goal-test.out" "goal: none"
 
 # ---------------------------------------------------------------------------
@@ -1945,7 +2254,7 @@ fi
 		-p "quiet env" > "$T/quiet/out-env.txt" 2>&1
 )
 assert_eq "quiet: PONY_QUIET=1 works" "FINAL-ONLY" "$(cat "$T/quiet/out-env.txt")"
-_qnames=$(ls "$T/quiet/data/sessions"/*.jsonl 2>/dev/null | sed 's#.*/##; s/\.jsonl$//')
+_qnames=$(ls "$T/quiet/data/sessions"/*.output.jsonl 2>/dev/null | sed 's#.*/##; s/\.output\.jsonl$//')
 assert_eq "session name: number of sessions" "2" "$(printf '%s\n' "$_qnames" | grep -c .)"
 _qbad=0
 for _qn in $_qnames; do
@@ -1975,7 +2284,7 @@ printf '%s\n' \
 	'{"role":"user","content":"OLDEST-MESSAGE"}' \
 	'{"role":"assistant","content":"SECOND-MESSAGE"}' \
 	'{"role":"user","content":"THIRD-MESSAGE"}' \
-	'{"role":"assistant","content":"LATEST-MESSAGE"}' > "$T/res/data/sessions/123456.jsonl"
+	'{"role":"assistant","content":"LATEST-MESSAGE"}' > "$T/res/data/sessions/123456.output.jsonl"
 (
 	cd "$T/res/proj" || exit 1
 	PONY_RESUME_TAIL=2 PONY_HOME="$T/res/conf" \
@@ -2016,7 +2325,7 @@ mkdir -p "$T/execbench/proj"
 _ex_rc=$?
 assert_eq "--exec: exit code propagated" "7" "$_ex_rc"
 assert_eq "--exec: command output printed" "EXEC-OK" "$(cat "$T/execbench/out.txt")"
-if [ -e "$T/execbench/data/sessions" ] && [ -n "$(ls "$T/execbench/data/sessions"/*.jsonl 2>/dev/null)" ]; then
+if [ -e "$T/execbench/data/sessions" ] && [ -n "$(ls "$T/execbench/data/sessions"/*.output.jsonl 2>/dev/null)" ]; then
 	ko "--exec: no session created"
 else
 	ok "--exec: no session created"
@@ -2034,12 +2343,12 @@ mkdir -p "$T/nosession/proj"
 )
 assert_eq "--no-session: exit 0" "0" "$?"
 assert_contains "--no-session: answer printed" "$T/nosession/out.txt" "NEXT-ANSWER"
-if [ -e "$T/nosession/data/sessions" ] && [ -n "$(ls "$T/nosession/data/sessions"/*.jsonl 2>/dev/null)" ]; then
+if [ -e "$T/nosession/data/sessions" ] && [ -n "$(ls "$T/nosession/data/sessions"/*.output.jsonl 2>/dev/null)" ]; then
 	ko "--no-session: no session file created"
 else
 	ok "--no-session: no session file created"
 fi
-_before_ns=$(sha256sum "$T/res/data/sessions/123456.jsonl" | awk '{print $1}')
+_before_ns=$(sha256sum "$T/res/data/sessions/123456.output.jsonl" | awk '{print $1}')
 (
 	cd "$T/res/proj" || exit 1
 	PONY_HOME="$T/res/conf" PONY_DATA_DIR="$T/res/data" \
@@ -2048,7 +2357,7 @@ _before_ns=$(sha256sum "$T/res/data/sessions/123456.jsonl" | awk '{print $1}')
 		--mock-dir "$T/res/mock" -p "ephemeral resume" \
 		> "$T/nosession/out-s.txt" 2>&1
 )
-_after_ns=$(sha256sum "$T/res/data/sessions/123456.jsonl" | awk '{print $1}')
+_after_ns=$(sha256sum "$T/res/data/sessions/123456.output.jsonl" | awk '{print $1}')
 if [ "$_before_ns" = "$_after_ns" ]; then
 	ok "--no-session -s: existing session unchanged"
 else
@@ -2070,7 +2379,7 @@ export PN_AWK PN_TMP
 compact_reset() { :; }
 PONY_SESSIONS_DIR="$T/unit-tmp/rfsess"
 PN_SESSION_NAME=777777
-PN_SESSION_FILE="\$PONY_SESSIONS_DIR/777777.jsonl"
+PN_SESSION_FILE="\$PONY_SESSIONS_DIR/777777.output.jsonl"
 printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z","title":"rf"}' > "\$PN_SESSION_FILE"
 tail -n +2 "\$PN_SESSION_FILE" > "\$PN_TMP/messages.jsonl"
 printf '%s\n' '{"role":"user","content":"REMOTE-NEW-MSG"}' >> "\$PN_SESSION_FILE"
@@ -2091,7 +2400,7 @@ PONY_SKILLS="off"
 EOF
 printf '%s\n' \
 	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z","title":"follow"}' \
-	'{"role":"user","content":"INITIAL-FOLLOW"}' > "$T/follow/data/sessions/555555.jsonl"
+	'{"role":"user","content":"INITIAL-FOLLOW"}' > "$T/follow/data/sessions/555555.output.jsonl"
 (
 	cd "$T/follow/proj" || exit 1
 	PONY_FOLLOW_INTERVAL=0.05 PONY_HOME="$T/follow/conf" \
@@ -2112,7 +2421,7 @@ if grep -q 'INITIAL-FOLLOW' "$T/follow/out.txt" 2>/dev/null; then
 else
 	ko "follow: initial recent history shown"
 fi
-printf '%s\n' '{"role":"assistant","content":"REMOTE-FOLLOW-MSG"}' >> "$T/follow/data/sessions/555555.jsonl"
+printf '%s\n' '{"role":"assistant","content":"REMOTE-FOLLOW-MSG"}' >> "$T/follow/data/sessions/555555.output.jsonl"
 _i=0
 while [ "$_i" -lt 100 ]; do
 	grep -q 'REMOTE-FOLLOW-MSG' "$T/follow/out.txt" 2>/dev/null && break
@@ -2159,7 +2468,7 @@ cat > "$T/follow-unit/rewrite.sh" <<'EOF'
 PN_AWK="$PN_TEST_SRC/lib/awk"; PN_TMP="$T/follow-unit/tmp"
 PONY_SESSIONS_DIR="$T/follow-unit/sessions"
 PN_SESSION_NAME=666666
-PN_SESSION_FILE="$PONY_SESSIONS_DIR/666666.jsonl"
+PN_SESSION_FILE="$PONY_SESSIONS_DIR/666666.output.jsonl"
 export PN_AWK PN_TMP PONY_SESSIONS_DIR
 . "$PN_TEST_SRC/lib/session.sh"
 compact_reset() { :; }
@@ -2192,12 +2501,12 @@ EOF
 printf '%s\n' \
 	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/slist/fakehome/proj"'","created":"2026-01-02T03:04:05Z","title":"second"}' \
 	'{"role":"user","content":"q1"}' \
-	'{"role":"assistant","content":"a1"}' > "$T/slist/data/sessions/aaa111.jsonl"
+	'{"role":"assistant","content":"a1"}' > "$T/slist/data/sessions/aaa111.output.jsonl"
 printf '%s\n' \
 	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z","title":"first"}' \
-	'{"role":"user","content":"q0"}' > "$T/slist/data/sessions/bbb222.jsonl"
-TZ=UTC touch -t 202601010000 "$T/slist/data/sessions/bbb222.jsonl"
-TZ=UTC touch -t 202601020000 "$T/slist/data/sessions/aaa111.jsonl"
+	'{"role":"user","content":"q0"}' > "$T/slist/data/sessions/bbb222.output.jsonl"
+TZ=UTC touch -t 202601010000 "$T/slist/data/sessions/bbb222.output.jsonl"
+TZ=UTC touch -t 202601020000 "$T/slist/data/sessions/aaa111.output.jsonl"
 (
 	cd "$T/slist/proj" || exit 1
 	HOME="$T/slist/fakehome" PONY_HOME="$T/slist/conf" \
@@ -2223,7 +2532,7 @@ fi
 		> "$T/slist/rename.txt" 2>&1
 )
 assert_contains "session list: -s 2 targets second (oldest) session" \
-	"$T/slist/data/sessions/bbb222.jsonl" '"title":"By Index"'
+	"$T/slist/data/sessions/bbb222.output.jsonl" '"title":"By Index"'
 # resume switches to the launch directory from meta.cwd
 mkdir -p "$T/slist/launch" "$T/slist/run" "$T/slist/mock"
 cat > "$T/slist/mock/001.sse" <<'SSE'
@@ -2237,7 +2546,7 @@ data: [DONE]
 SSE
 printf '%s\n' \
 	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/slist/launch"'","created":"2026-01-03T00:00:00Z","title":"launch dir"}' \
-	'{"role":"user","content":"old"}' > "$T/slist/data/sessions/ccc333.jsonl"
+	'{"role":"user","content":"old"}' > "$T/slist/data/sessions/ccc333.output.jsonl"
 (
 	cd "$T/slist/run" || exit 1
 	HOME="$T/slist/fakehome" PONY_HOME="$T/slist/conf" \
@@ -2248,17 +2557,17 @@ printf '%s\n' \
 		> "$T/slist/chdir.txt" 2>&1
 )
 assert_contains_fixed "resume: switches to session launch directory" \
-	"$T/slist/data/sessions/ccc333.jsonl" "\"content\":\"$T/slist/launch"
-TZ=UTC touch -t 202601010000 "$T/slist/data/sessions/bbb222.jsonl"
-TZ=UTC touch -t 202601020000 "$T/slist/data/sessions/aaa111.jsonl"
-TZ=UTC touch -t 202601030000 "$T/slist/data/sessions/ccc333.jsonl"
+	"$T/slist/data/sessions/ccc333.output.jsonl" "\"content\":\"$T/slist/launch"
+TZ=UTC touch -t 202601010000 "$T/slist/data/sessions/bbb222.output.jsonl"
+TZ=UTC touch -t 202601020000 "$T/slist/data/sessions/aaa111.output.jsonl"
+TZ=UTC touch -t 202601030000 "$T/slist/data/sessions/ccc333.output.jsonl"
 
 # /ls / --list-sessions show only sessions started in the current directory;
 # /lsa / --list-sessions-all show every session (same global indices)
 printf '%s\n' \
 	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/slist/proj"'","created":"2026-01-04T00:00:00Z","title":"here"}' \
-	'{"role":"user","content":"current dir"}' > "$T/slist/data/sessions/ddd444.jsonl"
-TZ=UTC touch -t 202601040000 "$T/slist/data/sessions/ddd444.jsonl"
+	'{"role":"user","content":"current dir"}' > "$T/slist/data/sessions/ddd444.output.jsonl"
+TZ=UTC touch -t 202601040000 "$T/slist/data/sessions/ddd444.output.jsonl"
 (
 	cd "$T/slist/proj" || exit 1
 	HOME="$T/slist/fakehome" PONY_HOME="$T/slist/conf" \
@@ -2477,11 +2786,11 @@ EOF
 for _dn in aaa111 bbb222 ccc333; do
 	printf '%s\n' \
 		'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/del/proj"'","created":"2026-01-01T00:00:00Z","title":"'"$_dn"'"}' \
-		'{"role":"user","content":"hi"}' > "$T/del/data/sessions/$_dn.jsonl"
+		'{"role":"user","content":"hi"}' > "$T/del/data/sessions/$_dn.output.jsonl"
 done
-TZ=UTC touch -t 202601010000 "$T/del/data/sessions/aaa111.jsonl"
-TZ=UTC touch -t 202601020000 "$T/del/data/sessions/bbb222.jsonl"
-TZ=UTC touch -t 202601030000 "$T/del/data/sessions/ccc333.jsonl"
+TZ=UTC touch -t 202601010000 "$T/del/data/sessions/aaa111.output.jsonl"
+TZ=UTC touch -t 202601020000 "$T/del/data/sessions/bbb222.output.jsonl"
+TZ=UTC touch -t 202601030000 "$T/del/data/sessions/ccc333.output.jsonl"
 del_run() {
 	(
 		cd "$T/del/proj" || exit 1
@@ -2493,12 +2802,12 @@ del_run() {
 del_run --delete-session bbb222 > "$T/del/out1.txt" 2>&1
 assert_eq "delete: exit 0" "0" "$?"
 assert_contains_fixed "delete: reports deleted session" "$T/del/out1.txt" "deleted session: bbb222"
-if [ ! -e "$T/del/data/sessions/bbb222.jsonl" ]; then
+if [ ! -e "$T/del/data/sessions/bbb222.output.jsonl" ]; then
 	ok "delete: exact id file removed"
 else
 	ko "delete: exact id file removed"
 fi
-if [ -f "$T/del/data/sessions/aaa111.jsonl" ] && [ -f "$T/del/data/sessions/ccc333.jsonl" ]; then
+if [ -f "$T/del/data/sessions/aaa111.output.jsonl" ] && [ -f "$T/del/data/sessions/ccc333.output.jsonl" ]; then
 	ok "delete: other sessions kept"
 else
 	ko "delete: other sessions kept"
@@ -2515,7 +2824,7 @@ else
 fi
 printf '%s\n' \
 	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/del/proj"'","created":"2026-01-04T00:00:00Z","title":"latest"}' \
-	'{"role":"user","content":"hi"}' > "$T/del/data/sessions/ddd444.jsonl"
+	'{"role":"user","content":"hi"}' > "$T/del/data/sessions/ddd444.output.jsonl"
 del_run --delete-session latest > "$T/del/out5.txt" 2>&1
 assert_contains_fixed "delete: latest works" "$T/del/out5.txt" "deleted session: ddd444"
 
@@ -2573,7 +2882,7 @@ export PN_AWK PN_TMP PONY_HOME PONY_DATA_DIR PONY_SESSIONS_DIR
 . "$PN_TEST_SRC/lib/compact.sh"
 . "$PN_TEST_SRC/lib/llm.sh"
 PN_SESSION_NAME=cur
-PN_SESSION_FILE="$PONY_SESSIONS_DIR/cur.jsonl"
+PN_SESSION_FILE="$PONY_SESSIONS_DIR/cur.output.jsonl"
 printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/newt/proj"'","created":"2026-01-01T00:00:00Z","title":"cur"}' > "$PN_SESSION_FILE"
 cd "$T/newt/proj" || exit 1
 run() { _n=$1; _j=$2; printf '%s' "$_j" > "$PN_TMP/args.json"; "$_n" "$PN_TMP/args.json"; }
@@ -2653,8 +2962,8 @@ echo '=== pony-stats'
 run tool_pony '{"action":"stats"}'
 
 echo '=== session-search-read'
-printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/newt/proj"'","created":"2026-01-01T00:00:00Z","title":"Searchable"}' '{"role":"user","content":"alpha NEEDLE-WORD"}' '{"role":"assistant","content":"beta NEEDLE-WORD twice"}' > "$PONY_SESSIONS_DIR/s1.jsonl"
-printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/other","created":"2026-01-01T00:00:00Z","title":"Other"}' '{"role":"user","content":"NEEDLE-WORD other"}' > "$PONY_SESSIONS_DIR/s2.jsonl"
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/newt/proj"'","created":"2026-01-01T00:00:00Z","title":"Searchable"}' '{"role":"user","content":"alpha NEEDLE-WORD"}' '{"role":"assistant","content":"beta NEEDLE-WORD twice"}' > "$PONY_SESSIONS_DIR/s1.output.jsonl"
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/other","created":"2026-01-01T00:00:00Z","title":"Other"}' '{"role":"user","content":"NEEDLE-WORD other"}' > "$PONY_SESSIONS_DIR/s2.output.jsonl"
 run tool_session_search '{"query":"NEEDLE-WORD","scope":"project"}'
 echo '--all--'
 run tool_session_search '{"query":"NEEDLE-WORD","scope":"all"}'
@@ -2670,7 +2979,7 @@ echo '--read-truncated--'
 PONY_SESSION_READ_MAX=12 run tool_session_read '{"sessionID":"s1"}'
 
 echo '--interrupt--'
-printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/other","created":"2026-01-01T00:00:00Z","title":"Other"}' > "$PONY_SESSIONS_DIR/other.jsonl"
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/other","created":"2026-01-01T00:00:00Z","title":"Other"}' > "$PONY_SESSIONS_DIR/other.output.jsonl"
 cat > "$PN_TMP/fake-pony" <<'FAKEPONY'
 #!/bin/sh
 trap 'exit 0' INT
@@ -2679,7 +2988,7 @@ FAKEPONY
 chmod +x "$PN_TMP/fake-pony"
 env --default-signal=INT "$PN_TMP/fake-pony" &
 _spid=$!
-printf '%s\n' "$_spid" > "$PONY_SESSIONS_DIR/other.jsonl.pid"
+printf '%s\n' "$_spid" > "$PONY_SESSIONS_DIR/other.output.jsonl.pid"
 run tool_session_interrupt '{"sessionID":"other"}'
 _i=0
 while kill -0 "$_spid" 2>/dev/null && [ "$_i" -lt 50 ]; do sleep 0.05; _i=$((_i + 1)); done
@@ -2693,20 +3002,20 @@ wait "$_spid" 2>/dev/null || :
 # stale PID file pointing at a non-pony process must be rejected and cleaned
 sleep 5 &
 _spid2=$!
-printf '%s\n' "$_spid2" > "$PONY_SESSIONS_DIR/other.jsonl.pid"
+printf '%s\n' "$_spid2" > "$PONY_SESSIONS_DIR/other.output.jsonl.pid"
 run tool_session_interrupt '{"sessionID":"other"}'
-[ -f "$PONY_SESSIONS_DIR/other.jsonl.pid" ] && echo 'STALE_PID_KEPT=yes' || echo 'STALE_PID_REMOVED=yes'
+[ -f "$PONY_SESSIONS_DIR/other.output.jsonl.pid" ] && echo 'STALE_PID_KEPT=yes' || echo 'STALE_PID_REMOVED=yes'
 kill "$_spid2" 2>/dev/null || :
 wait "$_spid2" 2>/dev/null || :
 run tool_session_interrupt '{"sessionID":"cur"}'; echo "rc=$?"
 echo '=== session-meta-todos'
 grep -o '"todos":"[^"]*"' "$PN_SESSION_FILE" | head -1
 echo '=== title-search'
-printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/newt/proj"'","created":"2026-01-01T00:00:00Z","title":"TITLE-ONLY-TOKEN"}' '{"role":"user","content":"nothing matching here"}' > "$PONY_SESSIONS_DIR/s3.jsonl"
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/newt/proj"'","created":"2026-01-01T00:00:00Z","title":"TITLE-ONLY-TOKEN"}' '{"role":"user","content":"nothing matching here"}' > "$PONY_SESSIONS_DIR/s3.output.jsonl"
 run tool_session_search '{"query":"TITLE-ONLY-TOKEN","scope":"project"}'
 echo '=== preview-summary'
-printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/newt/proj"'","created":"2026-01-01T00:00:00Z","title":""}' '{"role":"user","content":"The conversation history before this point was compacted into the following summary:\n\n<summary>\nold\n</summary>"}' '{"role":"user","content":"REAL-NEXT-QUESTION"}' > "$PONY_SESSIONS_DIR/s4.jsonl"
-printf 'PREVIEW=[%s]\n' "$(session_preview "$PONY_SESSIONS_DIR/s4.jsonl" 60 0)"
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/newt/proj"'","created":"2026-01-01T00:00:00Z","title":""}' '{"role":"user","content":"The conversation history before this point was compacted into the following summary:\n\n<summary>\nold\n</summary>"}' '{"role":"user","content":"REAL-NEXT-QUESTION"}' > "$PONY_SESSIONS_DIR/s4.output.jsonl"
+printf 'PREVIEW=[%s]\n' "$(session_preview "$PONY_SESSIONS_DIR/s4.output.jsonl" 60 0)"
 echo '=== resume-keep'
 printf 'RESUME_KEEP=[%s]\n' "$(PN_SESSION_FILE="$PN_SESSION_FILE"; session_resume no-such-id 2>/dev/null; printf '%s' "$PN_SESSION_FILE")"
 echo '=== pid-foreign'
@@ -2793,7 +3102,7 @@ assert_contains_fixed "session interrupt: stale non-pony pid removed" "$T/newt/o
 assert_contains "session interrupt: rejects current session" "$T/newt/out.txt" "cannot interrupt the current session"
 assert_contains_fixed "session search: matches session title" "$T/newt/out.txt" "session s3 | TITLE-ONLY-TOKEN"
 assert_contains_fixed "session preview: skips compaction summary" "$T/newt/out.txt" "PREVIEW=[REAL-NEXT-QUESTION"
-assert_contains_fixed "session resume: failed resume keeps active file" "$T/newt/out.txt" "RESUME_KEEP=[$T/newt/data/sessions/cur.jsonl]"
+assert_contains_fixed "session resume: failed resume keeps active file" "$T/newt/out.txt" "RESUME_KEEP=[$T/newt/data/sessions/cur.output.jsonl]"
 assert_contains_fixed "session pid: unregister leaves foreign pid file" "$T/newt/out.txt" "PID_FOREIGN_KEPT=yes"
 assert_contains_fixed "session pid: unregister removes own pid file" "$T/newt/out.txt" "PID_OWN_REMOVED=yes"
 assert_contains "tool_invoke: empty enabled list disables tools" "$T/newt/out.txt" "tool disabled in plan mode: read"
@@ -2926,7 +3235,7 @@ assert_contains "modalities: text attachment inlined" "$_modreq" 'File: note.txt
 assert_eq "modalities: read-image flow exits 0" "0" "$?"
 _modreadreq=$(ls -t "$T"/mod/tmp2/pony.*/req.json 2>/dev/null | head -1)
 assert_contains "modalities: read attaches image to tool result" "$_modreadreq" '"image_url"'
-_modsess=$(ls "$T"/mod/data2/sessions/*.jsonl 2>/dev/null | head -1)
+_modsess=$(ls "$T"/mod/data2/sessions/*.output.jsonl 2>/dev/null | head -1)
 assert_contains_fixed "modalities: session stores tool media reference" "$_modsess" '"media":[{"type":"image"'
 sed 's/model_modalities m .*/model_modalities m "text" "text"/' "$T/mod/conf/pony.conf" > "$T/mod/conf/pony-text.conf"
 (
@@ -2974,8 +3283,8 @@ assert_contains "modalities: anthropic document block" "$T/mod/unit/anthropic.ou
 
 # lazy session header: no empty session file appears in listings/indexes
 mkdir -p "$T/lazy/sessions" "$T/lazy/tmp" "$T/lazy/proj"
-printf '%s\n' '{"type":"meta","version":1,"cwd":"/tmp","title":"old1"}' '{"role":"user","content":"a"}' > "$T/lazy/sessions/aaa111.jsonl"
-printf '%s\n' '{"type":"meta","version":1,"cwd":"/tmp","title":"old2"}' '{"role":"user","content":"b"}' > "$T/lazy/sessions/bbb222.jsonl"
+printf '%s\n' '{"type":"meta","version":1,"cwd":"/tmp","title":"old1"}' '{"role":"user","content":"a"}' > "$T/lazy/sessions/aaa111.output.jsonl"
+printf '%s\n' '{"type":"meta","version":1,"cwd":"/tmp","title":"old2"}' '{"role":"user","content":"b"}' > "$T/lazy/sessions/bbb222.output.jsonl"
 cat > "$T/lazy/test.sh" <<'EOF'
 #!/bin/sh
 . "$PN_TEST_SRC/lib/util.sh"; . "$PN_TEST_SRC/lib/json.sh"
@@ -2987,10 +3296,10 @@ compact_reset() { :; }; goal_load() { :; }; todos_load() { :; }
 PONY_MODEL=m; PONY_PROVIDER=mock
 session_new
 printf 'LAZY=%s FILES=%s LIST=%s\n' "$PN_SESSION_LAZY" \
-	"$(ls "$PONY_SESSIONS_DIR"/*.jsonl 2>/dev/null | wc -l | tr -d ' ')" \
+	"$(ls "$PONY_SESSIONS_DIR"/*.output.jsonl 2>/dev/null | wc -l | tr -d ' ')" \
 	"$(session_list all | wc -l | tr -d ' ')"
 session_ensure_file
-printf 'AFTER=%s EXISTS=%s\n' "$(ls "$PONY_SESSIONS_DIR"/*.jsonl | wc -l | tr -d ' ')" \
+printf 'AFTER=%s EXISTS=%s\n' "$(ls "$PONY_SESSIONS_DIR"/*.output.jsonl | wc -l | tr -d ' ')" \
 	"$([ -f "$PN_SESSION_FILE" ] && printf yes || printf no)"
 EOF
 T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/lazy/test.sh" > "$T/lazy/out.txt" 2>&1
@@ -3022,12 +3331,12 @@ SSE
 		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/smeta/mock" -p "new defaults" > "$T/smeta/out1.txt" 2>&1
 )
 _smeta_req=$(ls -t "$T"/smeta/tmp/pony.*/req.json 2>/dev/null | head -1)
-_smeta_sess=$(ls "$T"/smeta/sessions/*.jsonl 2>/dev/null | head -1)
+_smeta_sess=$(ls "$T"/smeta/sessions/*.output.jsonl 2>/dev/null | head -1)
 assert_contains_fixed "session meta: new session takes first model" "$_smeta_sess" '"model":"a"'
 assert_contains_fixed "session meta: new session takes first variant" "$_smeta_sess" '"variant":"low"'
 assert_contains_fixed "session meta: first model wire id used" "$_smeta_req" '"model":"wire-a"'
 assert_contains_fixed "session meta: first variant params used" "$_smeta_req" '"reasoning_effort":"low"'
-printf '%s\n' '{"type":"meta","version":1,"model":"a","provider":"mp","cwd":"'"$T/smeta/proj"'","created":"2026-01-01T00:00:00Z","title":"restore","variant":"high"}' '{"role":"user","content":"old"}' > "$T/smeta/sessions/meta01.jsonl"
+printf '%s\n' '{"type":"meta","version":1,"model":"a","provider":"mp","cwd":"'"$T/smeta/proj"'","created":"2026-01-01T00:00:00Z","title":"restore","variant":"high"}' '{"role":"user","content":"old"}' > "$T/smeta/sessions/meta01.output.jsonl"
 rm -rf "$T/smeta/tmp"/*
 (
 	cd "$T/smeta/proj" || exit 1
@@ -3044,7 +3353,7 @@ assert_contains_fixed "session meta: resume restores variant" "$_smeta_req2" '"r
 		TMPDIR="$T/smeta/tmp" PONY_KEEP_TMP=1 \
 		$PN_SH "$PN_TEST_SRC/bin/pony" -m c --mock-dir "$T/smeta/mock" -p "no variants" > "$T/smeta/out3.txt" 2>&1
 )
-_smeta_c=$(grep -l '"model":"c"' "$T"/smeta/sessions/*.jsonl 2>/dev/null | head -1)
+_smeta_c=$(grep -l '"model":"c"' "$T"/smeta/sessions/*.output.jsonl 2>/dev/null | head -1)
 assert_contains_fixed "session meta: model without variants stores (none)" "$_smeta_c" '"variant":"(none)"'
 
 # ---------------------------------------------------------------------------
@@ -3113,7 +3422,7 @@ SSE
 		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/bg/mock" -p "go bg" > "$T/bg/out.txt" 2>&1
 )
 assert_eq "bg e2e: exit 0" "0" "$?"
-_bgsess=$(ls "$T"/bg/data/sessions/*.jsonl 2>/dev/null | head -1)
+_bgsess=$(ls "$T"/bg/data/sessions/*.output.jsonl 2>/dev/null | head -1)
 assert_contains "bg e2e: background started message" "$_bgsess" "started in the background: id=bg_"
 assert_contains_fixed "bg e2e: deferred result delivered in-turn" "$_bgsess" "<background-result kind="
 assert_contains "bg e2e: deferred output present" "$_bgsess" "BGDONE"
@@ -3130,7 +3439,7 @@ export PN_AWK PN_TMP PONY_DATA_DIR PONY_SESSIONS_DIR PONY_HOME
 . "$PN_TEST_SRC/lib/session.sh"
 . "$PN_TEST_SRC/lib/compact.sh"
 PN_SESSION_NAME=bgtest
-PN_SESSION_FILE="$PONY_SESSIONS_DIR/bgtest.jsonl"
+PN_SESSION_FILE="$PONY_SESSIONS_DIR/bgtest.output.jsonl"
 printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z"}' > "$PN_SESSION_FILE"
 : > "$PN_TMP/messages.jsonl"
 cd "$T/bg/proj" || exit 1
@@ -3223,7 +3532,7 @@ if grep -q 'LIMSTEP3' "$T/lim/out.txt"; then
 else
 	ok "limit: third LLM iteration not called"
 fi
-_limsess=$(ls "$T"/lim/data/sessions/*.jsonl 2>/dev/null | head -1)
+_limsess=$(ls "$T"/lim/data/sessions/*.output.jsonl 2>/dev/null | head -1)
 _limt1=$(grep -c '"tool_call_id":"lc1"' "$_limsess" 2>/dev/null)
 _limt2=$(grep -c '"tool_call_id":"lc2"' "$_limsess" 2>/dev/null)
 _limt3=$(grep -c '"tool_call_id":"lc3"' "$_limsess" 2>/dev/null)
@@ -3381,7 +3690,7 @@ if grep -q 'IN-STEP\|max tokens out\|max tool calls\|max iterations' "$T/tinlim/
 else
 	ok "max-tokens-in: stops before generation with highest priority"
 fi
-_tinsess=$(ls "$T"/tinlim/data/sessions/*.jsonl 2>/dev/null | head -1)
+_tinsess=$(ls "$T"/tinlim/data/sessions/*.output.jsonl 2>/dev/null | head -1)
 _incount=$(grep -c '"role":"assistant"' "$_tinsess" 2>/dev/null)
 assert_eq "max-tokens-in: no assistant message generated" "0" "$_incount"
 
@@ -3416,7 +3725,7 @@ if grep -q 'max tokens out\|max tool calls\|max iterations' "$T/tinpost/out.txt"
 else
 	ok "max-tokens-in: provider usage has highest priority"
 fi
-_tinpostsess=$(ls "$T"/tinpost/data/sessions/*.jsonl 2>/dev/null | head -1)
+_tinpostsess=$(ls "$T"/tinpost/data/sessions/*.output.jsonl 2>/dev/null | head -1)
 assert_eq "max-tokens-in: post-usage assistant message persisted" "1" \
 	"$(grep -c '"role":"assistant"' "$_tinpostsess" 2>/dev/null)"
 
@@ -3694,7 +4003,7 @@ printf '%s' '{"action":"bogus"}' > "$T/reload/tool-args.json"
 tool_pony "$T/reload/tool-args.json" > "$T/reload/tool-bogus.out" 2>&1
 printf 'tool_bogus_rc=%s\n' "$?"
 tui_dispatch_line "/reload" > "$T/reload/dispatch-reload.out" 2>&1
-PN_SESSION_FILE="$T/reload/sess.jsonl"
+PN_SESSION_FILE="$T/reload/sess.output.jsonl"
 PN_SESSION_NAME=sess
 printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z","title":""}' > "$PN_SESSION_FILE"
 printf '%s' '{"action":"title","value":"Tool Title"}' > "$T/reload/tool-args.json"
@@ -3734,7 +4043,7 @@ fi
 assert_contains_fixed "reload: new model variants registered" "$T/reload/out.txt" "m2_off=yes"
 assert_contains_fixed "reload: changed model variants registered" "$T/reload/out.txt" "m1_high=yes"
 assert_contains_fixed "/reload command reports reload" "$T/reload/dispatch-reload.out" "reloaded:"
-assert_contains "/title sets session title" "$T/reload/sess.jsonl" '"title":"New Title"'
+assert_contains "/title sets session title" "$T/reload/sess.output.jsonl" '"title":"New Title"'
 assert_contains_fixed "/title with no args shows current title" "$T/reload/title-show.out" "export PONY_TITLE='New Title'"
 assert_contains_fixed "tool: pony registered as builtin tool" "$T/reload/out.txt" "has_pony=yes"
 assert_contains_fixed "lists: provider comment exposed" "$T/reload/list-providers.out" "fast local mock"
@@ -3923,7 +4232,7 @@ cat > "$T/rev/unit.sh" <<'EOF'
 . "$PN_TEST_SRC/lib/json.sh"
 PN_AWK="$PN_TEST_SRC/lib/awk"
 PN_TMP="$REV_TMP"
-PN_SESSION_FILE="$REV_SESSIONS/sess.jsonl"
+PN_SESSION_FILE="$REV_SESSIONS/sess.output.jsonl"
 PONY_SESSIONS_DIR="$REV_SESSIONS"
 compact_reset() { :; }
 . "$PN_TEST_SRC/lib/session.sh"
@@ -3981,7 +4290,7 @@ mkdir -p "$T/unified/home" "$T/unified/proj" "$T/unified/tmp"
 (
 	cd "$T/unified/proj" || exit 1
 	unset PONY_HOME PONY_DATA_DIR PONY_SESSIONS_DIR PONY_HISTORY_FILE PONY_BG_DIR \
-		PONY_SECRETS_DIR PONY_INPUT_FILE PONY_OUTPUT_FILE
+		PONY_SECRETS_DIR PONY_INPUT_FILE
 	HOME="$T/unified/home" TMPDIR="$T/unified/tmp" \
 		$PN_SH "$PN_TEST_SRC/bin/pony" --exec \
 		'printf "%s|%s|%s|%s\n" "$PONY_HOME" "$PONY_DATA_DIR" "$PONY_SESSIONS_DIR" "$PONY_HISTORY_FILE"' \
@@ -3993,7 +4302,7 @@ assert_contains_fixed "unified: defaults resolve under ~/.pony" "$T/unified/out.
 (
 	cd "$T/unified/proj" || exit 1
 	unset PONY_HOME PONY_DATA_DIR PONY_SESSIONS_DIR PONY_HISTORY_FILE PONY_BG_DIR \
-		PONY_SECRETS_DIR PONY_INPUT_FILE PONY_OUTPUT_FILE
+		PONY_SECRETS_DIR PONY_INPUT_FILE
 	HOME="$T/unified/home" TMPDIR="$T/unified/tmp" \
 		$PN_SH "$PN_TEST_SRC/bin/pony" --init > "$T/unified/init.txt" 2>&1
 )

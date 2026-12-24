@@ -76,8 +76,14 @@ tool_register() {
 		pn_warn "tool_register: json helpers not loaded"
 		return 1
 	}
-	_tr_desc=$(printf '%s' "$2" | json_esc)
-	_tr_params=$(printf '%s' "$3" | json_esc)
+	case "$2" in
+		*"$PN_NL"* | *"$PN_TAB"* | *"$PN_CR"*) _tr_desc=$(printf '%s' "$2" | json_esc) ;;
+		*) _tr_desc=$(printf '%s' "$2" | sed 's/\\/\\\\/g; s/"/\\"/g') ;;
+	esac
+	case "$3" in
+		*"$PN_NL"* | *"$PN_TAB"* | *"$PN_CR"*) _tr_params=$(printf '%s' "$3" | json_esc) ;;
+		*) _tr_params=$(printf '%s' "$3" | sed 's/\\/\\\\/g; s/"/\\"/g') ;;
+	esac
 	pn_reg_remove "$PN_TMP/toolreg" "$_tr_name"
 	printf '%s\t%s\t%s\n' "$_tr_name" "$_tr_desc" "$_tr_params" >> "$PN_TMP/toolreg"
 }
@@ -1096,7 +1102,7 @@ tool_session_interrupt() {
 		printf 'session_interrupt: session not found: %s\n' "$_si_sid"
 		return 1
 	}
-	_si_id=$(basename "$_si_file" .jsonl)
+	_si_id=$(basename "$_si_file" .output.jsonl)
 	if [ "$_si_id" = "${PN_SESSION_NAME:-}" ]; then
 		printf 'session_interrupt: cannot interrupt the current session\n'
 		return 1
@@ -1141,7 +1147,7 @@ tool_session_search() {
 	_ss_list="$_ss_tmp/session_list.txt"
 	: > "$_ss_list"
 	_ss_files="$_ss_tmp/session_files.txt"
-	ls -1t "$PONY_SESSIONS_DIR"/*.jsonl 2>/dev/null | head -n "${PONY_SESSION_SEARCH_MAX_FILES:-1000}" > "$_ss_files"
+	ls -1t "$PONY_SESSIONS_DIR"/*.output.jsonl 2>/dev/null | head -n "${PONY_SESSION_SEARCH_MAX_FILES:-1000}" > "$_ss_files"
 	if [ -z "$_ss_q" ]; then
 		while IFS= read -r _ss_f; do
 			[ -f "$_ss_f" ] || continue
@@ -1154,7 +1160,7 @@ tool_session_search() {
 					*) continue ;;
 				esac
 			fi
-			_ss_id=$(basename "$_ss_f" .jsonl)
+			_ss_id=$(basename "$_ss_f" .output.jsonl)
 			if [ -n "$_ss_sid" ]; then
 				case "$_ss_id" in
 					"$_ss_sid"*) ;;
@@ -1224,7 +1230,7 @@ tool_session_read() {
 		printf 'session_read: session not found: %s\n' "$_sr_sid"
 		return 1
 	}
-	_sr_id=$(basename "$_sr_file" .jsonl)
+	_sr_id=$(basename "$_sr_file" .output.jsonl)
 	_sr_anchor=$(json_get_num messageID "$_a")
 	[ "${_sr_anchor:-0}" -ge 1 ] 2>/dev/null || _sr_anchor=""
 	_sr_dir=$(json_get direction "" "$_a"); [ -n "$_sr_dir" ] || _sr_dir=around
@@ -1319,7 +1325,6 @@ tool_pony() {
 			pn_export_line PONY_MODE "${PONY_MODE:-build}"
 			pn_export_line PONY_MODEL "$PONY_MODEL"
 			pn_export_line PONY_MODEL_CONTEXT "${PONY_MODEL_CONTEXT:-${PN_MODEL_CTX:-0}}"
-			pn_export_line PONY_OUTPUT_FILE "${PONY_OUTPUT_FILE:-}"
 			pn_export_line PONY_PID "${PONY_PID:-$$}"
 			pn_export_line PONY_PROVIDER "$PONY_PROVIDER"
 			pn_export_line PONY_SESSION "${PN_SESSION_NAME:-}"

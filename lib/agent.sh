@@ -35,10 +35,14 @@ agent_turn() {
 	PN_INTERRUPTED=0
 	PN_INPUT_RECEIVED=0
 	PN_INPUT_TEXT=""
+	PN_INPUT_FROM=""
 	PN_EVENT_KILL=0
 	PN_EVENT_TERM=0
-	PN_EVENT_STOP=0
-	PN_EVENT_MSG=0
+	PN_EVENT_INT=0
+	PN_EVENT_MESSAGE=0
+	PN_EVENT_USR1=0
+	PN_EVENT_CONT=0
+	PN_PAUSED=0
 	PN_COMPACT_PENDING=0
 	PN_LIMIT_REACHED=0
 	PN_TOOL_CALLS_TOTAL=0
@@ -105,31 +109,51 @@ agent_turn() {
 		_t1=$(pn_now_ms)
 		_ms=$((_t1 - _t0))
 
+		# --- SIGUSR1: stop current generation, reload config, retry generation
+		if [ "${PN_EVENT_USR1:-0}" = 1 ]; then
+			PN_EVENT_USR1=0
+			PN_INTERRUPTED=0
+			PN_PAUSED=0
+			if command -v config_reload >/dev/null 2>&1; then
+				config_reload >/dev/null 2>&1 || :
+			fi
+			tui_note "configuration reloaded"
+			PN_ITER=$((PN_ITER - 1))
+			continue
+		fi
+
 		# --- interrupted or external input event?
 		if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
-			if [ "${PN_EVENT_KILL:-0}" = 1 ] || [ "${PN_EVENT_TERM:-0}" = 1 ]; then
+			if [ "${PN_EVENT_KILL:-0}" = 1 ]; then
+				agent_rollback "$_snap_m" "$_snap_s"
+				PN_IN_AGENT_TURN=0
+				PN_INTERRUPTED=0
+				command -v pn_exit_kill >/dev/null 2>&1 && pn_exit_kill
+				return 0
+			fi
+			if [ "${PN_EVENT_TERM:-0}" = 1 ]; then
 				agent_rollback "$_snap_m" "$_snap_s"
 				PN_IN_AGENT_TURN=0
 				PN_INTERRUPTED=0
 				return 0
 			fi
 			if [ "${PN_INPUT_RECEIVED:-0}" = 1 ]; then
-				if [ "${PN_EVENT_MSG:-0}" = 1 ]; then
-					# MSG steering keeps the partial assistant text.
+				if [ "${PN_EVENT_MESSAGE:-0}" = 1 ]; then
+					# message.created keeps partial assistant text.
 					if [ -s "$PN_TMP/content.txt" ]; then
 						_pmsg_esc=$(json_esc < "$PN_TMP/content.txt")
 						[ -n "$_pmsg_esc" ] && msg_append "{\"role\":\"assistant\",\"content\":\"$_pmsg_esc\"}"
 					fi
-					command -v pn_output_sync >/dev/null 2>&1 && pn_output_sync || :
-					PN_EVENT_MSG=0
+					PN_EVENT_MESSAGE=0
 				else
 					agent_rollback "$_snap_m" "$_snap_s"
 				fi
 				_agent_input=$PN_INPUT_TEXT
 				PN_INPUT_RECEIVED=0
 				PN_INPUT_TEXT=""
+				PN_INPUT_FROM=""
 				PN_INTERRUPTED=0
-				tui_note "input received"
+				tui_note "message received"
 				agent_user_message "$_agent_input"
 				_snap_m=$(msg_count)
 				_snap_s=$((_snap_m + 1))
@@ -137,11 +161,8 @@ agent_turn() {
 			fi
 			agent_rollback "$_snap_m" "$_snap_s"
 			PN_IN_AGENT_TURN=0
-			if [ "${PN_EVENT_STOP:-0}" = 1 ]; then
-				PN_EVENT_STOP=0
-			else
-				tui_note "interrupted"
-			fi
+			tui_note "interrupted"
+			PN_EVENT_INT=0
 			PN_INTERRUPTED=0
 			return 130
 		fi
@@ -194,7 +215,6 @@ agent_turn() {
 		else
 			msg_append "{\"role\":\"assistant\",\"content\":\"$_cesc\"}"
 		fi
-		command -v pn_output_sync >/dev/null 2>&1 && pn_output_sync || :
 
 		if [ "$_nt" -eq 0 ]; then
 			if [ "${PN_MAX_TOKENS_IN_REACHED:-0}" = 1 ]; then
@@ -212,9 +232,36 @@ agent_turn() {
 		PN_TOOL_CALLS_TOTAL=$((PN_TOOL_CALLS_TOTAL + _nt))
 
 		if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
+			if [ "${PN_EVENT_KILL:-0}" = 1 ]; then
+				agent_rollback "$_snap_m" "$_snap_s"
+				PN_IN_AGENT_TURN=0
+				PN_INTERRUPTED=0
+				command -v pn_exit_kill >/dev/null 2>&1 && pn_exit_kill
+				return 0
+			fi
+			if [ "${PN_EVENT_TERM:-0}" = 1 ]; then
+				agent_rollback "$_snap_m" "$_snap_s"
+				PN_IN_AGENT_TURN=0
+				PN_INTERRUPTED=0
+				return 0
+			fi
+			if [ "${PN_INPUT_RECEIVED:-0}" = 1 ] && [ "${PN_EVENT_MESSAGE:-0}" = 1 ]; then
+				_agent_input=$PN_INPUT_TEXT
+				PN_INPUT_RECEIVED=0
+				PN_INPUT_TEXT=""
+				PN_INPUT_FROM=""
+				PN_EVENT_MESSAGE=0
+				PN_INTERRUPTED=0
+				tui_note "message received"
+				agent_user_message "$_agent_input"
+				_snap_m=$(msg_count)
+				_snap_s=$((_snap_m + 1))
+				continue
+			fi
 			PN_IN_AGENT_TURN=0
 			tui_note "interrupted"
 			agent_rollback "$_snap_m" "$_snap_s"
+			PN_EVENT_INT=0
 			PN_INTERRUPTED=0
 			return 130
 		fi
@@ -321,6 +368,7 @@ agent_run_tools() {
 
 	# 2. run tools: ordinary tools in background subshells, `pony` inline
 	_ard_pids=""
+	: > "$_ard_root/pids"
 	while IFS="$PN_TAB" read -r _ard_i _ard_name _ard_dir; do
 		[ -n "$_ard_i" ] || continue
 		if command -v hook_tool_pre >/dev/null 2>&1; then
@@ -348,19 +396,56 @@ agent_run_tools() {
 				printf '%s\n' "$_w_rc" > "$_ard_dir/rc"
 				printf '%s\n' "$((_w_t1 - _w_t0))" > "$_ard_dir/ms"
 			) &
-			_ard_pids="${_ard_pids} $!"
+			_ard_pid=$!
+			_ard_pids="${_ard_pids} $_ard_pid"
+			printf '%s\t%s\n' "$_ard_pid" "$_ard_dir" >> "$_ard_root/pids"
 		fi
 	done < "$_ard_plan"
 
-	for _ard_pid in $_ard_pids; do
-		wait "$_ard_pid" 2>/dev/null || :
+	if [ -n "$_ard_pids" ]; then
+		while :; do
+			_ard_pending=0
+			while IFS="$PN_TAB" read -r _ard_pid _ard_pdir; do
+				[ -n "$_ard_pid" ] || continue
+				[ -f "$_ard_pdir/rc" ] && continue
+				if kill -0 "$_ard_pid" 2>/dev/null; then
+					_ard_pending=1
+				else
+					printf '1\n' > "$_ard_pdir/rc" 2>/dev/null || :
+					printf '0\n' > "$_ard_pdir/ms" 2>/dev/null || :
+				fi
+			done < "$_ard_root/pids"
+			[ "$_ard_pending" = 1 ] || break
+			if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "$PN_TMP/sig.usr1" ]; then
+				rm -f "$PN_TMP/sig.usr1" 2>/dev/null || :
+				PN_SIGNAL_USR1=0
+				if command -v config_reload >/dev/null 2>&1; then
+					config_reload >/dev/null 2>&1 || :
+				fi
+				tui_note "configuration reloaded"
+			fi
+			if [ "${PN_SIGNAL_USR2:-0}" = 1 ] || [ -f "$PN_TMP/sig.usr2" ]; then
+				rm -f "$PN_TMP/sig.usr2" 2>/dev/null || :
+				PN_SIGNAL_USR2=0
+				command -v pn_event_poll >/dev/null 2>&1 && pn_event_poll force || :
+			elif command -v pn_event_poll >/dev/null 2>&1 && command -v pn_poll_due >/dev/null 2>&1 && pn_poll_due; then
+				pn_event_poll || :
+			fi
+			if [ "${PN_PAUSED:-0}" = 1 ]; then
+				pn_wait_until_cont
+			fi
+			[ "${PN_INTERRUPTED:-0}" = 1 ] && break
+			sleep 0.05 2>/dev/null || sleep 1
+		done
 		if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
-			for _ard_k in $_ard_pids; do
-				kill "$_ard_k" 2>/dev/null || :
+			for _ard_pid in $_ard_pids; do
+				if [ "${PN_EVENT_TERM:-0}" = 1 ]; then
+					pn_kill_tree "$_ard_pid" TERM 2>/dev/null || :
+				else
+					pn_kill_tree "$_ard_pid" KILL 2>/dev/null || :
+				fi
 			done
 		fi
-	done
-	if [ "${PN_INTERRUPTED:-0}" = 1 ] && [ -n "$_ard_pids" ]; then
 		for _ard_pid in $_ard_pids; do
 			wait "$_ard_pid" 2>/dev/null || :
 		done

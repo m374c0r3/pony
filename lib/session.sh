@@ -54,9 +54,9 @@ session_alloc_name() {
 	_san_try=0
 	while :; do
 		_san_id=$(pn_rand_id)
-		if [ ! -e "$PONY_SESSIONS_DIR/$_san_id.jsonl" ]; then
+		if [ ! -e "$PONY_SESSIONS_DIR/$_san_id.output.jsonl" ]; then
 			PN_SESSION_NAME=$_san_id
-			PN_SESSION_FILE="$PONY_SESSIONS_DIR/$PN_SESSION_NAME.jsonl"
+			PN_SESSION_FILE="$PONY_SESSIONS_DIR/$PN_SESSION_NAME.output.jsonl"
 			return 0
 		fi
 		_san_try=$((_san_try + 1))
@@ -69,9 +69,9 @@ session_alloc_name() {
 				for (i = 0; i < 6; i++) out = out substr(ch, int(rand() * 36) + 1, 1)
 				printf "%s", out
 			}')
-			if [ ! -e "$PONY_SESSIONS_DIR/$_san_id.jsonl" ]; then
+			if [ ! -e "$PONY_SESSIONS_DIR/$_san_id.output.jsonl" ]; then
 				PN_SESSION_NAME=$_san_id
-				PN_SESSION_FILE="$PONY_SESSIONS_DIR/$PN_SESSION_NAME.jsonl"
+				PN_SESSION_FILE="$PONY_SESSIONS_DIR/$PN_SESSION_NAME.output.jsonl"
 				return 0
 			fi
 			_san_try=0
@@ -372,8 +372,8 @@ session_preview() {
 # session_list (1-based, newest first).
 session_by_index() {
 	case "${1:-}" in '' | *[!0-9]* | 0) return 1 ;; esac
-	_bi_name=$(ls -1t "$PONY_SESSIONS_DIR"/*.jsonl 2>/dev/null | \
-		LC_ALL=C awk -v n="$1" 'NR == n { b = $0; sub(/.*\//, "", b); sub(/\.jsonl$/, "", b); print b; found = 1; exit } END { exit !found }')
+	_bi_name=$(ls -1t "$PONY_SESSIONS_DIR"/*.output.jsonl 2>/dev/null | \
+		LC_ALL=C awk -v n="$1" 'NR == n { b = $0; sub(/.*\//, "", b); sub(/\.output\.jsonl$/, "", b); print b; found = 1; exit } END { exit !found }')
 	[ -n "$_bi_name" ] || return 1
 	printf '%s' "$_bi_name"
 }
@@ -404,8 +404,8 @@ session_resolve_path() {
 			;;
 	esac
 	# exact file name wins over numeric index (ids can be all digits)
-	if [ -f "$PONY_SESSIONS_DIR/$_srp_id.jsonl" ]; then
-		printf '%s' "$PONY_SESSIONS_DIR/$_srp_id.jsonl"
+	if [ -f "$PONY_SESSIONS_DIR/$_srp_id.output.jsonl" ]; then
+		printf '%s' "$PONY_SESSIONS_DIR/$_srp_id.output.jsonl"
 		return 0
 	fi
 	# numeric argument: try list index (keyboard-only selection)
@@ -413,18 +413,18 @@ session_resolve_path() {
 		'' | *[!0-9]*) ;;
 		*)
 			if _srp_byidx=$(session_by_index "$_srp_id"); then
-				if [ -f "$PONY_SESSIONS_DIR/$_srp_byidx.jsonl" ]; then
-					printf '%s' "$PONY_SESSIONS_DIR/$_srp_byidx.jsonl"
+				if [ -f "$PONY_SESSIONS_DIR/$_srp_byidx.output.jsonl" ]; then
+					printf '%s' "$PONY_SESSIONS_DIR/$_srp_byidx.output.jsonl"
 					return 0
 				fi
 			fi
 			;;
 	esac
-	_srp_matches=$(ls -1 "$PONY_SESSIONS_DIR"/*.jsonl 2>/dev/null | LC_ALL=C awk -v p="$_srp_id" '
+	_srp_matches=$(ls -1 "$PONY_SESSIONS_DIR"/*.output.jsonl 2>/dev/null | LC_ALL=C awk -v p="$_srp_id" '
 	{
 		b = $0
 		sub(/.*\//, "", b)
-		sub(/\.jsonl$/, "", b)
+		sub(/\.output\.jsonl$/, "", b)
 		if (substr(b, 1, length(p)) == p) print $0
 	}')
 	_srp_count=$(printf '%s' "$_srp_matches" | LC_ALL=C awk 'NF { n++ } END { print n + 0 }')
@@ -451,7 +451,7 @@ session_resume() {
 		return 1
 	fi
 	PN_SESSION_FILE=$_rs_file
-	PN_SESSION_NAME=$(basename "$PN_SESSION_FILE" .jsonl)
+	PN_SESSION_NAME=$(basename "$PN_SESSION_FILE" .output.jsonl)
 	PN_SESSION_LAZY=0
 	PN_SESSION_TITLE_SET=1
 	_rs_hdr=$(head -n 1 "$PN_SESSION_FILE" 2>/dev/null)
@@ -514,8 +514,9 @@ session_delete() {
 	if ! _sd_file=$(session_resolve_path "$_sd_id"); then
 		return 1
 	fi
-	_sd_name=$(basename "$_sd_file" .jsonl)
-	rm -f "$_sd_file" "$_sd_file.pid" "${_sd_file%.jsonl}.input" "${_sd_file%.jsonl}.output" || {
+	_sd_name=$(basename "$_sd_file" .output.jsonl)
+	_sd_in="${_sd_file%.output.jsonl}.input.jsonl"
+	rm -f "$_sd_file" "$_sd_file.pid" "$_sd_in" || {
 		pn_warn "delete: cannot remove session: $_sd_name"
 		return 1
 	}
@@ -527,7 +528,7 @@ session_delete() {
 }
 
 session_latest() {
-	ls -1t "$PONY_SESSIONS_DIR"/*.jsonl 2>/dev/null | head -1
+	ls -1t "$PONY_SESSIONS_DIR"/*.output.jsonl 2>/dev/null | head -1
 }
 
 # session_list [cwd|all] — compact list, newest first:
@@ -539,7 +540,7 @@ session_latest() {
 # (both UTC "YYYY-MM-DD HH:MM"); dir is meta.cwd with $HOME shortened to ~.
 session_list() {
 	_sl_mode=${1:-all}
-	ls -1t "$PONY_SESSIONS_DIR"/*.jsonl 2>/dev/null | while IFS= read -r _f; do
+	ls -1t "$PONY_SESSIONS_DIR"/*.output.jsonl 2>/dev/null | while IFS= read -r _f; do
 		_idx=$((${_idx:-0} + 1))
 		_n=$(wc -l < "$_f")
 		_meta=$(head -n 1 "$_f" 2>/dev/null)
@@ -563,7 +564,7 @@ session_list() {
 		_upd=$(pn_fmt_utc "$_mt")
 		_prev=$(session_preview "$_f" 15 15)
 		printf '%d | %s | %s | %s | %s | %s | %s\n' \
-			"$_idx" "$(basename "$_f" .jsonl)" "$_prev" "$_d" "$_upd" "$(( _n - 1 ))" "$_cwd"
+			"$_idx" "$(basename "$_f" .output.jsonl)" "$_prev" "$_d" "$_upd" "$(( _n - 1 ))" "$_cwd"
 	done
 }
 
@@ -606,7 +607,6 @@ session_clear() {
 		session_meta_set todos "" 2>/dev/null || :
 	fi
 	compact_reset
-	[ -n "${PONY_OUTPUT_FILE:-}" ] && ( umask 077 && : > "$PONY_OUTPUT_FILE" ) 2>/dev/null || :
 }
 
 # session_export [FILE] — export the current session as one JSON object to
@@ -671,12 +671,12 @@ session_import() {
 	_si_src_cwd=$(printf '%s' "$_si_meta" | json_get cwd)
 	session_alloc_name
 	_si_name=$PN_SESSION_NAME
-	( umask 077 && cp "$_si_norm" "$PONY_SESSIONS_DIR/$_si_name.jsonl" ) 2>/dev/null || {
+	( umask 077 && cp "$_si_norm" "$PONY_SESSIONS_DIR/$_si_name.output.jsonl" ) 2>/dev/null || {
 		pn_warn "import: cannot write session: $_si_name"
 		return 1
 	}
 	PN_IMPORTED_NAME=$_si_name
-	PN_IMPORTED_FILE="$PONY_SESSIONS_DIR/$_si_name.jsonl"
+	PN_IMPORTED_FILE="$PONY_SESSIONS_DIR/$_si_name.output.jsonl"
 	return 0
 }
 

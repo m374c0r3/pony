@@ -3245,6 +3245,16 @@ for _dn in aaa111 bbb222 ccc333; do
 		'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/del/proj"'","created":"2026-01-01T00:00:00Z","title":"'"$_dn"'"}' \
 		'{"role":"user","content":"hi"}' > "$T/del/data/sessions/$_dn.output.jsonl"
 done
+mkdir -p "$T/del/data/bg/bg_del1" "$T/del/data/bg/bg_keep" "$T/del/data/exports"
+printf '%s' "$T/del/data/sessions/bbb222.output.jsonl" > "$T/del/data/bg/bg_del1/session_file"
+printf '0\n' > "$T/del/data/bg/bg_del1/rc"
+printf '%s' "$T/del/data/sessions/aaa111.output.jsonl" > "$T/del/data/bg/bg_keep/session_file"
+printf '0\n' > "$T/del/data/bg/bg_keep/rc"
+: > "$T/del/data/sessions/bbb222.input.jsonl"
+: > "$T/del/data/sessions/bbb222.output.jsonl.pid"
+: > "$T/del/data/sessions/bbb222.output.jsonl.meta.abc123"
+: > "$T/del/data/sessions/bbb222.input.jsonl.tmp"
+: > "$T/del/data/exports/bbb222.json"
 TZ=UTC touch -t 202601010000 "$T/del/data/sessions/aaa111.output.jsonl"
 TZ=UTC touch -t 202601020000 "$T/del/data/sessions/bbb222.output.jsonl"
 TZ=UTC touch -t 202601030000 "$T/del/data/sessions/ccc333.output.jsonl"
@@ -3263,6 +3273,20 @@ if [ ! -e "$T/del/data/sessions/bbb222.output.jsonl" ]; then
 	ok "delete: exact id file removed"
 else
 	ko "delete: exact id file removed"
+fi
+if [ ! -e "$T/del/data/sessions/bbb222.input.jsonl" ] && \
+	[ ! -e "$T/del/data/sessions/bbb222.output.jsonl.pid" ] && \
+	[ ! -e "$T/del/data/sessions/bbb222.output.jsonl.meta.abc123" ] && \
+	[ ! -e "$T/del/data/sessions/bbb222.input.jsonl.tmp" ] && \
+	[ ! -e "$T/del/data/exports/bbb222.json" ]; then
+	ok "delete: session in/out/pid/temp/export files removed"
+else
+	ko "delete: session in/out/pid/temp/export files removed"
+fi
+if [ ! -e "$T/del/data/bg/bg_del1" ] && [ -d "$T/del/data/bg/bg_keep" ]; then
+	ok "delete: session background job files removed, other jobs kept"
+else
+	ko "delete: session background job files removed, other jobs kept"
 fi
 if [ -f "$T/del/data/sessions/aaa111.output.jsonl" ] && [ -f "$T/del/data/sessions/ccc333.output.jsonl" ]; then
 	ok "delete: other sessions kept"

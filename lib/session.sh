@@ -492,10 +492,36 @@ session_delete() {
 	_sd_bn=${_sd_file##*/}
 	_sd_name=${_sd_bn%.output.jsonl}
 	_sd_in="${_sd_file%.output.jsonl}.input.jsonl"
-	rm -f "$_sd_file" "$_sd_file.pid" "$_sd_in" || {
+	_sd_bg="${PONY_BG_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-}}/bg}"
+	if [ -d "$_sd_bg" ]; then
+		for _sd_bgd in "$_sd_bg"/bg_*; do
+			[ -d "$_sd_bgd" ] || continue
+			_sd_bsf=""
+			IFS= read -r _sd_bsf < "$_sd_bgd/session_file" 2>/dev/null || :
+			[ "$_sd_bsf" = "$_sd_file" ] || continue
+			if [ ! -f "$_sd_bgd/rc" ]; then
+				for _sd_pf in "$_sd_bgd"/child "$_sd_bgd"/pid; do
+					[ -f "$_sd_pf" ] || continue
+					_sd_p=$(cat "$_sd_pf" 2>/dev/null)
+					case "$_sd_p" in '' | *[!0-9]*) continue ;; esac
+					if command -v pn_kill_tree >/dev/null 2>&1; then
+						pn_kill_tree "$_sd_p" TERM
+					else
+						kill "$_sd_p" 2>/dev/null || :
+					fi
+				done
+			fi
+			rm -rf -- "$_sd_bgd" 2>/dev/null || :
+		done
+	fi
+	_sd_exp="${PONY_DATA_DIR:-${PONY_HOME:-}}/exports/${_sd_name}.json"
+	rm -f "$_sd_file" "$_sd_file.pid" "$_sd_in" "$_sd_exp" || {
 		pn_warn "delete: cannot remove session: $_sd_name"
 		return 1
 	}
+	for _sd_tmp in "$_sd_file".meta.* "$_sd_in".* "$_sd_file".*.tmp; do
+		[ -e "$_sd_tmp" ] && rm -f -- "$_sd_tmp" 2>/dev/null || :
+	done
 	if [ -n "${PN_SESSION_FILE:-}" ] && [ "$_sd_file" = "$PN_SESSION_FILE" ]; then
 		session_new
 	fi

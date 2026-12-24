@@ -110,6 +110,9 @@ llm_system_dynamic_sections() {
 		printf '%s\n' '- Skills use progressive disclosure: call `skill` with an id to load SKILL.md; use `skill` action=list/read/run for bundled references/, assets/, scripts/ only when needed.'
 	fi
 	llm_has_tool request_secret && printf '%s\n' '- Use request_secret for missing secrets; never print secret values.'
+	if llm_has_tool pony; then
+		printf '%s\n' '- Use `pony` for runtime switches/reload/compact/status/send/ps without interrupting the turn.'
+	fi
 	if [ -n "${PN_TOOLS_ENABLED:-}" ]; then
 		printf '%s\n' '- Keep paths relative to the project root.'
 	fi

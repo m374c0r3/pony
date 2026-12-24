@@ -180,7 +180,7 @@ tools_register_builtins() {
 		'{"type":"object","properties":{"url":{"type":"string","description":"HTTP(S) URL"},"format":{"type":"string","enum":["text","markdown","html"],"description":"return format (default markdown)"},"timeout":{"type":"integer","description":"seconds (max 120)"}},"required":["url"]}'
 
 	tool_register websearch \
-		"Search the web via the configured backend." \
+		"Search the web via DuckDuckGo HTML or PONY_WEBSEARCH_URL." \
 		'{"type":"object","properties":{"query":{"type":"string","description":"search query"}},"required":["query"]}'
 
 	tool_register cancel \
@@ -193,7 +193,7 @@ tools_register_builtins() {
 
 	tool_register session_interrupt \
 		"Interrupt another running pony session by id." \
-		'{"type":"object","properties":{"sessionID":{"type":"string","description":"session id to interrupt"}},"required":["sessionID"]}'
+		'{"type":"object","properties":{"sessionID":{"type":"string","description":"session id, index, or latest"}},"required":["sessionID"]}'
 
 	tool_register session_search \
 		"Search past sessions by title/message text, or list recent sessions with no query; follow up with session_read." \
@@ -201,15 +201,15 @@ tools_register_builtins() {
 
 	tool_register session_read \
 		"Read messages from one session, including pre-compaction history; with messageID return a window around it." \
-		'{"type":"object","properties":{"sessionID":{"type":"string","description":"session to read"},"messageID":{"type":"integer","description":"1-based index from session_search"},"direction":{"type":"string","enum":["around","before","after"],"description":"window relative to anchor (default around)"},"limit":{"type":"integer","description":"messages to return (default 7, max 50)"},"full":{"type":"boolean","description":"show full tool input/output and raw messages"}},"required":["sessionID"]}'
+		'{"type":"object","properties":{"sessionID":{"type":"string","description":"session id, index, or latest"},"messageID":{"type":"integer","description":"1-based index from session_search"},"direction":{"type":"string","enum":["around","before","after"],"description":"window relative to anchor (default around)"},"limit":{"type":"integer","description":"messages to return (default 7, max 50)"},"full":{"type":"boolean","description":"show full tool input/output and raw messages"}},"required":["sessionID"]}'
 
 	tool_register skill \
 		"Progressive-disclosure skills: load SKILL.md instructions by id, or list/read/run a bundled resource (references/, assets/, scripts/) only when needed." \
 		'{"type":"object","properties":{"id":{"type":"string","description":"skill id from available skills"},"name":{"type":"string","description":"alias for id"},"action":{"type":"string","enum":["load","list","read","run"],"description":"load instructions (default), list bundled resources, read one resource, or run a bundled script"},"path":{"type":"string","description":"resource path relative to the skill directory (e.g. references/guide.md, assets/template.txt, scripts/check.sh)"},"file":{"type":"string","description":"alias for path"},"script":{"type":"string","description":"script path for action=run (alias for path)"},"args":{"type":"string","description":"optional arguments passed to action=run"}},"required":["id"]}'
 
 	tool_register pony \
-		"Control pony runtime without interrupting the turn: reload, compact, switch model/provider/variant/mode, set limits/title, inspect status or lists, or run a slash command." \
-		'{"type":"object","properties":{"action":{"type":"string","enum":["reload","compact","command","model","variant","provider","mode","limit","title","status","stats","models","providers","variants","skills","params","tools","system","vars","revert"],"description":"runtime action"},"value":{"type":"string","description":"action argument"}},"required":["action"]}'
+		"Control pony runtime in-turn: reload, compact, model/provider/variant/mode/limit/title, send events, ps, status/stats/lists/params, or internal slash command." \
+		'{"type":"object","properties":{"action":{"type":"string","enum":["reload","compact","command","model","variant","provider","mode","limit","title","status","stats","models","providers","variants","skills","params","tools","system","vars","revert","send","ps"],"description":"runtime action"},"value":{"type":"string","description":"action argument"}},"required":["action"]}'
 }
 # tools_finalize — apply enable/disable selection and regenerate schemas.
 # Called after extensions/config and again after hook_init (which may register
@@ -1374,7 +1374,7 @@ tool_pony() {
 			/system)          _act=system ;;
 			/skills)          _act=skills ;;
 			/params)          _act=params ;;
-			/vars)            _act=vars; _val=$_pc_val ;;
+			/vars | /env)     _act=vars; _val=$_pc_val ;;
 			/revert)          _act=revert; _val=$_pc_val ;;
 			*)
 				printf 'pony: unknown internal command: %s\n' "$_pc_cmd"

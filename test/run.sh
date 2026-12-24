@@ -4413,6 +4413,18 @@ if grep -q 'multimodal media' "$T/prompt-tools/tools.schemas.jsonl" && \
 else
 	ko "prompts: model is told read supports media modalities"
 fi
+if grep -q 'Use `pony` for runtime' "$T/prompt-tools/effective-build.txt"; then
+	ok "prompts: internal pony tool rule present"
+else
+	ko "prompts: internal pony tool rule missing"
+fi
+_pony_params=$(awk -F "$PN_TAB" '$1 == "pony" { print $3; exit }' "$T/prompt-tools/toolreg")
+if printf '%s' "$_pony_params" | grep -q '"send"' && \
+	printf '%s' "$_pony_params" | grep -q '"ps"'; then
+	ok "prompts: pony tool schema exposes send/ps internal actions"
+else
+	ko "prompts: pony tool schema missing internal actions"
+fi
 
 # ---------------------------------------------------------------------------
 section "unit: /reload and /title"
@@ -4509,6 +4521,16 @@ printf 'tool_reload_ok=%s\n' "$?"
 printf '%s' '{"action":"bogus"}' > "$T/reload/tool-args.json"
 tool_pony "$T/reload/tool-args.json" > "$T/reload/tool-bogus.out" 2>&1
 printf 'tool_bogus_rc=%s\n' "$?"
+printf '%s' '{"action":"ps"}' > "$T/reload/tool-args.json"
+tool_pony "$T/reload/tool-args.json" > "$T/reload/tool-ps.out" 2>&1
+printf 'tool_ps_rc=%s\n' "$?"
+printf '%s\n' '{"type":"meta","version":1,"cwd":"/tmp","title":"send"}' > "$PONY_SESSIONS_DIR/tsend1.output.jsonl"
+printf '%s' '{"action":"send","value":"tsend1 {\"event\":\"signal.cont\"}"}' > "$T/reload/tool-args.json"
+tool_pony "$T/reload/tool-args.json" > "$T/reload/tool-send.out" 2>&1
+printf 'tool_send_rc=%s\n' "$?"
+printf '%s' '{"action":"command","value":"/env PONY_MODEL"}' > "$T/reload/tool-args.json"
+tool_pony "$T/reload/tool-args.json" > "$T/reload/tool-env.out" 2>&1
+printf 'tool_env_rc=%s\n' "$?"
 tui_dispatch_line "/reload" > "$T/reload/dispatch-reload.out" 2>&1
 PN_SESSION_FILE="$T/reload/sess.output.jsonl"
 PN_SESSION_NAME=sess
@@ -4571,6 +4593,12 @@ assert_contains_fixed "tool: switches model" "$T/reload/out.txt" "tool_model=m2"
 assert_contains_fixed "tool: reload succeeds" "$T/reload/out.txt" "tool_reload_ok=0"
 assert_contains_fixed "tool: reload output reports counts" "$T/reload/tool-reload.out" "reloaded: models="
 assert_contains_fixed "tool: unknown action fails" "$T/reload/out.txt" "tool_bogus_rc=1"
+assert_contains_fixed "tool: ps action reports process table" "$T/reload/tool-ps.out" "PID"
+assert_contains_fixed "tool: ps action succeeds" "$T/reload/out.txt" "tool_ps_rc=0"
+assert_contains_fixed "tool: send action appends input event" "$T/reload/data/sessions/tsend1.input.jsonl" '"event":"signal.cont"'
+assert_contains_fixed "tool: send action succeeds" "$T/reload/out.txt" "tool_send_rc=0"
+assert_contains_fixed "tool: /env slash alias lists variables" "$T/reload/tool-env.out" "export PONY_MODEL='m2'"
+assert_contains_fixed "tool: /env slash alias succeeds" "$T/reload/out.txt" "tool_env_rc=0"
 assert_contains_fixed "tool: title changes session title" "$T/reload/tool-title.out" "export PONY_TITLE='Tool Title'"
 assert_contains_fixed "reload: PONY_TITLE exported to child process" "$T/reload/out.txt" "child_title=[Tool Title]"
 assert_contains_fixed "reload: syntax error aborts cleanly" "$T/reload/out.txt" "bad_rc=1 bad_model=m2"

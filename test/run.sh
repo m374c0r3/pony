@@ -2773,7 +2773,7 @@ printf 'N=%s\n' "\$(msg_count)"
 EOF
 $PN_SH "$T/unit-tmp/refresh-test.sh" > "$T/unit-tmp/refresh-test.out" 2>&1
 assert_contains "refresh: shows new message from disk" "$T/unit-tmp/refresh-test.out" "REMOTE-NEW-MSG"
-assert_contains "refresh: reports added count" "$T/unit-tmp/refresh-test.out" "refreshed: 777777"
+assert_contains_fixed "refresh: reports added count" "$T/unit-tmp/refresh-test.out" "[refreshed] 777777"
 assert_contains "refresh: local state updated" "$T/unit-tmp/refresh-test.out" "N=1"
 
 mkdir -p "$T/follow/conf" "$T/follow/data/sessions" "$T/follow/proj"

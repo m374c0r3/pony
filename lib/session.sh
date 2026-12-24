@@ -308,17 +308,17 @@ session_refresh() {
 		if [ "$_sr_after" -gt "$_sr_before" ]; then
 			_sr_new=$((_sr_after - _sr_before))
 			if command -v tui_note >/dev/null 2>&1; then
-				tui_note "refreshed: ${PN_SESSION_NAME} (+$_sr_new new, $_sr_after msgs)"
+				tui_note "[refreshed] ${PN_SESSION_NAME} (+$_sr_new new, $_sr_after msgs)"
 			else
-				printf 'refreshed: %s (+%s new, %s msgs)\n' "$PN_SESSION_NAME" "$_sr_new" "$_sr_after"
+				printf '[refreshed] %s (+%s new, %s msgs)\n' "$PN_SESSION_NAME" "$_sr_new" "$_sr_after"
 			fi
 			tail -n +"$((_sr_before + 1))" "$PN_TMP/messages.jsonl" > "$PN_TMP/refresh_tail.jsonl"
 			session_render_file "$PN_TMP/refresh_tail.jsonl"
 		else
 			if command -v tui_note >/dev/null 2>&1; then
-				tui_note "refreshed: ${PN_SESSION_NAME} (${_sr_after} msgs, no new)"
+				tui_note "[refreshed] ${PN_SESSION_NAME} (${_sr_after} msgs, no new)"
 			else
-				printf 'refreshed: %s (%s msgs, no new)\n' "$PN_SESSION_NAME" "$_sr_after"
+				printf '[refreshed] %s (%s msgs, no new)\n' "$PN_SESSION_NAME" "$_sr_after"
 			fi
 		fi
 	fi

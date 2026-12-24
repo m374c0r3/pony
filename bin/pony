@@ -29,7 +29,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.59.0"
+PN_VERSION="0.60.0"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -441,6 +441,31 @@ if [ -n "${PN_PURGE:-}" ] || [ -n "${PN_CLEAN:-}" ]; then
 		fi
 	done
 	if [ -n "${PN_PURGE:-}" ]; then
+		_li_target="$PN_HOME/bin/pony"
+		_li_paths=${PATH:-}
+		[ -n "${HOME:-}" ] && _li_paths="$_li_paths:$HOME/.local/bin:$HOME/bin"
+		_li_oldifs=$IFS
+		IFS=:
+		set -f
+		_li_seen=":"
+		for _li_dir in $_li_paths; do
+			[ -n "$_li_dir" ] || continue
+			case "$_li_dir" in /*) ;; *) _li_dir="$PWD/$_li_dir" ;; esac
+			case "$_li_seen" in *":$_li_dir:"*) continue ;; esac
+			_li_seen="$_li_seen$_li_dir:"
+			_li_link="$_li_dir/pony"
+			[ -L "$_li_link" ] || continue
+			_li_cur=$(readlink "$_li_link" 2>/dev/null) || continue
+			if [ "$_li_cur" != "$_li_target" ] && command -v readlink >/dev/null 2>&1; then
+				_li_cur=$(readlink -f "$_li_link" 2>/dev/null) || continue
+			fi
+			[ "$_li_cur" = "$_li_target" ] || continue
+			if rm -f -- "$_li_link" 2>/dev/null; then
+				printf 'purged: %s\n' "$_li_link"
+			fi
+		done
+		IFS=$_li_oldifs
+		set +f
 		for _purge_path in "$PONY_HOME" "${PONY_DATA_DIR:-}" "${PONY_SECRETS_DIR:-}"; do
 			[ -n "$_purge_path" ] || continue
 			[ "$_purge_path" = "/" ] && continue

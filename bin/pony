@@ -29,7 +29,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.56.9"
+PN_VERSION="0.59.0"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -111,6 +111,7 @@ options:
   -h, --help                        this help
   --import <file>                   import exported JSON or JSONL session (new session)
   --init                            create the \$PONY_HOME layout (~/.pony), then exit
+  --install, --link                 create a symlink to pony in a writable PATH directory, then exit
   -k, --key <key>                   API key (or PONY_API_KEY / OPENAI_API_KEY / ...)
   --list-models                     list registered models and exit
   --list-providers                  list registered providers and exit
@@ -208,6 +209,7 @@ PN_DELETE_SET=""
 PN_DELETE_ARG=""
 PN_PURGE=""
 PN_CLEAN=""
+PN_INSTALL=""
 PN_CLI_MEDIA_LIST=""
 
 _need_arg() { # OPTION REMAINING_ARGC
@@ -313,6 +315,7 @@ while [ $# -gt 0 ]; do
 	--variant)       _need_arg "$_case" "$#"; PN_CLI_VARIANT=$1; shift ;;
 	--list-variants) PN_LIST_VARIANTS=1 ;;
 	--init)          PN_DO_INIT=1 ;;
+	--install | --link) PN_INSTALL=1 ;;
 	--purge)         PN_PURGE=1 ;;
 	--clean)         PN_CLEAN=1 ;;
 	-h | --help)     usage; exit 0 ;;
@@ -361,6 +364,57 @@ pn_export_pony_env
 if [ -n "${PN_EXEC_SET:-}" ]; then
 	"${PONY_EXEC_SHELL:-/bin/sh}" -c "$PN_EXEC_CMD"
 	exit $?
+fi
+
+if [ -n "${PN_INSTALL:-}" ]; then
+	_li_target="$PN_HOME/bin/pony"
+	[ -f "$_li_target" ] || pn_die "install: pony binary not found: $_li_target"
+	_li_best=""
+	_li_best_sc=-1
+	_li_oldifs=$IFS
+	IFS=:
+	set -f
+	for _li_dir in $PATH; do
+		[ -n "$_li_dir" ] || continue
+		case "$_li_dir" in
+			/*) ;;
+			*) _li_dir="$PWD/$_li_dir" ;;
+		esac
+		[ -d "$_li_dir" ] && [ -w "$_li_dir" ] && [ -x "$_li_dir" ] || continue
+		_li_sc=10
+		if [ -n "${HOME:-}" ]; then
+			case "$_li_dir" in
+				"$HOME/.local/bin") _li_sc=100 ;;
+				"$HOME/bin" | "$HOME/.bin") _li_sc=90 ;;
+				"$HOME"/*) _li_sc=80 ;;
+			esac
+		fi
+		case "$_li_dir" in
+			/usr/local/bin) [ "$_li_sc" -lt 50 ] && _li_sc=50 ;;
+			/usr/bin) [ "$_li_sc" -lt 40 ] && _li_sc=40 ;;
+		esac
+		if [ "$_li_sc" -gt "$_li_best_sc" ]; then
+			_li_best_sc=$_li_sc
+			_li_best=$_li_dir
+		fi
+	done
+	IFS=$_li_oldifs
+	set +f
+	[ -n "$_li_best" ] || pn_die "install: no writable directory in PATH (add ~/.local/bin to PATH)"
+	_li_link="$_li_best/pony"
+	if [ -L "$_li_link" ]; then
+		_li_cur=$(readlink "$_li_link" 2>/dev/null)
+		if [ "$_li_cur" = "$_li_target" ]; then
+			printf 'linked: %s -> %s\n' "$_li_link" "$_li_target"
+			exit 0
+		fi
+	fi
+	if [ -e "$_li_link" ] || [ -L "$_li_link" ]; then
+		pn_die "install: link target exists: $_li_link"
+	fi
+	ln -s "$_li_target" "$_li_link" || pn_die "install: cannot create link: $_li_link"
+	printf 'linked: %s -> %s\n' "$_li_link" "$_li_target"
+	exit 0
 fi
 
 if [ -n "${PN_PURGE:-}" ] || [ -n "${PN_CLEAN:-}" ]; then

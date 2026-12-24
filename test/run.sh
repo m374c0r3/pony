@@ -5104,6 +5104,37 @@ fi
 grep -qF "purged: $T/purgeall/home" "$T/purgeall/out.txt" && ok "--purge: reports removed PONY_HOME" || ko "--purge: reports removed PONY_HOME"
 
 # ---------------------------------------------------------------------------
+section "e2e: --install/--link creates a no-sudo PATH symlink"
+mkdir -p "$T/link/home/.local/bin" "$T/link/bin" "$T/link/proj"
+(
+	cd "$T/link/proj" || exit 1
+	HOME="$T/link/home" PONY_HOME="$T/link/home/.pony" \
+		PONY_DATA_DIR="$T/link/home/.pony" PONY_SESSIONS_DIR="$T/link/home/.pony/sessions" \
+		TMPDIR="$T/link" PATH="$T/link/bin:$T/link/home/.local/bin:/usr/bin:/bin" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --install > "$T/link/out1.txt" 2>&1
+)
+assert_eq "--install: exit 0" "0" "$?"
+if [ -L "$T/link/home/.local/bin/pony" ] && \
+	[ "$(readlink "$T/link/home/.local/bin/pony")" = "$PN_TEST_SRC/bin/pony" ]; then
+	ok "--install: prefers writable ~/.local/bin over earlier PATH entries"
+else
+	ko "--install: prefers writable ~/.local/bin over earlier PATH entries"
+fi
+(
+	cd "$T/link/proj" || exit 1
+	HOME="$T/link/home" PONY_HOME="$T/link/home/.pony" \
+		PONY_DATA_DIR="$T/link/home/.pony" PONY_SESSIONS_DIR="$T/link/home/.pony/sessions" \
+		TMPDIR="$T/link" PATH="$T/link/bin:/usr/bin:/bin" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --link > "$T/link/out2.txt" 2>&1
+)
+assert_eq "--link: exit 0" "0" "$?"
+if [ -L "$T/link/bin/pony" ] && [ "$("$T/link/bin/pony" --version)" = "pony 0.59.0" ]; then
+	ok "--link: creates executable symlink in fallback writable PATH dir"
+else
+	ko "--link: creates executable symlink in fallback writable PATH dir"
+fi
+
+# ---------------------------------------------------------------------------
 printf '\n----------------------------\n'
 printf 'passed: %d   failed: %d\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

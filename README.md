@@ -11,7 +11,7 @@ runtime.
 
 [![License: GPLv3 + FAIWL](https://img.shields.io/badge/license-GPLv3%20%2B%20FAIWL-blue)](https://github.com/m374c0r3/faiwl)
 [![Runtime: POSIX sh + AWK](https://img.shields.io/badge/runtime-POSIX%20sh%20%2B%20AWK-brightgreen)](#requirements)
-[![Tests: 798](https://img.shields.io/badge/tests-798%20passing-brightgreen)](#tests)
+[![Tests: 802](https://img.shields.io/badge/tests-802%20passing-brightgreen)](#tests)
 
 ```text
 🦄 build [high] > refactor the parser and run the tests
@@ -63,9 +63,12 @@ available. The TUI line editor uses `stty` + `dd` and falls back to plain
 git clone https://github.com/m374c0r3/pony.git pony
 cd pony
 chmod +x bin/pony
-ln -s "$PWD/bin/pony" ~/.local/bin/pony
-pony --init
+./bin/pony --install
+./bin/pony --init
 ```
+
+`--install` (alias `--link`) creates a no-sudo symlink to `bin/pony` in the
+best writable directory from `PATH`, preferring `~/.local/bin` or `~/bin`.
 
 `--init` creates `~/.pony` with private permissions (`700` directories,
 `600` config/history files): `pony.conf`, `providers.conf`, `models.conf`,
@@ -243,9 +246,9 @@ pony --no-session-output -q ...  ephemeral run
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.58.0, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.59.0, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.58.0 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.59.0 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
 | CLI startup median | **2.6 ms** | 134.9 ms | 54.2 ms |
 | CLI startup RSS | **1.5 MB** | 103.0 MB | 98.7 MB |
@@ -267,7 +270,7 @@ bash test/run.sh
 busybox sh test/run.sh
 ```
 
-The hermetic suite currently has **798 checks** (same result on all three
+The hermetic suite currently has **802 checks** (same result on all three
 shells) covering JSON/SSE parsing, UTF-8 including Cyrillic and emoji,
 read/write/edit/patch/exec flows, hooks/extensions, sessions, resume/follow,
 variants and model parameters, AGENTS.md, compaction, streaming labels,

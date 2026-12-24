@@ -455,7 +455,11 @@ assert_contains_fixed "banner: mode displayed as PONY_MODE" "$T/unit-tmp/banner.
 assert_contains_fixed "banner: version displayed as PONY_VERSION" "$T/unit-tmp/banner.out" "export PONY_VERSION='9.9.9'"
 assert_contains_fixed "banner: session dir displayed as PONY_SESSION_DIR" "$T/unit-tmp/banner.out" "export PONY_SESSION_DIR='$PWD'"
 assert_contains_fixed "banner: session displayed as PONY_SESSION" "$T/unit-tmp/banner.out" "export PONY_SESSION='"
-assert_contains_fixed "banner: title displayed as PONY_TITLE" "$T/unit-tmp/banner.out" "export PONY_TITLE='Example'"
+if grep -q "export PONY_TITLE=" "$T/unit-tmp/banner.out"; then
+	ko "banner: PONY_TITLE removed from startup banner"
+else
+	ok "banner: PONY_TITLE removed from startup banner"
+fi
 assert_contains "banner: pid displayed as PONY_PID" "$T/unit-tmp/banner.out" "export PONY_PID='[0-9]"
 assert_contains_fixed "banner: session file displayed" "$T/unit-tmp/banner.out" "export PONY_OUTPUT_FILE='/tmp/sess.output.jsonl'"
 assert_contains_fixed "banner: input file displayed" "$T/unit-tmp/banner.out" "export PONY_INPUT_FILE='/tmp/inp'"
@@ -1006,7 +1010,7 @@ export PN_AWK PN_TMP PN_HOME PONY_HOME PONY_DATA_DIR PONY_SESSIONS_DIR
 . "$PN_TEST_SRC/lib/session.sh"
 compact_reset() { :; }; goal_load() { :; }; todos_load() { :; }
 session_new
-if [ -n "$PONY_TITLE" ] && [ "$PONY_TITLE" = "$PN_SESSION_NAME" ]; then
+if [ -z "$PONY_TITLE" ]; then
 	printf 'NEW_TITLE=yes\n'
 else
 	printf 'NEW_TITLE=no (title=[%s] name=[%s])\n' "$PONY_TITLE" "$PN_SESSION_NAME"
@@ -1019,7 +1023,7 @@ session_resume abc123
 printf 'RESUMED=[%s]\n' "$PONY_TITLE"
 EOF
 T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/pt/unit.sh" > "$T/pt/out.txt" 2>&1
-assert_contains_fixed "title: new session PONY_TITLE populated at startup" "$T/pt/out.txt" "NEW_TITLE=yes"
+assert_contains_fixed "title: new session PONY_TITLE starts empty" "$T/pt/out.txt" "NEW_TITLE=yes"
 assert_contains_fixed "export: PONY_OUTPUT_FILE matches session log" "$T/pt/out.txt" "OUT_MATCH=yes"
 assert_contains_fixed "export: PONY_INPUT_FILE derived next to output log" "$T/pt/out.txt" "IN_MATCH=yes"
 assert_contains_fixed "export: PONY_SESSION_FILE removed" "$T/pt/out.txt" "OLD=UNSET"
@@ -3946,6 +3950,15 @@ else
 	echo "PSBG-CHILD=yes"
 fi
 bg_cancel_id "$_psid" >/dev/null 2>&1 || :
+echo '=== ps-bg-detached'
+_psdet=$( (run tool_exec '{"command":"nohup sleep 4 >/dev/null 2>&1 & echo $! > detached.pid","background":true}') )
+_i=0; while [ ! -s "$T/bg/proj/detached.pid" ] && [ "$_i" -lt 50 ]; do sleep 0.05; _i=$((_i + 1)); done
+_detpid=$(cat "$T/bg/proj/detached.pid" 2>/dev/null)
+sleep 0.2
+pn_ps_report > "$T/bg/ps-det.out"
+grep -F 'sleep 4' "$T/bg/ps-det.out" >/dev/null && echo "PSDET-SLEEP=yes" || echo "PSDET-SLEEP=no"
+kill "$_detpid" 2>/dev/null || :
+bg_collect || :
 echo '=== timeout-move'
 _tout=$(run tool_exec '{"command":"sleep 2; echo LATE late-secret","timeout":1}')
 printf '%s\n' "$_tout"
@@ -3970,6 +3983,7 @@ assert_contains "bg: timeout result delivered later" "$T/bg/unit.out" "timeout-c
 assert_contains "bg: timeout keeps output after secret scrub" "$T/bg/unit.out" "LATE ***"
 assert_contains "bg: /ps lists orphaned background child process" "$T/bg/unit.out" "PSBG-SLEEP=yes"
 assert_contains "bg: /ps does not report empty child list" "$T/bg/unit.out" "PSBG-CHILD=yes"
+assert_contains "bg: /ps includes detached nohup child with owner marker" "$T/bg/unit.out" "PSDET-SLEEP=yes"
 
 # ---------------------------------------------------------------------------
 section "e2e: iteration limit stops after complete batches"

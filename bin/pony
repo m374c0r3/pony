@@ -32,7 +32,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.55.6"
+PN_VERSION="0.55.7"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -559,7 +559,7 @@ elif [ -n "${PN_NO_SESSION_OUTPUT:-}" ] || \
 	{ [ -n "${PN_BTW_ARG:-}" ] && [ -z "${PN_GOAL_ARG:-}" ]; }; then
 	PN_SESSION_NAME="ephemeral"
 	PN_AGENTS_EXTRA_FILES=""
-	PONY_TITLE=$PN_SESSION_NAME
+	PONY_TITLE=""
 	PN_SESSION_FILE=""
 	: > "$PN_TMP/messages.jsonl"
 	compact_reset

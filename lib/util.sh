@@ -994,14 +994,41 @@ pn_ps_report() {
 	printf '%s\t%s\t%s\n' "$$" "0" "${0##*/}"
 	_psrep_found=0
 	_psrep_seen=" $$ "
+	_psrep_added=" $$ "
 	_psrep_queue=""
+	_psrep_add_root() {
+		_psrep_ar_pid=$1
+		case "$_psrep_ar_pid" in '' | *[!0-9]*) return 0 ;; esac
+		[ -d "/proc/$_psrep_ar_pid" ] || return 0
+		case "$_psrep_added" in
+			*" $_psrep_ar_pid "*) return 0 ;;
+		esac
+		case "$_psrep_seen" in
+			*" $_psrep_ar_pid "*) return 0 ;;
+		esac
+		_psrep_added="${_psrep_added}$_psrep_ar_pid "
+		_psrep_ar_ppid=0
+		while IFS= read -r _psrep_l; do
+			case "$_psrep_l" in
+				PPid:*)
+					_psrep_ar_ppid=${_psrep_l#PPid:}
+					while :; do
+						case "$_psrep_ar_ppid" in ' '*) _psrep_ar_ppid=${_psrep_ar_ppid#?} ;; *) break ;; esac
+					done
+					break
+					;;
+			esac
+		done 2>/dev/null < "/proc/$_psrep_ar_pid/status"
+		case "$_psrep_ar_ppid" in '' | *[!0-9]*) _psrep_ar_ppid=0 ;; esac
+		_psrep_queue="$_psrep_queue $_psrep_ar_pid:$_psrep_ar_ppid"
+	}
 	_psrep_kids=""
 	if [ -r "/proc/$$/task/$$/children" ]; then
 		IFS= read -r _psrep_kids < "/proc/$$/task/$$/children" 2>/dev/null || :
 	fi
 	for _psrep_c in $_psrep_kids; do
 		[ -n "$_psrep_c" ] || continue
-		_psrep_queue="$_psrep_queue $_psrep_c:$$"
+		_psrep_add_root "$_psrep_c"
 	done
 	if command -v bg_dir_set >/dev/null 2>&1; then
 		bg_dir_set
@@ -1011,48 +1038,60 @@ pn_ps_report() {
 			_psrep_sf=$(cat "$_psrep_d/session_file" 2>/dev/null)
 			[ "$_psrep_sf" = "${PN_SESSION_FILE:-~$$}" ] || continue
 			_psrep_bp=$(cat "$_psrep_d/pid" 2>/dev/null)
-			case "$_psrep_bp" in '' | *[!0-9]*) continue ;; esac
-			[ -d "/proc/$_psrep_bp" ] || continue
-			_psrep_bppid=0
-			while IFS= read -r _psrep_l; do
-				case "$_psrep_l" in
-					PPid:*)
-						_psrep_bppid=${_psrep_l#PPid:}
-						while :; do
-							case "$_psrep_bppid" in ' '*) _psrep_bppid=${_psrep_bppid#?} ;; *) break ;; esac
-						done
-						break
-						;;
-				esac
-			done 2>/dev/null < "/proc/$_psrep_bp/status"
-			case "$_psrep_bppid" in '' | *[!0-9]*) _psrep_bppid=0 ;; esac
-			_psrep_queue="$_psrep_queue $_psrep_bp:$_psrep_bppid"
+			_psrep_add_root "$_psrep_bp"
 		done
 	fi
-	while [ -n "$_psrep_queue" ]; do
-		set -- $_psrep_queue
-		_psrep_item=$1
-		shift
-		_psrep_queue=$*
-		_psrep_c=${_psrep_item%%:*}
-		_psrep_parent=${_psrep_item#*:}
-		case "$_psrep_seen" in *" $_psrep_c "*) continue ;; esac
-		_psrep_seen="${_psrep_seen}$_psrep_c "
-		_psrep_found=$((_psrep_found + 1))
-		_psrep_cmd=$(tr '\000' ' ' < "/proc/$_psrep_c/cmdline" 2>/dev/null) || _psrep_cmd=""
-		_psrep_cmd=${_psrep_cmd% }
-		if [ -z "$_psrep_cmd" ]; then
-			_psrep_cmd=""
-			IFS= read -r _psrep_cmd < "/proc/$_psrep_c/comm" 2>/dev/null || :
+	_psrep_scanned=0
+	while :; do
+		while [ -n "$_psrep_queue" ]; do
+			set -- $_psrep_queue
+			_psrep_item=$1
+			shift
+			_psrep_queue=$*
+			_psrep_c=${_psrep_item%%:*}
+			_psrep_parent=${_psrep_item#*:}
+			case "$_psrep_seen" in *" $_psrep_c "*) continue ;; esac
+			_psrep_seen="${_psrep_seen}$_psrep_c "
+			_psrep_found=$((_psrep_found + 1))
+			_psrep_cmd=$(tr '\000' ' ' < "/proc/$_psrep_c/cmdline" 2>/dev/null) || _psrep_cmd=""
+			_psrep_cmd=${_psrep_cmd% }
+			if [ -z "$_psrep_cmd" ]; then
+				_psrep_cmd=""
+				IFS= read -r _psrep_cmd < "/proc/$_psrep_c/comm" 2>/dev/null || :
+			fi
+			printf '%s\t%s\t%s\n' "$_psrep_c" "$_psrep_parent" "$_psrep_cmd"
+			_psrep_kids=""
+			if [ -r "/proc/$_psrep_c/task/$_psrep_c/children" ]; then
+				IFS= read -r _psrep_kids < "/proc/$_psrep_c/task/$_psrep_c/children" 2>/dev/null || :
+			fi
+			for _psrep_k in $_psrep_kids; do
+				[ -n "$_psrep_k" ] || continue
+				_psrep_queue="$_psrep_queue $_psrep_k:$_psrep_c"
+			done
+		done
+		[ "$_psrep_scanned" = 1 ] && break
+		_psrep_scanned=1
+		# Descendants of background jobs keep PONY_BG_OWNER in their
+		# environment even after the wrapper exits and is reparented.
+		[ -d /proc ] || continue
+		_psrep_owner="PONY_BG_OWNER=$$"
+		_psrep_envfiles=""
+		if printf '' | grep -z -q '' 2>/dev/null; then
+			_psrep_envfiles=$(LC_ALL=C grep -z -l -F -- "$_psrep_owner" \
+				/proc/[0-9]*/environ 2>/dev/null)
+		else
+			for _psrep_path in /proc/[0-9]*/environ; do
+				[ -r "$_psrep_path" ] || continue
+				if tr '\000' '\n' 2>/dev/null < "$_psrep_path" | \
+					grep -Fxq -- "$_psrep_owner"; then
+					_psrep_envfiles="$_psrep_envfiles $_psrep_path"
+				fi
+			done
 		fi
-		printf '%s\t%s\t%s\n' "$_psrep_c" "$_psrep_parent" "$_psrep_cmd"
-		_psrep_kids=""
-		if [ -r "/proc/$_psrep_c/task/$_psrep_c/children" ]; then
-			IFS= read -r _psrep_kids < "/proc/$_psrep_c/task/$_psrep_c/children" 2>/dev/null || :
-		fi
-		for _psrep_k in $_psrep_kids; do
-			[ -n "$_psrep_k" ] || continue
-			_psrep_queue="$_psrep_queue $_psrep_k:$_psrep_c"
+		for _psrep_path in $_psrep_envfiles; do
+			_psrep_p=${_psrep_path#/proc/}
+			_psrep_p=${_psrep_p%/environ}
+			_psrep_add_root "$_psrep_p"
 		done
 	done
 	[ "$_psrep_found" -gt 0 ] || printf '(no child processes)\n'

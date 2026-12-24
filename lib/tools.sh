@@ -681,7 +681,9 @@ bg_start() {
 	date -u +%Y-%m-%dT%H:%M:%SZ > "$_bg_dir/created" 2>/dev/null || :
 	_bg_sh="${PONY_EXEC_SHELL:-/bin/sh}"
 	_bg_max="${PONY_EXEC_MAX:-262144}"
+	_bg_owner=$$
 	(
+		export PONY_BG_OWNER="$_bg_owner"
 		cd "$_bg_bwd" 2>/dev/null || {
 			printf 'bg: bad workdir: %s\n' "$_bg_bwd" > "$_bg_dir/out"
 			printf '127\n' > "$_bg_dir/rc"

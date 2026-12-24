@@ -70,7 +70,6 @@ tui_banner() {
 	pn_export_line PONY_SESSION "${PN_SESSION_NAME:-}"
 	pn_export_line PONY_SESSION_DIR "$PWD"
 	pn_export_line PONY_OUTPUT_FILE "${PONY_OUTPUT_FILE:-${PN_SESSION_FILE:-}}"
-	pn_export_line PONY_TITLE "${PONY_TITLE:-}"
 	pn_export_line PONY_VARIANT "${PONY_VARIANT:-}"
 	pn_export_line PONY_VERSION "${PONY_VERSION:-$PN_VERSION}"
 	if [ -n "${PN_GOAL:-}" ]; then

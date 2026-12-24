@@ -106,7 +106,7 @@ session_new() {
 	PN_SESSION_TITLE_SET=0
 	PN_AGENTS_EXTRA_FILES=""
 	[ -n "${PN_TMP:-}" ] && : > "$PN_TMP/agents.extra" 2>/dev/null || :
-	PONY_TITLE=$PN_SESSION_NAME
+	PONY_TITLE=""
 	: > "$PN_TMP/messages.jsonl"
 	compact_reset
 	command -v goal_load >/dev/null 2>&1 && goal_load
@@ -218,7 +218,6 @@ _session_title_refresh() {
 			PONY_TITLE=$(session_preview "$PN_SESSION_FILE" 2>/dev/null)
 			[ "$PONY_TITLE" = "—" ] && PONY_TITLE=""
 		fi
-		[ -n "$PONY_TITLE" ] || PONY_TITLE=${PN_SESSION_NAME:-}
 	fi
 	pn_export_pony_env
 }

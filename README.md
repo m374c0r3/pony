@@ -187,7 +187,7 @@ Python at runtime.
    ```
 
 9. **Offline deterministic agent development** — script SSE turns with the mock
-   provider, run the hermetic 727-check suite on three shells, and reproduce
+   provider, run the hermetic 729-check suite on three shells, and reproduce
    local benchmark numbers without API calls.
 
    ```sh
@@ -969,20 +969,20 @@ pony --provider mock --mock-dir mock -p "read it"
 OpenAI-compatible SSE server with isolated configurations (12 cold-start and 7
 one-shot runs, medians; no tools are executed). Reference run on Linux 7.3.4
 x86_64, AMD Ryzen AI 9 H 365 (20 threads), 29 GiB RAM, Node v26.13.0
-(2026-12-24), with pony 0.49.0, pi 1.5.2 and opencode v2.5.1:
+(2026-12-24), with pony 0.50.0, pi 1.5.2 and opencode v2.5.1:
 
-| Metric | pony 0.49.0 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.50.0 | pi 1.5.2 | opencode v2.5.1 |
 |---|---|---|---|
 | Runtime | POSIX sh + awk + curl/wget | Node.js | native binary (bundled) |
 | Installed footprint | ~0.7 MB repo (~9k LOC) | ~160 MB npm package | ~1.1 GB npm package (262 MB active Linux binary) |
 | CLI startup (`--version`), median | 2.6 ms | 900.6 ms | 332.1 ms |
-| CLI startup peak RSS | 0.7 MB | 100.2 MB | 89.7 MB |
-| One-shot mock turn, median | 56.0 ms | 1380.3 ms | 5981.3 ms |
+| CLI startup peak RSS | 1.5 MB | 100.2 MB | 89.7 MB |
+| One-shot mock turn, median | 56.2 ms | 1380.3 ms | 5981.3 ms |
 | One-shot mock turn peak RSS | 21.4 MB | 114.7 MB | 610.9 MB |
 | HTTP requests per turn | 1 | 1 | 1 (`--title` set) |
 | Request bytes | 9724 | 5477 | 20497 |
 
-On the same host, pony 0.31.7 measured about 8.1 ms CLI startup / 3.7 MB RSS and 226.5 ms one-shot mock turn / 21.5 MB RSS (same prompt/config; 8940 request bytes); pony 0.41.1 measured 13.0 ms / 5.9 MB and 181.3 ms / 28.9 MB. The 0.49.0 release is faster and lighter on startup than 0.31.7 and ~4.0× faster on the one-shot turn, with essentially the same turn RSS.
+On the same host, pony 0.31.7 measured about 8.1 ms CLI startup / 3.7 MB RSS and 226.5 ms one-shot mock turn / 21.5 MB RSS (same prompt/config; 8940 request bytes); pony 0.41.1 measured 13.0 ms / 5.9 MB and 181.3 ms / 28.9 MB. The 0.50.0 release is faster and lighter on startup than 0.31.7 and ~4.0× faster on the one-shot turn, with essentially the same turn RSS.
 
 Commands: `python3 tools/bench.py`. The mock server returns a fixed `OK`
 stream; latency excludes external API/model time. pi runs with `--offline
@@ -1001,12 +1001,12 @@ busybox sh test/run.sh
 ```
 
 The suite is hermetic (fake `PONY_HOME` with include chain/extensions, isolated
-project/data dirs, mock SSE turns) and currently has **727 checks** covering:
+project/data dirs, mock SSE turns) and currently has **729 checks** covering:
 JSON/SSE parsing, UTF-8 (Cyrillic, `\u` escapes, surrogate pairs, truncation),
 e2e read/write/edit/exec flows, hooks and extension tools, resume and session
 ids, provider/model registry and overrides, AGENTS.md, grep ignore, compaction
 (including live-streamed summary output), stream errors/rollback, live
-streaming, thinking deltas, skills, colors, exec limits/rc, modes and prompt
+streaming (`[reasoning]` / `[content]` live labels), thinking deltas, skills, colors, exec limits/rc, modes and prompt
 consistency with built-in tools, dynamic prompt sections/active-tool lists, line editor keys (including Shift+Tab vs
 Tab), export/import, goal rounds/reviewer, btw, index selection, `!!cmd`,
 quiet/raw modes, 6-char session ids, refresh/follow, compact session list,

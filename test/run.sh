@@ -318,8 +318,9 @@ LC_ALL=C awk -f "$_awk/jsonlib.awk" -f "$_awk/sse-openai.awk" \
 	< "$T/unit-tmp/think.sse" > "$T/unit-tmp/th-live.txt" 2>&1
 assert_eq "thinking: openai reasoning_content accumulated" "step 1 step 2" "$(cat "$T/unit-tmp/th-t.txt")"
 assert_eq "thinking: content separate" "ANSWER" "$(cat "$T/unit-tmp/th-c.txt")"
-assert_contains_fixed "thinking: live gray label rendered" "$T/unit-tmp/th-live.txt" "<GR>[thinking] step 1 step 2<R>"
+assert_contains_fixed "thinking: live gray label rendered" "$T/unit-tmp/th-live.txt" "<GR>[reasoning] step 1 step 2<R>"
 assert_contains "thinking: live answer rendered" "$T/unit-tmp/th-live.txt" "ANSWER"
+assert_contains_fixed "thinking: content marker rendered" "$T/unit-tmp/th-live.txt" "[content] ANSWER"
 
 cat > "$T/unit-tmp/think-a.sse" <<'SSE'
 event: content_block_start
@@ -339,7 +340,8 @@ LC_ALL=C awk -f "$_awk/jsonlib.awk" -f "$_awk/sse-anthropic.awk" \
 	-v LIVE=1 -v FLUSH=1 < "$T/unit-tmp/think-a.sse" > "$T/unit-tmp/tha-live.txt" 2>&1
 assert_eq "thinking: anthropic thinking_delta accumulated" "hmm" "$(cat "$T/unit-tmp/tha-t.txt")"
 assert_eq "thinking: anthropic text separate" "ok" "$(cat "$T/unit-tmp/tha-c.txt")"
-assert_contains "thinking: anthropic live label" "$T/unit-tmp/tha-live.txt" "\[thinking\] hmm"
+assert_contains "thinking: anthropic live reasoning label" "$T/unit-tmp/tha-live.txt" "\[reasoning\] hmm"
+assert_contains_fixed "thinking: anthropic live content marker" "$T/unit-tmp/tha-live.txt" "[content] ok"
 
 # ---------------------------------------------------------------------------
 section "unit: prompt text (build/plan/btw) and index selection"

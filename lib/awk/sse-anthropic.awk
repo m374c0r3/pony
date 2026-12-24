@@ -12,6 +12,7 @@ function live_text(c) {
 	end_thinking()
 	printf "%s", c >> OUT_CONTENT
 	if (LIVE != 0) {
+		if (!CT_ACTIVE) { printf "[content] "; CT_ACTIVE = 1 }
 		printf "%s", c
 		if (FLUSH != 0) fflush()
 	}
@@ -23,7 +24,7 @@ function thinking_delta(c) {
 	if (LIVE != 0) {
 		if (!TH_ACTIVE) {
 			if (THINK_OPEN != "") printf "%s", THINK_OPEN
-			printf "[thinking] "
+			printf "[reasoning] "
 			TH_ACTIVE = 1
 		}
 		printf "%s", c

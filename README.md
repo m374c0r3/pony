@@ -950,18 +950,20 @@ pony --provider mock --mock-dir mock -p "read it"
 OpenAI-compatible SSE server with isolated configurations (12 cold-start and 7
 one-shot runs, medians; no tools are executed). Reference run on Linux 7.3.4
 x86_64, AMD Ryzen AI 9 H 365 (20 threads), 29 GiB RAM, Node v26.13.0
-(2026-12-24), with pony 0.41.0, pi 1.5.2 and opencode v2.5.1:
+(2026-12-24), with pony 0.41.1, pi 1.5.2 and opencode v2.5.1:
 
-| Metric | pony 0.41.0 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.41.1 | pi 1.5.2 | opencode v2.5.1 |
 |---|---|---|---|
 | Runtime | POSIX sh + awk + curl/wget | Node.js | native binary (bundled) |
 | Installed footprint | ~0.7 MB repo (~9k LOC) | ~160 MB npm package | ~1.1 GB npm package (262 MB active Linux binary) |
-| CLI startup (`--version`), median | 69.5 ms | 900.6 ms | 332.1 ms |
-| CLI startup peak RSS | 6.5 MB | 100.2 MB | 89.7 MB |
-| One-shot mock turn, median | 806.6 ms | 1380.3 ms | 5981.3 ms |
-| One-shot mock turn peak RSS | 31.5 MB | 114.7 MB | 610.9 MB |
+| CLI startup (`--version`), median | 13.0 ms | 900.6 ms | 332.1 ms |
+| CLI startup peak RSS | 5.9 MB | 100.2 MB | 89.7 MB |
+| One-shot mock turn, median | 181.3 ms | 1380.3 ms | 5981.3 ms |
+| One-shot mock turn peak RSS | 28.9 MB | 114.7 MB | 610.9 MB |
 | HTTP requests per turn | 1 | 1 | 1 (`--title` set) |
 | Request bytes | 9724 | 5477 | 20497 |
+
+On the same host, pony 0.31.7 measured about 7.7 ms CLI startup / 3.6 MB RSS and 229 ms one-shot mock turn / 21 MB RSS (same prompt/config; 8940 request bytes). The newer version is faster on the one-shot turn despite the larger request, while paying ~5 ms more startup time and ~7 MB more turn RSS.
 
 Commands: `python3 tools/bench.py`. The mock server returns a fixed `OK`
 stream; latency excludes external API/model time. pi runs with `--offline

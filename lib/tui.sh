@@ -200,12 +200,23 @@ tui_read_line() {
 					_rl_new=1
 				fi
 			fi
+			_rl_bg_active=0
+			if command -v bg_session_pending >/dev/null 2>&1; then
+				bg_session_pending
+				[ "${PN_BG_READY:-0}" = 1 ] && _rl_new=1
+				[ "${PN_BG_PENDING:-0}" = 1 ] && _rl_bg_active=1
+			fi
 			if [ "$_rl_new" = 1 ] || [ -f "$PN_TMP/sig.usr1" ] || [ -f "$PN_TMP/sig.usr2" ]; then
 				: > "$_rl_marker" 2>/dev/null || :
 				kill -TERM "$_rl_awk" 2>/dev/null || :
 				break
 			fi
-			sleep "$_rl_iv" 2>/dev/null &
+			_rl_tick=$_rl_iv
+			if [ "$_rl_bg_active" = 1 ]; then
+				_rl_tick=0.25
+				case "$_rl_iv" in 0.*) _rl_tick=$_rl_iv ;; esac
+			fi
+			sleep "$_rl_tick" 2>/dev/null &
 			_rl_sleep=$!
 			wait "$_rl_sleep" 2>/dev/null || :
 			kill "$_rl_sleep" 2>/dev/null || :
@@ -228,6 +239,7 @@ tui_read_line() {
 		_rl_rc=130
 	fi
 	if [ -f "$_rl_marker" ]; then
+		printf '\r\033[J' > /dev/tty 2>/dev/null || :
 		rm -f "$_rl_marker" 2>/dev/null || :
 		_rl_rc=15
 	fi
@@ -924,7 +936,15 @@ tui_prompt_loop() {
 		if command -v bg_collect >/dev/null 2>&1; then
 			bg_collect || :
 			if [ "${PN_BG_COLLECTED:-0}" -gt 0 ]; then
-				tui_note "background result received"
+				if [ -n "${PN_BG_EVENTS:-}" ]; then
+					while IFS= read -r _tbg_ev || [ -n "$_tbg_ev" ]; do
+						[ -n "$_tbg_ev" ] || continue
+						tui_event "[background] $_tbg_ev"
+					done <<EOF
+$PN_BG_EVENTS
+EOF
+				fi
+				PN_BG_EVENTS=""
 				agent_turn
 				[ "${PN_EVENT_KILL:-0}" = 1 ] || [ "${PN_EVENT_TERM:-0}" = 1 ] && break
 				continue

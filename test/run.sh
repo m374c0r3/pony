@@ -3924,9 +3924,12 @@ _bgo=$(run tool_exec '{"command":"printf BGDONE","background":true}')
 printf '%s\n' "$_bgo" | head -1
 _id=$(printf '%s\n' "$_bgo" | sed -n 's/.*id=\(bg_[a-z0-9]*\).*/\1/p' | head -1)
 _i=0; while [ ! -f "$PONY_DATA_DIR/bg/$_id/rc" ] && [ "$_i" -lt 50 ]; do sleep 0.05; _i=$((_i + 1)); done
+bg_session_pending; echo "pending=$PN_BG_PENDING ready=$PN_BG_READY"
 bg_collect; echo "collected=$PN_BG_COLLECTED"
+printf 'BGEV=[%s]\n' "$PN_BG_EVENTS"
 grep -o '<background-result[^"]*' "$PN_TMP/messages.jsonl" | head -1
 bg_collect; echo "collected2=$PN_BG_COLLECTED"
+bg_session_pending; echo "after_pending=$PN_BG_PENDING after_ready=$PN_BG_READY"
 echo '=== cancel'
 _cout=$(run tool_exec '{"command":"sleep 5; printf NEVER","background":true}')
 _cid=$(printf '%s\n' "$_cout" | sed -n 's/.*id=\(bg_[a-z0-9]*\).*/\1/p' | head -1)
@@ -3980,8 +3983,12 @@ EOF
 T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/bg/unit.sh" > "$T/bg/unit.out" 2>&1
 assert_contains "bg: foreground command still works" "$T/bg/unit.out" "FG"
 assert_contains "bg: background start reports id" "$T/bg/unit.out" "started in the background: id=bg_"
+assert_contains_fixed "bg: pending/ready status before collection" "$T/bg/unit.out" "pending=0 ready=1"
 assert_contains "bg: collect delivers result once" "$T/bg/unit.out" "collected=1"
+assert_contains_fixed "bg: collect exposes id/status/command summary" "$T/bg/unit.out" "BGEV=[bg_"
+assert_contains_fixed "bg: event summary includes exit status" "$T/bg/unit.out" " exit=0 "
 assert_contains "bg: second collect has nothing" "$T/bg/unit.out" "collected2=0"
+assert_contains_fixed "bg: no pending/ready left after collection" "$T/bg/unit.out" "after_pending=0 after_ready=0"
 assert_contains "bg: cancel reports cancelled" "$T/bg/unit.out" "Cancelled bg_"
 assert_contains "bg: cancel kills child process" "$T/bg/unit.out" "CANCEL-CHILD-DEAD"
 assert_contains "bg: cancelled job sends no notification" "$T/bg/unit.out" "cancel-collected=0"

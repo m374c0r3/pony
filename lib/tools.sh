@@ -714,10 +714,38 @@ bg_start() {
 	return 0
 }
 
+# bg_session_pending — inspect current-session background jobs. Sets
+# PN_BG_PENDING=1 while any matching job is still running, and PN_BG_READY=1
+# when at least one finished job has not been collected yet.
+bg_session_pending() {
+	PN_BG_PENDING=0
+	PN_BG_READY=0
+	bg_dir_set
+	[ -d "$PN_BG_DIR_PATH" ] || return 0
+	for _bsp_dir in "$PN_BG_DIR_PATH"/bg_*; do
+		[ -d "$_bsp_dir" ] || continue
+		[ -f "$_bsp_dir/notified" ] && continue
+		_bsp_sess=""
+		IFS= read -r _bsp_sess < "$_bsp_dir/session" 2>/dev/null || :
+		[ "$_bsp_sess" = "${PN_SESSION_NAME:-}" ] || continue
+		_bsp_sfile=""
+		IFS= read -r _bsp_sfile < "$_bsp_dir/session_file" 2>/dev/null || :
+		[ "$_bsp_sfile" = "${PN_SESSION_FILE:-~$$}" ] || continue
+		if [ -f "$_bsp_dir/rc" ]; then
+			PN_BG_READY=1
+		else
+			PN_BG_PENDING=1
+		fi
+	done
+	return 0
+}
+
 # bg_collect — append <background-result> messages for completed jobs of the
-# current session that were not reported yet. Sets PN_BG_COLLECTED.
+# current session that were not reported yet. Sets PN_BG_COLLECTED and
+# PN_BG_EVENTS (newline-separated "id exit=rc command" summaries).
 bg_collect() {
 	PN_BG_COLLECTED=0
+	PN_BG_EVENTS=""
 	bg_dir_set
 	_base=$PN_BG_DIR_PATH
 	[ -d "$_base" ] || return 0
@@ -741,6 +769,9 @@ bg_collect() {
 		_bc_content=$(printf '<background-result kind="shell" id="%s" exit="%s">\n' "$_bc_id" "$_bc_rc"; head -c "${PONY_BG_OUTPUT_MAX:-8192}" "$_bc_dir/out" 2>/dev/null; printf '\n</background-result>')
 		_bc_esc=$(printf '%s' "$_bc_content" | json_esc)
 		msg_append "{\"role\":\"user\",\"content\":\"$_bc_esc\"}"
+		_bc_cmd=$(pn_preview "$_bc_dir/command" 80 2>/dev/null) || _bc_cmd=""
+		_bc_ev="$_bc_id exit=$_bc_rc${_bc_cmd:+ $_bc_cmd}"
+		PN_BG_EVENTS="${PN_BG_EVENTS}${PN_BG_EVENTS:+$PN_NL}$_bc_ev"
 		PN_BG_COLLECTED=$((PN_BG_COLLECTED + 1))
 	done
 	return 0

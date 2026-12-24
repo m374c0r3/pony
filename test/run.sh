@@ -1752,9 +1752,9 @@ assert_eq "lineedit: INITIAL + edit" "abZc" "$_le"
 _le=$(run_le 'abXY\033[Z'); _le_rc=$?
 assert_eq "lineedit: shift+tab returns buffer" "abXY" "$_le"
 assert_eq "lineedit: shift+tab toggle status" "11" "$_le_rc"
-_le=$(run_le 'abXY\030e'); _le_rc=$?
-assert_eq "lineedit: ctrl-x e returns buffer" "abXY" "$_le"
-assert_eq "lineedit: ctrl-x e status" "12" "$_le_rc"
+_le=$(run_le 'abXY\005'); _le_rc=$?
+assert_eq "lineedit: ctrl-e returns buffer" "abXY" "$_le"
+assert_eq "lineedit: ctrl-e status" "12" "$_le_rc"
 _le=$(run_le 'abXY\022'); _le_rc=$?
 assert_eq "lineedit: ctrl-r returns buffer" "abXY" "$_le"
 assert_eq "lineedit: ctrl-r refresh status" "13" "$_le_rc"

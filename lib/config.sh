@@ -255,7 +255,7 @@ config_defaults() {
 	: "${PONY_GOAL_JUDGE_MAX_TOKENS:=1024}"
 	: "${PONY_GOAL_TOOL_MAX:=8192}"
 
-	# editor (/editor, Ctrl-X E): VISUAL then EDITOR; PONY_EDITOR first
+	# editor (/editor, Ctrl-E): VISUAL then EDITOR; PONY_EDITOR first
 	: "${PONY_EDITOR:=}"
 	# --export redacts title/cwd when 1
 	: "${PONY_SANITIZE:=0}"

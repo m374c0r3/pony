@@ -8,7 +8,7 @@
 # Supported keys:
 #   printable text (incl. UTF-8), Enter        accept
 #   Alt+Enter (Esc+Enter, Esc[13;2u etc.)      insert newline (multiline input)
-#   Left/Right, Home/End (Ctrl-A/E)            move cursor (UTF-8 aware)
+#   Left/Right, Home/End (Ctrl-A)              move cursor (UTF-8 aware)
 #   Up/Down                                    command history (or vertical
 #                                              movement in multiline buffers)
 #   Backspace / Delete                         delete previous / next char
@@ -18,7 +18,7 @@
 #   Shift+Tab (Esc+[Z)                         return current buffer with
 #                                              exit 11 (mode toggle hook)
 #   Tab                                        insert two spaces
-#   Ctrl-X E                                   return current buffer with
+#   Ctrl-E                                     return current buffer with
 #                                              exit 12 (external editor hook)
 #   Ctrl-R                                     return current buffer with
 #                                              exit 13 (session refresh hook)
@@ -383,17 +383,10 @@ BEGIN {
 			readesc()
 		} else if (c == "\t") {               # Tab: insert two spaces
 			insert("  ")
-		} else if (c == "\030") {             # Ctrl-X prefix
-			if (!readbyte()) {
-				clear_area()
-				out("\n")
-				exit 1
-			}
-			if (tolower(RB) == "e") {     # Ctrl-X E: edit in $EDITOR
-				clear_area()
-				printf "%s", buf
-				exit 12
-			}
+		} else if (c == "\005") {             # Ctrl-E: edit in $EDITOR
+			clear_area()
+			printf "%s", buf
+			exit 12
 		} else if (c == "\022") {             # Ctrl-R: refresh session
 			clear_area()
 			printf "%s", buf
@@ -415,8 +408,6 @@ BEGIN {
 			delnext()
 		} else if (c == "\001") {             # Ctrl-A
 			cur = 0
-		} else if (c == "\005") {             # Ctrl-E
-			cur = length(buf)
 		} else if (c == "\025") {             # Ctrl-U
 			buf = substr(buf, cur + 1)
 			cur = 0

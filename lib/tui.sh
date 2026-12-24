@@ -150,7 +150,7 @@ tui_stream_error() {
 # editor (lib/awk/lineedit.awk) with per-byte reads via dd, restores the tty
 # and returns the accepted line on stdout (status 0; 130 = Ctrl-C cancel,
 # 1 = EOF/Ctrl-D; 11 = Shift+Tab mode toggle with current buffer returned;
-# 12 = Ctrl-X E editor request; 13 = Ctrl-R refresh request; 14 = Ctrl-T
+# 12 = Ctrl-E editor request; 13 = Ctrl-R refresh request; 14 = Ctrl-T
 # variant cycle request, current buffer returned).
 # Falls back to plain `read` when there is no tty/stty/dd.
 tui_read_line() {
@@ -1033,11 +1033,11 @@ tui_help() {
     Backspace/Delete  delete character left/right
     Ctrl-C            interrupt the agent stream/turn / cancel the input line
     Ctrl-D            exit (on an empty line)
+    Ctrl-E            edit current input in \$VISUAL/\$EDITOR
     Ctrl-R            reload the session from disk (/refresh)
     Ctrl-T            cycle variant (next in the list)
     Ctrl-U/Ctrl-K/Ctrl-W  kill before cursor / after cursor / word
-    Ctrl-X E          edit current input in \$VISUAL/\$EDITOR
-    Home/End, Ctrl-A/E  beginning/end of line
+    Home/End, Ctrl-A  beginning/end of line
     Left/Right        move the cursor in the input line
     Shift+Tab         switch mode build / plan / btw (draft is preserved)
     Up/Down           command history (in multiline input: move between lines)

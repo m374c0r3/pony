@@ -750,7 +750,7 @@ sidecar:
 - `/ls`, `/lsa`, `/sessions`, `/new`, `/clear`
 - `/delete [N|id]`, `/rm [N|id]` (without argument: list current-dir sessions
   and prompt for a choice), `/export [file]`, `/import <file>`
-- `/editor [text]` (Ctrl-X E), `/quit`, `/exit`
+- `/editor [text]` (Ctrl-E), `/quit`, `/exit`
 - `!cmd` — run a shell command; `!!cmd` — run a command, show its output on
   the screen and insert it into the editable input line for editing/sending.
 - **Shift+Tab** switches build/plan/btw and preserves the draft; plain Tab
@@ -761,7 +761,7 @@ sidecar:
   The line editor accounts for the emoji's two-column terminal width.
 
 The line editor (`lib/awk/lineedit.awk`, `stty` + POSIX awk, no readline) is
-UTF-8-aware and supports arrows, Home/End, Ctrl-A/E/U/K/W, Ctrl-X E, Ctrl-R,
+UTF-8-aware and supports arrows, Home/End, Ctrl-A/U/K/W, Ctrl-E, Ctrl-R,
 Ctrl-T, Alt+Enter for multiline input, Ctrl-C cancel, Ctrl-D EOF. Up/Down
 navigate command history (`PONY_HISTORY_FILE`, up to `PONY_HISTORY_MAX`
 entries); in multiline input they move vertically between lines.
@@ -982,20 +982,20 @@ pony --provider mock --mock-dir mock -p "read it"
 OpenAI-compatible SSE server with isolated configurations (12 cold-start and 7
 one-shot runs, medians; no tools are executed). Reference run on Linux 7.3.4
 x86_64, AMD Ryzen AI 9 H 365 (20 threads), 29 GiB RAM, Node v26.13.0
-(2026-12-24), with pony 0.55.4, pi 1.5.2 and opencode v2.5.1:
+(2026-12-24), with pony 0.55.5, pi 1.5.2 and opencode v2.5.1:
 
-| Metric | pony 0.55.4 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.55.5 | pi 1.5.2 | opencode v2.5.1 |
 |---|---|---|---|
 | Runtime | POSIX sh + awk + curl/wget | Node.js | native binary (bundled) |
 | Installed footprint | ~0.7 MB repo (~9k LOC) | ~160 MB npm package | ~1.1 GB npm package (262 MB active Linux binary) |
-| CLI startup (`--version`), median | 2.4 ms | 900.6 ms | 332.1 ms |
-| CLI startup peak RSS | 1.0 MB | 100.2 MB | 89.7 MB |
-| One-shot mock turn, median | 54.3 ms | 1380.3 ms | 5981.3 ms |
+| CLI startup (`--version`), median | 2.5 ms | 900.6 ms | 332.1 ms |
+| CLI startup peak RSS | 0.8 MB | 100.2 MB | 89.7 MB |
+| One-shot mock turn, median | 56.6 ms | 1380.3 ms | 5981.3 ms |
 | One-shot mock turn peak RSS | 21.4 MB | 114.7 MB | 610.9 MB |
 | HTTP requests per turn | 1 | 1 | 1 (`--title` set) |
 | Request bytes | 9724 | 5477 | 20497 |
 
-On the same host, pony 0.31.7 measured about 8.1 ms CLI startup / 3.7 MB RSS and 226.5 ms one-shot mock turn / 21.5 MB RSS (same prompt/config; 8940 request bytes); pony 0.41.1 measured 13.0 ms / 5.9 MB and 181.3 ms / 28.9 MB. The 0.55.4 release is faster and lighter on startup than 0.31.7 and ~4.1× faster on the one-shot turn, with essentially the same turn RSS.
+On the same host, pony 0.31.7 measured about 8.1 ms CLI startup / 3.7 MB RSS and 226.5 ms one-shot mock turn / 21.5 MB RSS (same prompt/config; 8940 request bytes); pony 0.41.1 measured 13.0 ms / 5.9 MB and 181.3 ms / 28.9 MB. The 0.55.5 release is faster and lighter on startup than 0.31.7 and ~4.1× faster on the one-shot turn, with essentially the same turn RSS.
 
 Commands: `python3 tools/bench.py`. The mock server returns a fixed `OK`
 stream; latency excludes external API/model time. pi runs with `--offline
@@ -1078,7 +1078,7 @@ tools/bench.py      pony/pi/opencode local benchmark
   while the line editor is blocked waiting for a keypress.
 - No autocomplete in the TUI; line editing is basic (history is single-line
   only; long wrapped lines are positioned approximately).
-- `/editor` and Ctrl-X E send the saved text immediately without returning to
+- `/editor` and Ctrl-E send the saved text immediately without returning to
   the one-line composer.
 - `patch` implements a validated subset of the opencode `*** Begin Patch`
   format with exact hunk matching (no fuzzy context matching).

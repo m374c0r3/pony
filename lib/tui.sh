@@ -74,7 +74,7 @@ tui_banner() {
 
 tui_tool_call() {
 	{ pn_is_quiet || pn_is_raw; } && return 0
-	_pv=$(pn_preview "$2" 90)
+	_pv=$(cat "$2" 2>/dev/null)
 	printf ' %s%s%s %s%s%s\n' \
 		"$PN_C_YELLOW" "$1" "$PN_C_RESET" "$PN_C_DIM" "$_pv" "$PN_C_RESET"
 }

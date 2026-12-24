@@ -409,6 +409,8 @@ _ps_child=\$!
 tui_dispatch_line /ps > "$T/unit-tmp/disp-ps.out" 2>&1
 printf 'PSCHILD=%s\n' "\$_ps_child" >> "$T/unit-tmp/disp-ps.out"
 wait "\$_ps_child" 2>/dev/null
+printf '%s' '{"command":"printf LONG-TOOL-CALL-VISIBILITY-MARKER-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ-abcdefghijklmnopqrstuvwxyz"}' > "$T/unit-tmp/toolcall-long.json"
+tui_tool_call exec "$T/unit-tmp/toolcall-long.json" > "$T/unit-tmp/toolcall-long.out" 2>&1
 PONY_HISTORY_FILE="$T/unit-tmp/tui-hist" PONY_HISTORY_MAX=2
 tui_history_add hello
 tui_history_add hello
@@ -505,6 +507,7 @@ if grep -q 'sleep' "$T/unit-tmp/disp-ps.out"; then
 else
 	ko "/ps shows child process command"
 fi
+assert_contains_fixed "tool call: long arguments are shown in full" "$T/unit-tmp/toolcall-long.out" "LONG-TOOL-CALL-VISIBILITY-MARKER-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ-abcdefghijklmnopqrstuvwxyz"
 if grep -q '/resume' "$T/unit-tmp/help.out"; then
 	ko "help: /resume command removed"
 else

@@ -751,7 +751,7 @@ bg_collect() {
 		_bc_content=$(printf '<background-result kind="shell" id="%s" exit="%s">\n' "$_bc_id" "$_bc_rc"; head -c "${PONY_BG_OUTPUT_MAX:-8192}" "$_bc_dir/out" 2>/dev/null; printf '\n</background-result>')
 		_bc_esc=$(printf '%s' "$_bc_content" | json_esc)
 		msg_append "{\"role\":\"user\",\"content\":\"$_bc_esc\"}"
-		_bc_cmd=$(pn_preview "$_bc_dir/command" 80 2>/dev/null) || _bc_cmd=""
+		_bc_cmd=$(tr '\n\r' '  ' < "$_bc_dir/command" 2>/dev/null) || _bc_cmd=""
 		_bc_ev="$_bc_id exit=$_bc_rc${_bc_cmd:+ $_bc_cmd}"
 		PN_BG_EVENTS="${PN_BG_EVENTS}${PN_BG_EVENTS:+$PN_NL}$_bc_ev"
 		PN_BG_COLLECTED=$((PN_BG_COLLECTED + 1))

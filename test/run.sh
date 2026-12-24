@@ -3121,11 +3121,18 @@ model_settings m '{"temperature":0.2,"reasoningEffort":"medium"}'
 model_body m '{"store":false}'
 model_variant m deep '{"reasoningEffort":"high","temperature":0.5}'
 model_variant m fast '{"reasoningEffort":"low"}'
+model_variant m high '{"reasoningEffort":"high"}'
 model_variant m off '{"reasoningEffort":"none"}'
 model_variant_body m deep '{"extra":true}'
 EOF
 cat > "$T/vt/mock/001.sse" <<'SSE'
 data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"VOK"},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+mkdir -p "$T/vt/mock-high"
+cat > "$T/vt/mock-high/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"HREASON "},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{"content":"HANSWER"},"finish_reason":"stop"}]}
 data: [DONE]
 SSE
 vt_run() {
@@ -3138,9 +3145,10 @@ vt_run() {
 	)
 }
 vt_run --list-variants > "$T/vt/lv.txt" 2>&1
-assert_contains_fixed "variant: --list-variants shows sorted variants" "$T/vt/lv.txt" "1 | off"
-assert_contains_fixed "variant: --list-variants second entry" "$T/vt/lv.txt" "2 | deep"
-assert_contains_fixed "variant: --list-variants third entry" "$T/vt/lv.txt" "3 | fast"
+assert_contains_fixed "variant: --list-variants shows sorted variants" "$T/vt/lv.txt" "1 | high"
+assert_contains_fixed "variant: --list-variants second entry" "$T/vt/lv.txt" "2 | off"
+assert_contains_fixed "variant: --list-variants third entry" "$T/vt/lv.txt" "3 | deep"
+assert_contains_fixed "variant: --list-variants fourth entry" "$T/vt/lv.txt" "4 | fast"
 rm -rf "${T:?}"/vt/tmp/pony.*
 vt_run -m 'm#deep' --mock-dir "$T/vt/mock" -p hi > "$T/vt/deep.txt" 2>&1
 _reqv=$(ls -t "$T"/vt/tmp/pony.*/req.json 2>/dev/null | head -1)
@@ -3180,6 +3188,12 @@ vt_reset_sess
 vt_run -s sess01 -b "side" --variant off --mock-dir "$T/vt/mock" > "$T/vt/res-btw.txt" 2>&1
 _reqb=$(ls -t "$T"/vt/tmp/pony.*/req.json 2>/dev/null | head -1)
 assert_contains_fixed "variant: btw applies CLI variant after resume" "$_reqb" '"reasoning_effort":"none"'
+vt_reset_sess
+vt_run -s sess01 -b "high" --variant high --mock-dir "$T/vt/mock-high" > "$T/vt/res-high.txt" 2>&1
+_reqh=$(ls -t "$T"/vt/tmp/pony.*/req.json 2>/dev/null | head -1)
+assert_contains_fixed "variant: high sends reasoning_effort high after resume" "$_reqh" '"reasoning_effort":"high"'
+assert_contains_fixed "variant: high btw renders reasoning label" "$T/vt/res-high.txt" "[reasoning] HREASON"
+assert_contains_fixed "variant: high btw renders content label" "$T/vt/res-high.txt" "[content] HANSWER"
 vt_reset_sess
 vt_run -s sess01 -m 'm#fast' --mock-dir "$T/vt/mock" -p hi > "$T/vt/res-m.txt" 2>&1
 _reqm=$(ls -t "$T"/vt/tmp/pony.*/req.json 2>/dev/null | head -1)

@@ -118,7 +118,7 @@ Python at runtime.
    context limits and automatic compaction.
 
    ```sh
-   # ~/.config/pony/pony.conf
+   # ~/.pony/pony.conf
    provider_register lab openai "http://llm.lan:8080/v1" "unused" 0
    model_register qwen-coder lab "qwen3-coder" 262144 32768 "lab GPU"
 
@@ -177,17 +177,17 @@ Python at runtime.
    a plugin runtime.
 
    ```sh
-   # ~/.config/pony/extensions/uptime.sh
+   # ~/.pony/extensions/uptime.sh
    tool_register uptime "Show host uptime and load." \
      '{"type":"object","properties":{},"required":[]}'
    tool_uptime() { uptime 2>/dev/null || cat /proc/loadavg; }
    hook_tool_post() {
-     printf '%s\t%s\t%s\n' "$(date +%s)" "$1" "$2" >> "$PONY_DATA_DIR/tool-calls.log"
+     printf '%s\t%s\t%s\n' "$(date +%s)" "$1" "$2" >> "$PONY_HOME/tool-calls.log"
    }
    ```
 
 9. **Offline deterministic agent development** — script SSE turns with the mock
-   provider, run the hermetic 627-check suite on three shells, and reproduce
+   provider, run the hermetic 639-check suite on three shells, and reproduce
    local benchmark numbers without API calls.
 
    ```sh
@@ -227,12 +227,16 @@ helper; pony itself never calls Python.
 git clone <repository> pony && cd pony
 chmod +x bin/pony
 ln -s "$PWD/bin/pony" ~/.local/bin/pony
-pony --init        # creates ~/.config/pony/{pony.conf,extensions,skills,secrets}
+pony --init        # creates ~/.pony/{pony.conf,extensions,skills,secrets,bg,exports,cache,history,sessions}
 ```
 
 `PN_HOME` (the installation root) is derived from the script location, with
 symlinks resolved, so pony can be started from any directory. `PONY_HOME`
-is the configuration directory (`~/.config/pony` by default).
+is the unified state/config directory (`~/.pony` by default). The old XDG
+split (`.config`, `.local/share`, `.cache`) is intentionally not used:
+`PONY_DATA_DIR` defaults to `PONY_HOME`, so sessions, history, background jobs,
+exports, cache, extensions, skills, secrets and `models.conf`/`providers.conf` all
+live under `~/.pony` unless explicitly overridden.
 
 For a zero-install run, keep the checkout anywhere and invoke
 `./bin/pony`; on minimal systems use `busybox sh ./bin/pony` when `sh` is
@@ -277,7 +281,7 @@ Load order (later wins):
 
 ```
 1. built-in defaults
-2. $PONY_HOME/pony.conf       ~/.config/pony/pony.conf
+2. $PONY_HOME/pony.conf       ~/.pony/pony.conf
 3. .pony/pony.conf            project config (or .pony.conf)
 4. -c FILE                    extra config file
 5. extensions:                $PONY_HOME/extensions/*.sh
@@ -335,7 +339,7 @@ supports directories (all `*.sh` in alphabetical order), and guards against
 cycles:
 
 ```sh
-# ~/.config/pony/pony.conf
+# ~/.pony/pony.conf
 PONY_PROVIDER="openai"
 PONY_MODEL="qwen3-coder"
 
@@ -544,7 +548,7 @@ batch finishes.
 - The agent loop picks up completed results on the next iteration/turn; the
   TUI checks before showing the next prompt and automatically resumes the
   turn when a result is waiting.
-- Background job records live under `PONY_BG_DIR` (`$PONY_DATA_DIR/bg`), so a
+- Background job records live under `PONY_BG_DIR` (`$PONY_HOME/bg`), so a
   job can finish while pony is not running and be delivered when the session
   is resumed. Output is capped while writing (`PONY_EXEC_MAX`), and completed
   jobs are pruned to `PONY_BG_KEEP`.
@@ -560,8 +564,8 @@ batch finishes.
   it is already set (env/global/project scope).
 - Otherwise prompts on `/dev/tty` with echo disabled (or reads a line from
   `PONY_SECRET_INPUT` in headless runs), stores it under
-  `PONY_SECRETS_DIR` (`$PONY_HOME/secrets` by default; legacy
-  `$PONY_DATA_DIR/secrets` is auto-detected; files `global.env` /
+  `PONY_SECRETS_DIR` (`$PONY_HOME/secrets` by default, i.e. `~/.pony/secrets`;
+  legacy `$PONY_DATA_DIR/secrets` is auto-detected when overridden; files `global.env` /
   `project-<cwd-slug>.env`, mode 0600) and returns confirmation only.
 - Stored secrets are injected only into the scoped shell/background job (or
   `skill action=run`) unless the variable is already set in the environment;
@@ -651,7 +655,7 @@ default, matching earlier behavior; lower them if you want tighter limits).
 ## Sessions
 
 Sessions are JSONL files in `$PONY_SESSIONS_DIR`
-(`~/.local/share/pony/sessions/<id>.jsonl`; 6-character random `a-z0-9` ids):
+(`~/.pony/sessions/<id>.jsonl`; 6-character random `a-z0-9` ids):
 
 ```jsonl
 {"type":"meta","version":1,"model":"...","provider":"...","cwd":"...","created":"...","title":"...","goal":"...","goal_status":"active","goal_rounds":0,"goal_reason":"","todos":"..."}
@@ -758,7 +762,7 @@ pony [options] [prompt]
       --list-skills         discovered skills
       --list-variants       variants of the current model
       --variant NAME        select a model variant (or -m MODEL#VARIANT)
-      --init                create $PONY_HOME (pony.conf, extensions/, skills/, secrets/)
+      --init                create the $PONY_HOME layout (~/.pony)
   -h, --help                this help
       --version             print version
 ```
@@ -778,8 +782,8 @@ over both.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PONY_HOME` | `~/.config/pony` | Config directory |
-| `PONY_DATA_DIR` | `~/.local/share/pony` | Data/sessions directory |
+| `PONY_HOME` | `~/.pony` | Unified config/state directory |
+| `PONY_DATA_DIR` | `$PONY_HOME` (`~/.pony`) | Data/sessions directory (merged into `PONY_HOME`) |
 | `PONY_SESSIONS_DIR` | `$PONY_DATA_DIR/sessions` | Sessions |
 | `PONY_PROVIDER` | `openai` | Provider profile/protocol |
 | `PONY_MODEL` | `gpt-4o-mini` | Model alias |
@@ -806,8 +810,8 @@ over both.
 | `PONY_WEBSEARCH_MAX` / `PONY_WEBSEARCH_URL` | `5` / DuckDuckGo HTML | Search results/URL template |
 | `PONY_WEBSEARCH_TIMEOUT` / `PONY_WEBSEARCH_MAX_BYTES` | `30` / `1048576` | Search timeout/raw HTML cap |
 | `PONY_TODO_MAX` | `100` | `todowrite` item limit |
-| `PONY_BG_DIR` / `PONY_BG_OUTPUT_MAX` / `PONY_BG_KEEP` | `$PONY_DATA_DIR/bg` / `8192` / `50` | Background jobs |
-| `PONY_SECRETS_DIR` | `$PONY_HOME/secrets` | Local secret store (legacy `$PONY_DATA_DIR/secrets` auto-detected) |
+| `PONY_BG_DIR` / `PONY_BG_OUTPUT_MAX` / `PONY_BG_KEEP` | `$PONY_HOME/bg` / `8192` / `50` | Background jobs |
+| `PONY_SECRETS_DIR` | `$PONY_HOME/secrets` | Local secret store (`~/.pony/secrets`) |
 | `PONY_SESSION_SEARCH_LIMIT` / `..._MAX_BYTES` / `..._MAX_FILES` | `5` / `4194304` / `1000` | `session_search` limits |
 | `PONY_SESSION_READ_LIMIT` / `..._MAX` / `..._MAX_BYTES` | `7` / `20000` / `16777216` | `session_read` limits |
 | `PONY_TOOLS_ENABLE` / `PONY_TOOLS_DISABLE` | — | Tool allowlist/denylist |
@@ -826,7 +830,7 @@ over both.
 | `PONY_IGNORE` | — | Ignore globs (`dir/**`, files) |
 | `PONY_SESSION_PREVIEW` / `..._TITLE_MAX` | `60` / `120` | Session list preview/title |
 | `PONY_RESUME_TAIL` / `..._MSG_MAX` / `..._TOOL_MAX` | `6` / `400` / `400` | Resume view |
-| `PONY_HISTORY_FILE` / `PONY_HISTORY_MAX` | `$PONY_DATA_DIR/history` / `500` | TUI history |
+| `PONY_HISTORY_FILE` / `PONY_HISTORY_MAX` | `$PONY_HOME/history` / `500` | TUI history |
 | `PONY_FOLLOW_INTERVAL` | `0.5` | `--follow` poll seconds |
 | `PONY_COLOR` / `PONY_NO_COLOR` / `PONY_QUIET` / `PONY_RAW` | `auto` / `0` / `0` / `0` | Output modes |
 | `PONY_MOCK_DIR` | — | Mock provider turns |
@@ -846,7 +850,7 @@ system_prompt()          { ... }   # replace the base system prompt
 ## Custom tools and extensions
 
 ```sh
-# ~/.config/pony/extensions/now.sh
+# ~/.pony/extensions/now.sh
 tool_register now "Print the current date and time in UTC." \
   '{"type":"object","properties":{},"required":[]}'
 
@@ -949,7 +953,7 @@ busybox sh test/run.sh
 ```
 
 The suite is hermetic (fake `PONY_HOME` with include chain/extensions, isolated
-project/data dirs, mock SSE turns) and currently has **627 checks** covering:
+project/data dirs, mock SSE turns) and currently has **639 checks** covering:
 JSON/SSE parsing, UTF-8 (Cyrillic, `\u` escapes, surrogate pairs, truncation),
 e2e read/write/edit/exec flows, hooks and extension tools, resume and session
 ids, provider/model registry and overrides, AGENTS.md, grep ignore, compaction

@@ -89,8 +89,8 @@ _conf_source() { # FILE
 
 config_defaults() {
 	# paths
-	: "${PONY_HOME:=${XDG_CONFIG_HOME:-$HOME/.config}/pony}"
-	: "${PONY_DATA_DIR:=${XDG_DATA_HOME:-$HOME/.local/share}/pony}"
+	: "${PONY_HOME:=$HOME/.pony}"
+	: "${PONY_DATA_DIR:=$PONY_HOME}"
 	: "${PONY_SESSIONS_DIR:=$PONY_DATA_DIR/sessions}"
 	: "${PONY_INPUT_FILE:=${PN_TMP:-/tmp}/input}"
 	: "${PONY_OUTPUT_FILE:=${PN_TMP:-/tmp}/output}"

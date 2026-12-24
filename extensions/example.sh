@@ -15,7 +15,7 @@ tool_now() {
 
 # ── hook: log every tool call ───────────────────────────────────────────────
 hook_tool_post() { # NAME RC
-	_log_dir="${PONY_DATA_DIR:-$HOME/.local/share/pony}"
+	_log_dir="${PONY_DATA_DIR:-${PONY_HOME:-$HOME/.pony}}"
 	mkdir -p "$_log_dir" 2>/dev/null
 	printf '%s\t%s\t%s\n' "$(date +%s)" "$1" "$2" >> "$_log_dir/tool-calls.log"
 }

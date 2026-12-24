@@ -461,7 +461,7 @@ tool_exec() {
 # local secret store (request_secret) and background/deferred jobs
 
 secrets_dir() {
-	printf '%s' "${PONY_SECRETS_DIR:-${PONY_DATA_DIR:-${PN_TMP:-/tmp}}/secrets}"
+	printf '%s' "${PONY_SECRETS_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-${PN_TMP:-/tmp}}}/secrets}"
 }
 
 secrets_global_file() { printf '%s/global.env' "$(secrets_dir)"; }
@@ -599,7 +599,7 @@ secrets_write() {
 }
 
 pn_bg_dir() {
-	printf '%s' "${PONY_BG_DIR:-${PONY_DATA_DIR:-${PN_TMP:-/tmp}}/bg}"
+	printf '%s' "${PONY_BG_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-${PN_TMP:-/tmp}}}/bg}"
 }
 
 bg_prune() {

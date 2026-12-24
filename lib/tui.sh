@@ -155,7 +155,7 @@ tui_read_line() {
 	rm -f "$_rl_marker" 2>/dev/null || :
 	LC_ALL=C awk -f "$PN_AWK/lineedit.awk" \
 		-v PROMPT="$_rl_prompt" -v INITIAL="$_rl_init" -v TTY="/dev/tty" \
-		-v HISTORY="${PONY_HISTORY_FILE:-$PONY_DATA_DIR/history}" \
+		-v HISTORY="${PONY_HISTORY_FILE:-${PONY_DATA_DIR:-$PONY_HOME}/history}" \
 		-v HMAX="${PONY_HISTORY_MAX:-500}" < /dev/tty &
 	_rl_awk=$!
 	(
@@ -229,7 +229,7 @@ tui_history_add() {
 	_tha_line=$1
 	[ -n "$_tha_line" ] || return 0
 	case "$_tha_line" in *"$PN_NL"*) return 0 ;; esac
-	_tha_file="${PONY_HISTORY_FILE:-$PONY_DATA_DIR/history}"
+	_tha_file="${PONY_HISTORY_FILE:-${PONY_DATA_DIR:-$PONY_HOME}/history}"
 	_tha_max=${PONY_HISTORY_MAX:-500}
 	case "$_tha_max" in '' | *[!0-9]* | 0) _tha_max=500 ;; esac
 	( umask 077 && mkdir -p "$(dirname "$_tha_file")" 2>/dev/null )
@@ -367,11 +367,11 @@ tui_btw() {
 }
 
 # tui_export [FILE] — export the current session JSON to FILE, or by default
-# to $PONY_DATA_DIR/exports/<session>.json.
+# to ${PONY_DATA_DIR:-$PONY_HOME}/exports/<session>.json (~/.pony/exports).
 tui_export() {
 	_te_arg=${1:-}
 	if [ -z "$_te_arg" ]; then
-		_te_dir="$PONY_DATA_DIR/exports"
+		_te_dir="${PONY_DATA_DIR:-$PONY_HOME}/exports"
 		( umask 077 && mkdir -p "$_te_dir" ) 2>/dev/null
 		_te_arg="$_te_dir/${PN_SESSION_NAME:-session}.json"
 	else

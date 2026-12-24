@@ -3976,6 +3976,44 @@ assert_contains_fixed "/revert: empty history reported" "$T/rev/empty.out" "no m
 assert_contains_fixed "/revert: invalid count rejected" "$T/rev/bad.out" "invalid count"
 
 # ---------------------------------------------------------------------------
+section "e2e: unified ~/.pony defaults"
+mkdir -p "$T/unified/home" "$T/unified/proj" "$T/unified/tmp"
+(
+	cd "$T/unified/proj" || exit 1
+	unset PONY_HOME PONY_DATA_DIR PONY_SESSIONS_DIR PONY_HISTORY_FILE PONY_BG_DIR \
+		PONY_SECRETS_DIR PONY_INPUT_FILE PONY_OUTPUT_FILE
+	HOME="$T/unified/home" TMPDIR="$T/unified/tmp" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --exec \
+		'printf "%s|%s|%s|%s\n" "$PONY_HOME" "$PONY_DATA_DIR" "$PONY_SESSIONS_DIR" "$PONY_HISTORY_FILE"' \
+		> "$T/unified/out.txt" 2>&1
+)
+assert_eq "unified: --exec exit 0" "0" "$?"
+assert_contains_fixed "unified: defaults resolve under ~/.pony" "$T/unified/out.txt" \
+	"$T/unified/home/.pony|$T/unified/home/.pony|$T/unified/home/.pony/sessions|$T/unified/home/.pony/history"
+(
+	cd "$T/unified/proj" || exit 1
+	unset PONY_HOME PONY_DATA_DIR PONY_SESSIONS_DIR PONY_HISTORY_FILE PONY_BG_DIR \
+		PONY_SECRETS_DIR PONY_INPUT_FILE PONY_OUTPUT_FILE
+	HOME="$T/unified/home" TMPDIR="$T/unified/tmp" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --init > "$T/unified/init.txt" 2>&1
+)
+assert_eq "unified: --init exit 0" "0" "$?"
+for _ud in extensions skills secrets bg exports cache sessions; do
+	if [ -d "$T/unified/home/.pony/$_ud" ]; then
+		ok "unified: --init creates ~/.pony/$_ud"
+	else
+		ko "unified: --init creates ~/.pony/$_ud"
+	fi
+done
+if [ -f "$T/unified/home/.pony/history" ] && [ -f "$T/unified/home/.pony/pony.conf" ]; then
+	ok "unified: --init creates pony.conf and history under ~/.pony"
+else
+	ko "unified: --init creates pony.conf and history under ~/.pony"
+fi
+assert_eq "unified: secrets dir is private (700)" "700" \
+	"$(stat -c %a "$T/unified/home/.pony/secrets" 2>/dev/null)"
+
+# ---------------------------------------------------------------------------
 section "e2e: --init creates PONY_HOME layout"
 mkdir -p "$T/init/proj"
 (

@@ -374,11 +374,10 @@ tui_dispatch_line "/limit max-tokens-in 11" > "$T/unit-tmp/limit-tin.out" 2>&1
 tui_dispatch_line "/limit max-tokens-out 7" > "$T/unit-tmp/limit-tokens.out" 2>&1
 tui_dispatch_line "/limit" > "$T/unit-tmp/limit-show5.out" 2>&1
 tui_dispatch_line "/limit off" > "$T/unit-tmp/limit-off.out" 2>&1
-# /vars and /env list PONY_* runtime variables in export format
+# /vars lists PONY_* runtime variables in export format
 tui_dispatch_line "/vars" > "$T/unit-tmp/vars-all.out" 2>&1
 tui_dispatch_line "/vars PONY_MODEL" > "$T/unit-tmp/vars-key.out" 2>&1
 tui_dispatch_line "/vars model" > "$T/unit-tmp/vars-alias.out" 2>&1
-tui_dispatch_line "/env" > "$T/unit-tmp/vars-env.out" 2>&1
 # /stats shows limits with hyphenated labels
 PONY_MODE=build; PONY_PROVIDER=mock; PN_PROVIDER_KIND=mock; PONY_MODEL=m
 PN_MODEL_WIRE=m; PN_SESSION_NAME=s; PN_COMPACT=auto
@@ -471,7 +470,6 @@ fi
 assert_contains_fixed "/vars: lists PONY_ variables in export format" "$T/unit-tmp/vars-all.out" "export PONY_MODEL='m'"
 assert_contains_fixed "/vars: accepts PONY_ prefixed key" "$T/unit-tmp/vars-key.out" "export PONY_MODEL='m'"
 assert_contains_fixed "/vars: accepts short key (duplicate key form)" "$T/unit-tmp/vars-alias.out" "export PONY_MODEL='m'"
-assert_contains_fixed "/env: alias lists PONY_ variables" "$T/unit-tmp/vars-env.out" "export PONY_PROVIDER='openai'"
 if grep -q '^+-- pony' "$T/unit-tmp/banner.out"; then
 	ko "banner: title line removed"
 else
@@ -511,6 +509,11 @@ if grep -q '/resume' "$T/unit-tmp/help.out"; then
 	ko "help: /resume command removed"
 else
 	ok "help: /resume command removed"
+fi
+if grep -q '/env' "$T/unit-tmp/help.out"; then
+	ko "help: /env alias removed"
+else
+	ok "help: /env alias removed"
 fi
 if grep -q '^    /model ' "$T/unit-tmp/help.out" && grep -q '^    /models ' "$T/unit-tmp/help.out"; then
 	ok "help: /model and /models documented"
@@ -1769,6 +1772,17 @@ assert_eq "lineedit: ctrl-r returns buffer" "abXY" "$_le"
 assert_eq "lineedit: ctrl-r refresh status" "13" "$_le_rc"
 _le=$(run_le 'line1\033\rline2\r')
 assert_eq "lineedit: alt+enter inserts newline" "$(printf 'line1\nline2')" "$_le"
+_le=$(run_le 'line1\033\r\r')
+assert_eq "lineedit: enter submits after alt+enter" "line1" "$_le"
+printf 'aaaaaaaaaa\r' > "$T/le-in.bin"
+rm -f "$T/le-pos"
+PATH="$T/fakebin:$PATH" LC_ALL=C awk -f "$PN_TEST_SRC/lib/awk/lineedit.awk" \
+	-v PROMPT='> ' -v TTY="$T/le-ui.txt" -v COLS=10 >/dev/null 2>&1
+if grep -qF "$(printf '\033[1A\033[J')" "$T/le-ui.txt"; then
+	ok "lineedit: wrapped long line redraws previous visual row"
+else
+	ko "lineedit: wrapped long line redraws previous visual row"
+fi
 _le=$(run_le 'a\033[13;2ub\r')
 assert_eq "lineedit: alt+enter CSI-u variant" "$(printf 'a\nb')" "$_le"
 _le=$(run_le 'ab\033\rcd\033[A\033[DX\r')
@@ -4528,9 +4542,6 @@ printf '%s\n' '{"type":"meta","version":1,"cwd":"/tmp","title":"send"}' > "$PONY
 printf '%s' '{"action":"send","value":"tsend1 {\"event\":\"signal.cont\"}"}' > "$T/reload/tool-args.json"
 tool_pony "$T/reload/tool-args.json" > "$T/reload/tool-send.out" 2>&1
 printf 'tool_send_rc=%s\n' "$?"
-printf '%s' '{"action":"command","value":"/env PONY_MODEL"}' > "$T/reload/tool-args.json"
-tool_pony "$T/reload/tool-args.json" > "$T/reload/tool-env.out" 2>&1
-printf 'tool_env_rc=%s\n' "$?"
 tui_dispatch_line "/reload" > "$T/reload/dispatch-reload.out" 2>&1
 PN_SESSION_FILE="$T/reload/sess.output.jsonl"
 PN_SESSION_NAME=sess
@@ -4597,8 +4608,6 @@ assert_contains_fixed "tool: ps action reports process table" "$T/reload/tool-ps
 assert_contains_fixed "tool: ps action succeeds" "$T/reload/out.txt" "tool_ps_rc=0"
 assert_contains_fixed "tool: send action appends input event" "$T/reload/data/sessions/tsend1.input.jsonl" '"event":"signal.cont"'
 assert_contains_fixed "tool: send action succeeds" "$T/reload/out.txt" "tool_send_rc=0"
-assert_contains_fixed "tool: /env slash alias lists variables" "$T/reload/tool-env.out" "export PONY_MODEL='m2'"
-assert_contains_fixed "tool: /env slash alias succeeds" "$T/reload/out.txt" "tool_env_rc=0"
 assert_contains_fixed "tool: title changes session title" "$T/reload/tool-title.out" "export PONY_TITLE='Tool Title'"
 assert_contains_fixed "reload: PONY_TITLE exported to child process" "$T/reload/out.txt" "child_title=[Tool Title]"
 assert_contains_fixed "reload: syntax error aborts cleanly" "$T/reload/out.txt" "bad_rc=1 bad_model=m2"

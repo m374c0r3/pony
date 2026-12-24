@@ -175,10 +175,17 @@ tui_read_line() {
 	fi
 	_rl_marker="$PN_TMP/tui_event.hit"
 	rm -f "$_rl_marker" 2>/dev/null || :
+	_rl_cols=${COLUMNS:-}
+	if _rl_sz=$(stty size 2>/dev/null); then
+		case "$_rl_sz" in
+			*' '*) _rl_cols=${_rl_sz#* } ;;
+		esac
+	fi
+	case "$_rl_cols" in '' | *[!0-9]* | 0 | 1 | 2 | 3) _rl_cols=80 ;; esac
 	LC_ALL=C awk -f "$PN_AWK/lineedit.awk" \
 		-v PROMPT="$_rl_prompt" -v INITIAL="$_rl_init" -v TTY="/dev/tty" \
 		-v HISTORY="${PONY_HISTORY_FILE:-${PONY_DATA_DIR:-$PONY_HOME}/history}" \
-		-v HMAX="${PONY_HISTORY_MAX:-500}" < /dev/tty &
+		-v HMAX="${PONY_HISTORY_MAX:-500}" -v COLS="$_rl_cols" < /dev/tty &
 	_rl_awk=$!
 	(
 		_rl_sleep=""
@@ -618,13 +625,12 @@ tui_cmd_title() {
 	fi
 }
 
-# tui_cmd_vars LINE — /vars [NAME] (alias /env): list PONY_* runtime variables
+# tui_cmd_vars LINE — /vars [NAME]: list PONY_* runtime variables
 # or one variable as an export assignment.
 tui_cmd_vars() {
 	_tv_line=$1
 	case "$_tv_line" in
 		/vars\ *) _tv_arg=${_tv_line#/vars } ;;
-		/env\ *)  _tv_arg=${_tv_line#/env } ;;
 		*)        _tv_arg="" ;;
 	esac
 	pn_vars_show "$_tv_arg"
@@ -844,7 +850,7 @@ tui_dispatch_line() {
 		/refresh)             session_refresh || : ;;
 		/rename | /rename\ *) tui_cmd_rename "$_tdl_line" ;;
 		/title | /title\ *)   tui_cmd_title "$_tdl_line" ;;
-		/vars | /vars\ * | /env | /env\ *) tui_cmd_vars "$_tdl_line" ;;
+		/vars | /vars\ *)     tui_cmd_vars "$_tdl_line" ;;
 		/revert | /revert\ *) tui_cmd_revert "$_tdl_line" ;;
 		/reload)              tui_cmd_reload ;;
 		/export)              tui_export ;;
@@ -1051,7 +1057,7 @@ tui_help() {
     /tools            list tools
     /variant [name|N|off] select/reset variant
     /variants         list variants of the current model (numbers for /variant N)
-    /vars [NAME]      list PONY_* runtime variables (alias: /env)
+    /vars [NAME]      list PONY_* runtime variables
 
   ${PN_C_BOLD}keys${PN_C_RESET}
     Backspace/Delete  delete character left/right

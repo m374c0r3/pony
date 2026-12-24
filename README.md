@@ -236,9 +236,9 @@ pony --no-session-output -q ...  ephemeral run
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.56.3, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.56.4, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.56.3 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.56.4 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
 | CLI startup median | **2.6 ms** | 131.4 ms | 49.5 ms |
 | CLI startup RSS | **1.7 MB** | 101.5 MB | 96.4 MB |
@@ -284,7 +284,7 @@ tools/bench.py      pony / pi / opencode benchmark driver
 
 ## Known limitations
 
-- Basic line editing (no autocomplete; wrapped long lines are approximated).
+- Basic line editing (no autocomplete).
 - `patch` supports a validated subset of the opencode patch format with exact
   hunk matching.
 - `websearch` uses DuckDuckGo HTML or a custom URL template.

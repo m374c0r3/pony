@@ -1374,7 +1374,7 @@ tool_pony() {
 			/system)          _act=system ;;
 			/skills)          _act=skills ;;
 			/params)          _act=params ;;
-			/vars | /env)     _act=vars; _val=$_pc_val ;;
+			/vars)            _act=vars; _val=$_pc_val ;;
 			/revert)          _act=revert; _val=$_pc_val ;;
 			*)
 				printf 'pony: unknown internal command: %s\n' "$_pc_cmd"

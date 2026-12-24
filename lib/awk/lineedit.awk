@@ -33,7 +33,7 @@
 #       13 refresh requested, 14 variant cycle requested, 130 cancelled.
 
 function out(s) {
-	printf "%s", s > TTY
+	printf "%s", s >> TTY
 	close(TTY)
 }
 
@@ -113,33 +113,56 @@ function char_width(s,   i, n, cnt) {
 	return cnt
 }
 
-# total display rows of buf (newline-separated)
-function total_rows(   i, n, rows, c) {
-	rows = 1
-	n = length(buf)
-	for (i = 1; i <= n; i++) {
-		c = substr(buf, i, 1)
-		if (c == "\n") rows++
-	}
-	return rows
-}
-
-# compute cursor row/column on screen; sets CUR_ROW and CUR_COL.
-# Row 0 starts after PROMPT_W visible prompt characters; continuation rows
-# start at column 0.
-function cursor_pos(   i, n, c, row, col) {
+# scan_layout S UPTO — compute terminal row/column after S[1..UPTO] using
+# COLS cells per row and PROMPT_W visible prompt cells. Sets SCAN_ROW/SCAN_COL
+# (visual screen coordinates) and SCAN_LROW/SCAN_LCOL (logical line/column).
+function scan_layout(s, upto,   i, n, c, w, row, col, lrow, lcol) {
 	row = 0
 	col = PROMPT_W
-	n = length(buf)
+	while (col > COLS) { row++; col -= COLS }
+	lrow = 0
+	lcol = 0
+	n = (upto < 0 ? length(s) : upto)
 	i = 1
-	while (i <= cur && i <= n) {
-		c = substr(buf, i, 1)
-		if (c == "\n") { row++; col = 0; i++; continue }
-		col += utf8_width_at(buf, i)
-		i += utf8_len_at(buf, i)
+	while (i <= n) {
+		c = substr(s, i, 1)
+		if (c == "\n") {
+			row++
+			col = 0
+			lrow++
+			lcol = 0
+			i++
+			continue
+		}
+		w = utf8_width_at(s, i)
+		if (col + w > COLS) {
+			row++
+			col = 0
+		}
+		col += w
+		lcol += w
+		i += utf8_len_at(s, i)
 	}
-	CUR_ROW = row
-	CUR_COL = col
+	SCAN_ROW = row
+	SCAN_COL = col
+	SCAN_LROW = lrow
+	SCAN_LCOL = lcol
+}
+
+# total display rows of buf, accounting for terminal line wrapping
+function total_rows() {
+	scan_layout(buf, -1)
+	return SCAN_ROW + 1
+}
+
+# compute cursor visual/logical position on screen; sets CUR_ROW/CUR_COL and
+# CUR_LROW/CUR_LCOL. Row 0 starts after PROMPT_W visible prompt cells.
+function cursor_pos() {
+	scan_layout(buf, cur)
+	CUR_ROW = SCAN_ROW
+	CUR_COL = SCAN_COL
+	CUR_LROW = SCAN_LROW
+	CUR_LCOL = SCAN_LCOL
 }
 
 # clear the whole edit area (from the top row of the last drawing)
@@ -211,8 +234,8 @@ function line_bounds(target,   i, n, row, ls, c) {
 # move cursor up/down between logical lines, preserving text column
 function move_vertical(dir,   trow, tcol, p, col) {
 	cursor_pos()
-	tcol = CUR_COL - (CUR_ROW == 0 ? PROMPT_W : 0)
-	trow = CUR_ROW + dir
+	tcol = CUR_LCOL
+	trow = CUR_LROW + dir
 	if (trow < 0) return
 	if (!line_bounds(trow)) return
 	p = LB_START - 1
@@ -353,6 +376,9 @@ function readesc(   c1, seq, i, c2) {
 
 BEGIN {
 	for (i = 1; i < 256; i++) ORD[sprintf("%c", i)] = i
+	if (COLS == "") COLS = 80
+	COLS += 0
+	if (COLS < 4) COLS = 4
 	buf = INITIAL
 	cur = length(buf)
 	_pclean = PROMPT

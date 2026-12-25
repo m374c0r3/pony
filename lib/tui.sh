@@ -472,15 +472,6 @@ tui_cmd_mode() {
 	_tcm_line=$1
 	case "$_tcm_line" in
 		/mode) pn_export_line PONY_MODE "${PONY_MODE:-build}" ;;
-		/plan)
-			if pn_switch_run mode_set plan; then tui_switch_report; fi
-			;;
-		/build)
-			if pn_switch_run mode_set build; then tui_switch_report; fi
-			;;
-		/btw)
-			if pn_switch_run mode_set btw; then tui_switch_report; fi
-			;;
 		/mode\ *)
 			if pn_switch_run mode_set "${_tcm_line#/mode }"; then tui_switch_report; fi
 			;;
@@ -710,23 +701,8 @@ tui_cmd_tools() {
 	done
 }
 
-tui_cmd_stats() {
-	_tcst_est=$(compact_context_estimate)
-	_tcst_ctx=$(compact_ctx_limit)
-	printf 'mode:     %s\ntools:    %s\ngoal:     %s\nmodel:    %s (wire %s)\nprovider: %s (%s)\nbase:     %s\nsession:  %s\nmessages: %s\ncontext:  ~%s / %s tokens\ncompact:  %s (reserve %s, keep %s)\n' \
-		"${PONY_MODE:-build}" "$(tool_names)" \
-		"${PN_GOAL:+${PN_GOAL_STATUS:-—} ${PN_GOAL_ROUNDS:-0}/${PONY_GOAL_MAX_ROUNDS:-50}}" \
-		"${PONY_MODEL}${PONY_VARIANT:+#$PONY_VARIANT}" "${PN_MODEL_WIRE:-$PONY_MODEL}" \
-		"$PONY_PROVIDER" "${PN_PROVIDER_KIND:-?}" \
-		"$(llm_url)" "${PN_SESSION_NAME:-—}" \
-		"$(msg_count)" "$_tcst_est" "$_tcst_ctx" \
-		"${PONY_COMPACT:-auto}" \
-		"${PONY_COMPACT_RESERVE:-16384}" \
-		"${PONY_COMPACT_KEEP_TOKENS:-20000}"
-	printf 'tokens in: %s\ntokens out: %s\nsteps: %s\ntool calls: %s\n' \
-		"${PN_LAST_IN_TOKENS:-0}" "${PN_LAST_OUT_TOKENS:-0}" \
-		"${PN_ITER:-0}" "${PN_TOOL_CALLS_TOTAL:-0}"
-	limits_show
+tui_cmd_state() {
+	pn_state_emit
 }
 
 tui_cmd_attach() {
@@ -792,7 +768,7 @@ tui_dispatch_line() {
 	case "$_tdl_line" in
 		/help)                tui_help ;;
 		/quit | /exit | /q)   return 9 ;;
-		/mode | /plan | /build | /btw | /mode\ *) tui_cmd_mode "$_tdl_line" ;;
+		/mode | /mode\ *)     tui_cmd_mode "$_tdl_line" ;;
 		/limit | /limit\ *)   tui_cmd_limit "$_tdl_line" ;;
 		/model)               tui_cmd_model "" ;;
 		/model\ *)            tui_cmd_model "${_tdl_line#/model }" ;;
@@ -809,7 +785,6 @@ tui_dispatch_line() {
 			;;
 		/goal)                goal_command "" ;;
 		/goal\ *)             goal_command "${_tdl_line#/goal }" ;;
-		/btw\ *)              tui_btw "${_tdl_line#/btw }" ;;
 		/attach | /attach\ *) tui_cmd_attach "$_tdl_line" ;;
 		/send | /send\ *) tui_cmd_send "$_tdl_line" ;;
 		/ps) tui_cmd_ps ;;
@@ -829,7 +804,7 @@ tui_dispatch_line() {
 		/import\ *)           tui_import "${_tdl_line#/import }" ;;
 		/tools)               tui_cmd_tools ;;
 		/system)              llm_system_prompt ;;
-		/stats)               tui_cmd_stats ;;
+		/state)               tui_cmd_state ;;
 		/session | /session\ *) tui_cmd_session "$_tdl_line" ;;
 		/sessions | /lsa)     session_list all ;;
 		/ls)                  session_list cwd ;;
@@ -994,9 +969,6 @@ tui_help() {
     !!cmd             run cmd, show its output and insert it into the input line
     !cmd              run cmd in a shell
     /attach <file>    queue a media attachment for the next prompt (type auto)
-    /btw              side-question mode (no tools; answer not saved)
-    /btw <question>   one-off side question about context, not saved to session
-    /build            build mode (all tools enabled)
     /clear            clear history (session stays)
     /compact          compact history into a summary (manual)
     /editor [text]    edit text in \$VISUAL/\$EDITOR and send it
@@ -1013,7 +985,6 @@ tui_help() {
     /model [name|N|name#var] show or switch model or model#variant
     /models           list models (an index can be passed to /model N)
     /new              new session
-    /plan             planning mode (read-only; write/edit/patch disabled)
     /provider [name]  show or switch provider
     /providers        list providers (an index can be passed to /provider N)
     /ps               list pony process and subprocesses
@@ -1027,7 +998,7 @@ tui_help() {
     /sessions         full list of all sessions (alias /lsa)
     /skill <id|N>     show skill instructions by id or index
     /skills           list available skills
-    /stats            session and context statistics
+    /state            session state snapshot
     /system           show system prompt
     /title [title]    change session title (without argument: show it)
     /tools            list tools

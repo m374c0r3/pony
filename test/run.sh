@@ -392,16 +392,12 @@ tui_dispatch_line "/limit off" > "$T/unit-tmp/limit-off.out" 2>&1
 tui_dispatch_line "/vars" > "$T/unit-tmp/vars-all.out" 2>&1
 tui_dispatch_line "/vars PONY_MODEL" > "$T/unit-tmp/vars-key.out" 2>&1
 tui_dispatch_line "/vars model" > "$T/unit-tmp/vars-alias.out" 2>&1
-# /stats shows limits with hyphenated labels
-PONY_MODE=build; PONY_PROVIDER=mock; PN_PROVIDER_KIND=mock; PONY_MODEL=m
-PN_MODEL_WIRE=m; PN_SESSION_NAME=s; PN_COMPACT=auto
+# /state prints the runtime state snapshot (same format as <id>.state)
+PONY_MODE=build; PONY_PROVIDER=mock; PN_PROVIDER_KIND=mock; PONY_MODEL=state-model
+PN_MODEL_WIRE=state-model; PN_SESSION_NAME=s; PN_COMPACT=auto
 PN_ITER=3; PN_TOOL_CALLS_TOTAL=2; PN_LAST_IN_TOKENS=123; PN_LAST_OUT_TOKENS=45
-compact_context_estimate() { printf '0'; }
-compact_ctx_limit() { printf '4096'; }
-tool_names() { printf 'read'; }
-llm_url() { printf 'url'; }
-msg_count() { printf '0'; }
-tui_dispatch_line /stats > "$T/unit-tmp/stats.out" 2>&1
+PN_STATE_STATUS=idle; PN_STATE_IDLE=1
+tui_dispatch_line /state > "$T/unit-tmp/state.out" 2>&1
 # !! captures command output for the prompt buffer
 out=\$(tui_capture_command 'printf hello')
 printf 'bang=[%s]\n' "\$out"
@@ -505,12 +501,12 @@ else
 fi
 assert_contains_fixed "bang: !! captures command output" "$T/unit-tmp/prompt-test.out" "bang=[hello]"
 assert_contains_fixed "bang: !! fills draft" "$T/unit-tmp/prompt-test.out" "bang_draft=[bangok]"
-assert_contains_fixed "/stats: max-tokens-in shown" "$T/unit-tmp/stats.out" "max-tokens-in: off"
-assert_contains_fixed "/stats: max-tokens-out shown" "$T/unit-tmp/stats.out" "max-tokens-out: off"
-assert_contains_fixed "/stats: tokens in shown" "$T/unit-tmp/stats.out" "tokens in: 123"
-assert_contains_fixed "/stats: tokens out shown" "$T/unit-tmp/stats.out" "tokens out: 45"
-assert_contains_fixed "/stats: steps shown" "$T/unit-tmp/stats.out" "steps: 3"
-assert_contains_fixed "/stats: tool calls shown" "$T/unit-tmp/stats.out" "tool calls: 2"
+assert_contains_fixed "/state: runtime model emitted" "$T/unit-tmp/state.out" "export PONY_MODEL='state-model'"
+assert_contains_fixed "/state: runtime tokens-in emitted" "$T/unit-tmp/state.out" "PN_LAST_IN_TOKENS='123'"
+assert_contains_fixed "/state: runtime tokens-out emitted" "$T/unit-tmp/state.out" "PN_LAST_OUT_TOKENS='45'"
+assert_contains_fixed "/state: runtime steps emitted" "$T/unit-tmp/state.out" "PN_ITER='3'"
+assert_contains_fixed "/state: runtime tool calls emitted" "$T/unit-tmp/state.out" "PN_TOOL_CALLS_TOTAL='2'"
+assert_contains_fixed "/state: state header emitted" "$T/unit-tmp/state.out" "# pony session state v1"
 assert_contains_fixed "help: separate keys paragraph" "$T/unit-tmp/help.out" "keys"
 awk '
 	/keys/ { k = NR }
@@ -572,6 +568,16 @@ if grep -q '/goal \[pause|resume|clear|N\]' "$T/unit-tmp/help.out"; then
 	ok "help: /goal rounds parameter documented"
 else
 	ko "help: /goal rounds parameter documented"
+fi
+if grep -qE '^    /(btw|build|plan|stats)( |$)' "$T/unit-tmp/help.out"; then
+	ko "help: removed /btw /build /plan /stats commands"
+else
+	ok "help: removed /btw /build /plan /stats commands"
+fi
+if grep -qE '^    /state ' "$T/unit-tmp/help.out"; then
+	ok "help: /state documented"
+else
+	ko "help: /state documented"
 fi
 if grep -q '^    /model ' "$T/unit-tmp/help.out" && grep -q '^    /models ' "$T/unit-tmp/help.out"; then
 	ok "help: /model and /models documented"
@@ -3686,8 +3692,8 @@ printf 'EXP_SHARED=%s EXP_ENV=%s\n' "$SHARED" "$SECRET_ENV"
 echo '=== export-file'
 session_export "$PN_TMP/export-out.json" && echo 'EXPORT_FILE=ok' || echo 'EXPORT_FILE=fail'
 if ls "$PN_TMP"/export-out.json.* >/dev/null 2>&1; then echo 'EXPORT_TEMP_LEFT=yes'; else echo 'EXPORT_TEMP_LEFT=no'; fi
-echo '=== pony-stats'
-run tool_pony '{"action":"stats"}'
+echo '=== pony-state'
+run tool_pony '{"action":"state"}'
 
 echo '=== session-search-read'
 printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/newt/proj"'","created":"2026-01-01T00:00:00Z","title":"Searchable"}' '{"role":"user","content":"alpha NEEDLE-WORD"}' '{"role":"assistant","content":"beta NEEDLE-WORD twice"}' > "$PONY_SESSIONS_DIR/s1.output.jsonl"
@@ -3815,8 +3821,8 @@ assert_contains_fixed "secret: update preserves other keys and replaces value" "
 assert_contains_fixed "secret: no temp files left behind" "$T/newt/out.txt" "SECRET_TEMP_LEFT=no"
 assert_contains_fixed "export: writes file atomically" "$T/newt/out.txt" "EXPORT_FILE=ok"
 assert_contains_fixed "export: no temp files left behind" "$T/newt/out.txt" "EXPORT_TEMP_LEFT=no"
-assert_contains_fixed "pony stats: max-tokens-in shown" "$T/newt/out.txt" "max-tokens-in: off"
-assert_contains_fixed "pony stats: max-tokens-out shown" "$T/newt/out.txt" "max-tokens-out: off"
+assert_contains_fixed "pony state: max-tokens-in emitted" "$T/newt/out.txt" "export PONY_MAX_TOKENS_IN='off'"
+assert_contains_fixed "pony state: max-tokens-out emitted" "$T/newt/out.txt" "export PONY_MAX_TOKENS_OUT='off'"
 assert_contains "session search: finds matching session" "$T/newt/out.txt" "session s1 | Searchable"
 if sed -n '/=== session-search-read/,/--all--/p' "$T/newt/out.txt" | grep -q 'session s2'; then ko "session search: project scope filters cwd"; else ok "session search: project scope filters cwd"; fi
 if sed -n '/--all--/,/--list--/p' "$T/newt/out.txt" | grep -q 'session s2'; then ok "session search: all scope includes other cwd"; else ko "session search: all scope includes other cwd"; fi

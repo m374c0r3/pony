@@ -573,6 +573,75 @@ pn_input_state_save() {
 	return 0
 }
 
+# pn_state_emit — emit the current session state snapshot as shell
+# assignments (PONY_* exported, PN_* plain). Shared by file persistence and
+# the /state command so both always show the same runtime values.
+pn_state_emit() {
+	_pse_ctx=""
+	if [ -n "${PN_TMP:-}" ] && [ -f "$PN_TMP/context_tokens" ]; then
+		IFS= read -r _pse_ctx < "$PN_TMP/context_tokens" 2>/dev/null || :
+		case "$_pse_ctx" in '' | *[!0-9]*) _pse_ctx="" ;; esac
+	fi
+	printf '# pony session state v1\n'
+	for _pss_n in PONY_SESSION PONY_MODE PONY_MODEL PONY_MODEL_WIRE \
+		PONY_MODEL_CONTEXT PONY_MODEL_OUTPUT PONY_PROVIDER PONY_API_BASE PONY_VARIANT \
+		PONY_TITLE PONY_COMPACT PONY_COMPACT_RESERVE PONY_COMPACT_KEEP_TOKENS \
+		PONY_MAX_TOKENS_IN PONY_MAX_TOKENS_OUT PONY_MAX_TOOL_CALLS PONY_MAX_ITER \
+		PONY_TOOLS_ENABLE PONY_TOOLS_DISABLE PONY_GOAL_MAX_ROUNDS; do
+		eval "_pss_v=\${$_pss_n-}"
+		case "$_pss_n:$_pss_v" in
+			PONY_SESSION:) _pss_v=${PN_SESSION_NAME:-} ;;
+			PONY_MODE:) _pss_v=build ;;
+			PONY_MODEL_WIRE:) _pss_v=${PN_MODEL_WIRE:-${PONY_MODEL:-}} ;;
+			PONY_MODEL_CONTEXT:) _pss_v=${PN_MODEL_CTX:-${PONY_MODEL_CONTEXT:-0}} ;;
+			PONY_MODEL_OUTPUT:) _pss_v=${PN_MODEL_OUT:-${PONY_MODEL_OUTPUT:-0}} ;;
+			PONY_COMPACT:) _pss_v=auto ;;
+			PONY_COMPACT_RESERVE:) _pss_v=16384 ;;
+			PONY_COMPACT_KEEP_TOKENS:) _pss_v=20000 ;;
+			PONY_MAX_TOKENS_IN: | PONY_MAX_TOKENS_OUT: | PONY_MAX_TOOL_CALLS: | PONY_MAX_ITER:) _pss_v=off ;;
+			PONY_GOAL_MAX_ROUNDS:) _pss_v=50 ;;
+		esac
+		pn_export_line "$_pss_n" "$_pss_v"
+	done
+	for _pss_n in PN_SESSION_NAME PN_STATE_STATUS PN_STATE_IDLE PN_STATE_REASONING \
+		PN_STATE_TOOL PN_STATE_CONTENT PN_INPUT_OFFSET PN_INPUT_META PN_INPUT_SIG \
+		PN_LAST_IN_TOKENS PN_LAST_OUT_TOKENS PN_ITER PN_TOOL_CALLS_TOTAL PN_MSG_COUNT \
+		PN_CONTEXT_TOKENS PN_GOAL PN_GOAL_STATUS PN_GOAL_ROUNDS PN_GOAL_REASON \
+		PN_GOAL_NEXT PN_TOOLS_ENABLED PN_MODEL_WIRE PN_MODEL_CTX PN_MODEL_OUT \
+		PN_MODEL_PROVIDER PN_PROVIDER_KIND PN_RT_MODE_SET PN_RT_MODEL_SET \
+		PN_RT_PROVIDER_SET PN_RT_VARIANT_SET PN_RT_LIMIT_SET PN_RT_TOOL_CALLS_SET \
+		PN_RT_TOKENS_IN_SET PN_RT_TOKENS_OUT_SET PN_RT_GOAL_ROUNDS_SET; do
+		eval "_pss_v=\${$_pss_n-}"
+		case "$_pss_n" in
+			PN_SESSION_NAME) _pss_v=${PN_SESSION_NAME:-} ;;
+			PN_STATE_STATUS) _pss_v=${PN_STATE_STATUS:-idle} ;;
+			PN_STATE_IDLE) _pss_v=${PN_STATE_IDLE:-1} ;;
+			PN_STATE_REASONING | PN_STATE_TOOL | PN_STATE_CONTENT) _pss_v=${_pss_v:-0} ;;
+			PN_CONTEXT_TOKENS) _pss_v=${_pse_ctx:-${_pss_v:-0}} ;;
+			PN_INPUT_OFFSET | PN_LAST_IN_TOKENS | PN_LAST_OUT_TOKENS | PN_ITER | \
+			PN_TOOL_CALLS_TOTAL | PN_MSG_COUNT | PN_GOAL_ROUNDS | \
+			PN_MODEL_CTX | PN_MODEL_OUT) _pss_v=${_pss_v:-0} ;;
+		esac
+		case "$_pss_n" in
+			PN_INPUT_OFFSET | PN_LAST_IN_TOKENS | PN_LAST_OUT_TOKENS | PN_ITER | \
+			PN_TOOL_CALLS_TOTAL | PN_MSG_COUNT | PN_CONTEXT_TOKENS | PN_GOAL_ROUNDS | \
+			PN_MODEL_CTX | PN_MODEL_OUT)
+				case "$_pss_v" in '' | *[!0-9]*) _pss_v=0 ;; esac ;;
+		esac
+		pn_var_line "$_pss_n" "$_pss_v"
+	done
+	if [ -n "${PN_TMP:-}" ] && [ -f "$PN_TMP/global_names" ]; then
+		while IFS= read -r _pss_gn; do
+			case "$_pss_gn" in '' | PONY_API_KEY) continue ;; PONY_*) ;; *) continue ;; esac
+			eval "_pss_gset=\${$_pss_gn+x}"
+			[ "$_pss_gset" = x ] || continue
+			eval "_pss_gval=\${$_pss_gn-}"
+			pn_export_line "$_pss_gn" "$_pss_gval"
+		done < "$PN_TMP/global_names"
+	fi
+	return 0
+}
+
 # pn_state_save_session — write runtime/model/counter/input state
 # to <id>.state as shell assignments (PONY_* exported, PN_* plain). Called
 # only at key points (request/tool/turn boundaries, runtime switches, input
@@ -584,73 +653,10 @@ pn_state_save_session() {
 	pn_state_path_for "$PN_SESSION_FILE"
 	_pss_file=$PN_STATE_PATH
 	[ -n "$_pss_file" ] || return 0
-	if [ -n "${PN_TMP:-}" ] && [ -f "$PN_TMP/context_tokens" ]; then
-		IFS= read -r _pss_ctx < "$PN_TMP/context_tokens" 2>/dev/null || :
-		case "$_pss_ctx" in '' | *[!0-9]*) _pss_ctx=${PN_CONTEXT_TOKENS:-0} ;; esac
-		case "$_pss_ctx" in '' | *[!0-9]*) _pss_ctx=0 ;; esac
-		PN_CONTEXT_TOKENS=$_pss_ctx
-	fi
-	case "${PN_INPUT_OFFSET:-0}" in '' | *[!0-9]*) PN_INPUT_OFFSET=0 ;; esac
-	case "${PN_LAST_IN_TOKENS:-0}" in '' | *[!0-9]*) PN_LAST_IN_TOKENS=0 ;; esac
-	case "${PN_LAST_OUT_TOKENS:-0}" in '' | *[!0-9]*) PN_LAST_OUT_TOKENS=0 ;; esac
-	case "${PN_ITER:-0}" in '' | *[!0-9]*) PN_ITER=0 ;; esac
-	case "${PN_TOOL_CALLS_TOTAL:-0}" in '' | *[!0-9]*) PN_TOOL_CALLS_TOTAL=0 ;; esac
-	case "${PN_MSG_COUNT:-0}" in '' | *[!0-9]*) PN_MSG_COUNT=0 ;; esac
 	_pss_old="${PN_SESSION_FILE%.output.jsonl}.input.jsonl.state"
 	[ -e "$_pss_old" ] && rm -f "$_pss_old" 2>/dev/null || :
 	pn_umask_enter
-	{
-			printf '# pony session state v1\n'
-			for _pss_n in PONY_SESSION PONY_MODE PONY_MODEL PONY_MODEL_WIRE \
-				PONY_MODEL_CONTEXT PONY_MODEL_OUTPUT PONY_PROVIDER PONY_API_BASE PONY_VARIANT \
-				PONY_TITLE PONY_COMPACT PONY_COMPACT_RESERVE PONY_COMPACT_KEEP_TOKENS \
-				PONY_MAX_TOKENS_IN PONY_MAX_TOKENS_OUT PONY_MAX_TOOL_CALLS PONY_MAX_ITER \
-				PONY_TOOLS_ENABLE PONY_TOOLS_DISABLE PONY_GOAL_MAX_ROUNDS; do
-				eval "_pss_v=\${$_pss_n-}"
-				case "$_pss_n:$_pss_v" in
-					PONY_SESSION:) _pss_v=${PN_SESSION_NAME:-} ;;
-					PONY_MODE:) _pss_v=build ;;
-					PONY_MODEL_WIRE:) _pss_v=${PN_MODEL_WIRE:-${PONY_MODEL:-}} ;;
-					PONY_MODEL_CONTEXT:) _pss_v=${PN_MODEL_CTX:-${PONY_MODEL_CONTEXT:-0}} ;;
-					PONY_MODEL_OUTPUT:) _pss_v=${PN_MODEL_OUT:-${PONY_MODEL_OUTPUT:-0}} ;;
-					PONY_COMPACT:) _pss_v=auto ;;
-					PONY_COMPACT_RESERVE:) _pss_v=16384 ;;
-					PONY_COMPACT_KEEP_TOKENS:) _pss_v=20000 ;;
-					PONY_MAX_TOKENS_IN: | PONY_MAX_TOKENS_OUT: | PONY_MAX_TOOL_CALLS: | PONY_MAX_ITER:) _pss_v=off ;;
-					PONY_GOAL_MAX_ROUNDS:) _pss_v=50 ;;
-				esac
-				pn_export_line "$_pss_n" "$_pss_v"
-			done
-			for _pss_n in PN_SESSION_NAME PN_STATE_STATUS PN_STATE_IDLE PN_STATE_REASONING \
-				PN_STATE_TOOL PN_STATE_CONTENT PN_INPUT_OFFSET PN_INPUT_META PN_INPUT_SIG \
-				PN_LAST_IN_TOKENS PN_LAST_OUT_TOKENS PN_ITER PN_TOOL_CALLS_TOTAL PN_MSG_COUNT \
-				PN_CONTEXT_TOKENS PN_GOAL PN_GOAL_STATUS PN_GOAL_ROUNDS PN_GOAL_REASON \
-				PN_GOAL_NEXT PN_TOOLS_ENABLED PN_MODEL_WIRE PN_MODEL_CTX PN_MODEL_OUT \
-				PN_MODEL_PROVIDER PN_PROVIDER_KIND PN_RT_MODE_SET PN_RT_MODEL_SET \
-				PN_RT_PROVIDER_SET PN_RT_VARIANT_SET PN_RT_LIMIT_SET PN_RT_TOOL_CALLS_SET \
-				PN_RT_TOKENS_IN_SET PN_RT_TOKENS_OUT_SET PN_RT_GOAL_ROUNDS_SET; do
-				eval "_pss_v=\${$_pss_n-}"
-				case "$_pss_n" in
-					PN_SESSION_NAME) _pss_v=${PN_SESSION_NAME:-} ;;
-					PN_STATE_STATUS) _pss_v=${PN_STATE_STATUS:-idle} ;;
-					PN_STATE_IDLE) _pss_v=${PN_STATE_IDLE:-1} ;;
-					PN_STATE_REASONING | PN_STATE_TOOL | PN_STATE_CONTENT) _pss_v=${_pss_v:-0} ;;
-					PN_INPUT_OFFSET | PN_LAST_IN_TOKENS | PN_LAST_OUT_TOKENS | PN_ITER | \
-					PN_TOOL_CALLS_TOTAL | PN_MSG_COUNT | PN_CONTEXT_TOKENS | PN_GOAL_ROUNDS | \
-					PN_MODEL_CTX | PN_MODEL_OUT) _pss_v=${_pss_v:-0} ;;
-				esac
-				pn_var_line "$_pss_n" "$_pss_v"
-			done
-			if [ -n "${PN_TMP:-}" ] && [ -f "$PN_TMP/global_names" ]; then
-				while IFS= read -r _pss_gn; do
-					case "$_pss_gn" in '' | PONY_API_KEY) continue ;; PONY_*) ;; *) continue ;; esac
-					eval "_pss_gset=\${$_pss_gn+x}"
-					[ "$_pss_gset" = x ] || continue
-					eval "_pss_gval=\${$_pss_gn-}"
-					pn_export_line "$_pss_gn" "$_pss_gval"
-				done < "$PN_TMP/global_names"
-			fi
-	} > "$_pss_file" 2>/dev/null || :
+	pn_state_emit > "$_pss_file" 2>/dev/null || :
 	pn_umask_leave
 	return 0
 }

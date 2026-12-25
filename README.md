@@ -11,15 +11,15 @@ runtime.
 
 [![License: GPLv3 ∧ FAIWL](https://img.shields.io/badge/license-GPLv3%20%E2%88%A7%20FAIWL-blue)](https://github.com/m374c0r3/faiwl)
 [![Runtime: POSIX sh + AWK](https://img.shields.io/badge/runtime-POSIX%20sh%20%2B%20AWK-brightgreen)](#requirements)
-[![Tests: 860](https://img.shields.io/badge/tests-860%20passing-brightgreen)](#tests)
+[![Tests: 862](https://img.shields.io/badge/tests-862%20passing-brightgreen)](#tests)
 
 ## Benchmark
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.63.5, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.63.6, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.63.5 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.63.6 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
 | CLI startup median | **2.8 ms** | 128.7 ms | 52.5 ms |
 | CLI startup RSS | **1.4 MB** | 101.6 MB | 91.4 MB |
@@ -228,8 +228,8 @@ call order. `pony` runs inline so runtime switches persist.
 - **btw** — side questions using the current session context; no tools and
   the answer is not persisted.
 
-Switch with **Shift+Tab** (draft preserved), `/plan`, `/build`, `/btw`,
-`/mode [build|plan|btw]`, `--mode`, or `PONY_MODE`. Tab inserts two spaces.
+Switch with **Shift+Tab** (draft preserved), `/mode [build|plan|btw]`,
+`--mode`, or `PONY_MODE`. Tab inserts two spaces.
 
 ## Sessions
 
@@ -267,8 +267,8 @@ keys and commands:
 Shift+Tab   switch build / plan / btw      Ctrl-T   cycle variant
 Ctrl-C      interrupt / cancel input       Ctrl-R   refresh session
 Ctrl-E      edit input in $VISUAL/$EDITOR  Ctrl-D   exit on empty line
-/help /models /variants /provider /mode /limit /compact /goal /btw
-/ls /lsa /sessions /new /clear /rm /export /import /stats /ps
+/help /models /variants /provider /mode /limit /compact /goal /state
+/ls /lsa /sessions /new /clear /rm /export /import /ps
 /vars /revert /send /session /editor /refresh /quit
 !cmd        run shell command              !!cmd    insert output into input
 ```
@@ -318,7 +318,7 @@ bash test/run.sh
 busybox sh test/run.sh
 ```
 
-The hermetic suite currently has **860 checks** (same result on all three
+The hermetic suite currently has **862 checks** (same result on all three
 shells) covering JSON/SSE parsing, UTF-8 including Cyrillic and emoji,
 read/write/edit/patch/exec flows, hooks/extensions, sessions, resume/follow,
 variants and model parameters, AGENTS.md, compaction, streaming labels,

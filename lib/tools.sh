@@ -188,7 +188,7 @@ tools_register_builtins() {
 
 	tool_register pony \
 		"Control runtime in-turn: switches/reload/compact/send/ps/status/lists/slash command." \
-		'{"type":"object","properties":{"action":{"type":"string","enum":["reload","compact","command","model","variant","provider","mode","limit","title","status","stats","models","providers","variants","skills","params","tools","system","vars","revert","send","ps"]},"value":{"type":"string","description":"argument"}},"required":["action"]}'
+		'{"type":"object","properties":{"action":{"type":"string","enum":["reload","compact","command","model","variant","provider","mode","limit","title","status","state","models","providers","variants","skills","params","tools","system","vars","revert","send","ps"]},"value":{"type":"string","description":"argument"}},"required":["action"]}'
 
 	tool_register message \
 		"Send message.created to self/other session; background exec sleep for delays." \
@@ -1446,14 +1446,11 @@ tool_pony() {
 			/providers)       _act=providers ;;
 			/mode)            _act=mode; _val=$_pc_val ;;
 			/limit)           _act=limit; _val=$_pc_val ;;
-			/plan)            _act=mode; _val=plan ;;
-			/build)           _act=mode; _val=build ;;
-			/btw)             _act=mode; _val=btw ;;
 			/title | /rename) _act=title; _val=$_pc_val ;;
 			/send)            _act=send; _val=$_pc_val ;;
 			/ps)              _act=ps ;;
 			/status)          _act=status ;;
-			/stats)           _act=stats ;;
+			/state)           _act=state ;;
 			/tools)           _act=tools ;;
 			/system)          _act=system ;;
 			/skills)          _act=skills ;;
@@ -1514,17 +1511,8 @@ tool_pony() {
 				return "$_pc_rc"
 			fi
 			;;
-		stats)
-			_pc_est=$(compact_context_estimate)
-			_pc_ctx=$(compact_ctx_limit)
-			printf 'mode:     %s\ntools:    %s\nmodel:    %s (wire %s)\nprovider: %s (%s)\nbase:     %s\nsession:  %s\nmessages: %s\ncontext:  ~%s / %s tokens\ncompact:  %s\n' \
-				"${PONY_MODE:-build}" "$(tool_names)" "${PONY_MODEL}${PONY_VARIANT:+#$PONY_VARIANT}" \
-				"${PN_MODEL_WIRE:-$PONY_MODEL}" "$PONY_PROVIDER" "${PN_PROVIDER_KIND:-?}" "$(llm_url)" \
-				"${PN_SESSION_NAME:--}" "$(msg_count)" "$_pc_est" "$_pc_ctx" "${PONY_COMPACT:-auto}"
-			printf 'tokens in: %s\ntokens out: %s\nsteps: %s\ntool calls: %s\n' \
-				"${PN_LAST_IN_TOKENS:-0}" "${PN_LAST_OUT_TOKENS:-0}" \
-				"${PN_ITER:-0}" "${PN_TOOL_CALLS_TOTAL:-0}"
-			limits_show
+		state)
+			pn_state_emit
 			;;
 		tools)
 			for _pc_t in $(tool_names); do printf '%s\n' "$_pc_t"; done

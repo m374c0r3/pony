@@ -2,11 +2,49 @@
 
 BEGIN {
 	for (_i = 1; _i < 256; _i++) JORD[sprintf("%c", _i)] = _i
+	JREPL = sprintf("%c%c%c", 239, 191, 189)
 }
 
 function jord(c) { return JORD[c] }
 
+function jutf8_fix(s,   out, i, n, b, b2, b3, b4, need, ok) {
+	out = ""
+	n = length(s)
+	i = 1
+	while (i <= n) {
+		b = JORD[substr(s, i, 1)]
+		if (b < 128) { out = out substr(s, i, 1); i++; continue }
+		need = 0
+		if (b >= 194 && b <= 223) need = 2
+		else if (b >= 224 && b <= 239) need = 3
+		else if (b >= 240 && b <= 244) need = 4
+		if (need == 0 || i + need - 1 > n) { out = out JREPL; i++; continue }
+		b2 = JORD[substr(s, i + 1, 1)]
+		ok = (b2 >= 128 && b2 <= 191)
+		if (need == 3) {
+			if (b == 224 && b2 < 160) ok = 0
+			else if (b == 237 && b2 > 159) ok = 0
+		}
+		if (need == 4) {
+			if (b == 240 && b2 < 144) ok = 0
+			else if (b == 244 && b2 > 143) ok = 0
+		}
+		if (ok && need >= 3) {
+			b3 = JORD[substr(s, i + 2, 1)]
+			if (b3 < 128 || b3 > 191) ok = 0
+		}
+		if (ok && need == 4) {
+			b4 = JORD[substr(s, i + 3, 1)]
+			if (b4 < 128 || b4 > 191) ok = 0
+		}
+		if (ok) { out = out substr(s, i, need); i += need }
+		else { out = out JREPL; i++ }
+	}
+	return out
+}
+
 function jesc(s,   out, i, n, c) {
+	s = jutf8_fix(s)
 	out = ""
 	n = length(s)
 	for (i = 1; i <= n; i++) {

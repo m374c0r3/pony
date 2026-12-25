@@ -11,15 +11,15 @@ runtime.
 
 [![License: GPLv3 ∧ FAIWL](https://img.shields.io/badge/license-GPLv3%20%E2%88%A7%20FAIWL-blue)](https://github.com/m374c0r3/faiwl)
 [![Runtime: POSIX sh + AWK](https://img.shields.io/badge/runtime-POSIX%20sh%20%2B%20AWK-brightgreen)](#requirements)
-[![Tests: 804](https://img.shields.io/badge/tests-804%20passing-brightgreen)](#tests)
+[![Tests: 806](https://img.shields.io/badge/tests-806%20passing-brightgreen)](#tests)
 
 ## Benchmark
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.60.2, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.60.3, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.60.2 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.60.3 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
 | CLI startup median | **2.6 ms** | 134.9 ms | 54.2 ms |
 | CLI startup RSS | **1.5 MB** | 103.0 MB | 98.7 MB |
@@ -311,7 +311,7 @@ bash test/run.sh
 busybox sh test/run.sh
 ```
 
-The hermetic suite currently has **804 checks** (same result on all three
+The hermetic suite currently has **806 checks** (same result on all three
 shells) covering JSON/SSE parsing, UTF-8 including Cyrillic and emoji,
 read/write/edit/patch/exec flows, hooks/extensions, sessions, resume/follow,
 variants and model parameters, AGENTS.md, compaction, streaming labels,

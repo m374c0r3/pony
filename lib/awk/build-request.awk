@@ -1,6 +1,6 @@
 # build-request.awk — build a chat/completions (or anthropic messages) request
 
-function out(o) { printf "%s%s", (EMITTED ? "," : ""), o; EMITTED = 1 }
+function out(o) { printf "%s%s", (EMITTED ? "," : ""), jutf8_fix(o); EMITTED = 1 }
 
 function flushpend() {
 	if (PEND != "") {

@@ -66,7 +66,7 @@ json_bind_first() { _pn_json_bind 1 "$@"; }
 # strings avoid spawning awk; characters requiring escaping use json_esc.
 json_esc_str() {
 	case "$1" in
-		*\\* | *\"* | *"$PN_NL"* | *"$PN_TAB"* | *"$PN_CR"* | *"$PN_BS"* | *"$PN_FF"*)
+		*\\* | *\"* | *"$PN_NL"* | *"$PN_TAB"* | *"$PN_CR"* | *"$PN_BS"* | *"$PN_FF"* | *[!\ -~]*)
 			PN_JSON_ESC=$(printf '%s' "$1" | json_esc)
 			;;
 		*) PN_JSON_ESC=$1 ;;

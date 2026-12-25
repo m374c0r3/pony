@@ -192,6 +192,20 @@ printf '%s' '{"enabled":false}' > "$T/unit-tmp/flag-false.json"
 if json_flag enabled "$T/unit-tmp/flag-true.json"; then ok "json_flag: JSON true"; else ko "json_flag: JSON true"; fi
 if json_flag enabled "$T/unit-tmp/flag-yes.json"; then ok "json_flag: string yes"; else ko "json_flag: string yes"; fi
 if json_flag enabled "$T/unit-tmp/flag-false.json"; then ko "json_flag: false is false"; else ok "json_flag: false is false"; fi
+_bad_json=$(printf 'A\243B\320\277C' | LC_ALL=C awk -f "$PN_TEST_SRC/lib/awk/jsonlib.awk" -f "$PN_TEST_SRC/lib/awk/json-field.awk" -v MODE=esc)
+assert_eq "json_esc: invalid UTF-8 replaced, valid UTF-8 preserved" "$(printf 'A\357\277\275B\320\277C')" "$_bad_json"
+: > "$T/unit-tmp/req-tools.jsonl"
+: > "$T/unit-tmp/req-sys.txt"
+printf '{"role":"user","content":"A\243B"}\n' > "$T/unit-tmp/req-bad.jsonl"
+LC_ALL=C awk -f "$PN_TEST_SRC/lib/awk/jsonlib.awk" -f "$PN_TEST_SRC/lib/awk/build-request.awk" \
+	-v MODEL=m -v FORMAT=openai -v MAX_TOKENS=0 -v FORCE_MAX=0 \
+	-v TOOLS_FILE="$T/unit-tmp/req-tools.jsonl" -v SYS_FILE="$T/unit-tmp/req-sys.txt" \
+	-v PARAMS_FILE="$T/unit-tmp/req-empty.json" "$T/unit-tmp/req-bad.jsonl" > "$T/unit-tmp/req-bad.out" 2>/dev/null || :
+if LC_ALL=C grep -qF "$(printf 'A\357\277\275B')" "$T/unit-tmp/req-bad.out" 2>/dev/null; then
+	ok "request: invalid UTF-8 in stored message sanitized"
+else
+	ko "request: invalid UTF-8 in stored message sanitized"
+fi
 
 # ---------------------------------------------------------------------------
 section "unit: utf-8 (cyrillic escapes, raw roundtrip, surrogate pairs)"

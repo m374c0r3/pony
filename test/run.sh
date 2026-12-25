@@ -2532,6 +2532,32 @@ _maxsess=$(ls "$T"/goalmax/data/sessions/*.output.jsonl 2>/dev/null | head -1)
 assert_contains "goal: max rounds pauses" "$_maxsess" '"goal_status":"paused"'
 assert_contains_fixed "goal: max rounds reason" "$_maxsess" 'max rounds (1) reached'
 
+# -g alias and --goal-max-rounds CLI override
+mkdir -p "$T/goalalias/conf" "$T/goalalias/data/sessions" "$T/goalalias/mock" "$T/goalalias/proj"
+cat > "$T/goalalias/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_GOAL_MAX_ROUNDS=5
+EOF
+cp "$T/goal/mock/001.sse" "$T/goalalias/mock/001.sse"
+cp "$T/goal/mock/002.sse" "$T/goalalias/mock/002.sse"
+cp "$T/goal/mock/003.sse" "$T/goalalias/mock/003.sse"
+cp "$T/goal/mock/004.sse" "$T/goalalias/mock/004.sse"
+(
+	cd "$T/goalalias/proj" || exit 1
+	PONY_HOME="$T/goalalias/conf" PONY_DATA_DIR="$T/goalalias/data" \
+		PONY_SESSIONS_DIR="$T/goalalias/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/goalalias/mock" \
+		-g "alias goal" --goal-max-rounds 2 > "$T/goalalias/out.txt" 2>&1
+)
+assert_eq "goal: -g alias exits 0" "0" "$?"
+assert_contains_fixed "goal: -g starts goal rounds" "$T/goalalias/out.txt" "[goal] round 2/2"
+assert_contains_fixed "goal: -g completes goal" "$T/goalalias/out.txt" "[goal] achieved (round 2)"
+_gsess_alias=$(ls "$T"/goalalias/data/sessions/*.output.jsonl 2>/dev/null | head -1)
+assert_contains_fixed "goal: --goal-max-rounds overrides session cap" "${_gsess_alias%.output.jsonl}.state" "export PONY_GOAL_MAX_ROUNDS='2'"
+assert_contains_fixed "goal: --goal-max-rounds rounds meta" "$_gsess_alias" '"goal_rounds":2'
+
 # ---------------------------------------------------------------------------
 section "e2e: btw side question (not persisted)"
 
@@ -3498,7 +3524,7 @@ _cli_bin="$PN_TEST_SRC/bin/pony"
 _cli_bad=0
 for _opt in -m --model --provider --api-base -k --key -s --session \
 	-p --prompt \
-	-c --conf --mock-dir --max-iter --limit --max-tool-calls --max-tokens --max-tokens-in --max-tokens-out --mode --goal -b --btw \
+	-c --conf --mock-dir --max-iter --limit --max-tool-calls --max-tokens --max-tokens-in --max-tokens-out --mode --goal -g --goal-max-rounds -b --btw \
 	--directory --delete-session --rm-session --delete --import --variant \
 	-e --exec --send -a --attach; do
 	_out=$(PONY_HOME="$T/confhome" $PN_SH "$_cli_bin" "$_opt" 2>&1)
@@ -3509,6 +3535,13 @@ for _opt in -m --model --provider --api-base -k --key -s --session \
 	fi
 done
 [ "$_cli_bad" = 0 ] && ok "cli: all value options reject missing arguments cleanly"
+_out=$(PONY_HOME="$T/confhome" $PN_SH "$_cli_bin" --goal-max-rounds 0 2>&1)
+_gmrc=$?
+if [ "$_gmrc" -eq 2 ] && printf '%s' "$_out" | grep -q 'invalid --goal-max-rounds: 0'; then
+	ok "cli: --goal-max-rounds rejects invalid value"
+else
+	ko "cli: --goal-max-rounds rejects invalid value (rc=$_gmrc, out=$_out)"
+fi
 _out=$(PONY_HOME="$T/confhome" $PN_SH "$_cli_bin" --delete-session 2>&1)
 if printf '%s' "$_out" | grep -q 'shift'; then
 	ko "cli: --delete-session without id does not crash on shift"

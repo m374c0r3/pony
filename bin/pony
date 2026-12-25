@@ -29,7 +29,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.63.3"
+PN_VERSION="0.63.4"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -107,7 +107,8 @@ options:
   -e, --exec <cmd>                  run a shell command and exit (no session created)
   --export [id]                     export session as JSON to stdout (default: latest)
   -f, --follow [id]                 follow a session and print new messages
-  --goal <objective>                run /goal: autonomous rounds until reviewer says done
+  -g, --goal <objective>            run /goal: autonomous rounds until reviewer says done
+  --goal-max-rounds <n>             max /goal rounds for this run (positive integer)
   -h, --help                        this help
   --import <file>                   import exported JSON or JSONL session (new session)
   --init                            create the \$PONY_HOME layout (~/.pony), then exit
@@ -178,6 +179,7 @@ PN_CLI_MAX_TOOL_CALLS=""
 PN_CLI_MAX_TOKENS=""
 PN_CLI_MAX_TOKENS_IN=""
 PN_CLI_MAX_TOKENS_OUT=""
+PN_CLI_GOAL_MAX_ROUNDS=""
 PN_CLI_MOCK_DIR=""
 PN_CLI_MODE=""
 PN_TITLE_SET=""
@@ -283,7 +285,12 @@ while [ $# -gt 0 ]; do
 		PN_DELETE_ARG=$1
 		shift
 		;;
-	--goal)          _need_arg "$_case" "$#"; PN_GOAL_ARG=$1; shift ;;
+	-g | --goal)     _need_arg "$_case" "$#"; PN_GOAL_ARG=$1; shift ;;
+	--goal-max-rounds)
+		_need_arg "$_case" "$#"
+		PN_CLI_GOAL_MAX_ROUNDS=$1
+		shift
+		;;
 	-b | --btw)      _need_arg "$_case" "$#"; PN_BTW_ARG=$1; shift ;;
 	--directory)     _need_arg "$_case" "$#"; PN_CLI_DIR=$1; shift ;;
 	--sanitize)      PN_CLI_SANITIZE=1 ;;
@@ -324,6 +331,16 @@ while [ $# -gt 0 ]; do
 	*)               printf 'pony: unexpected argument: %s (use -p <text|->)\n' "$_case" >&2; exit 2 ;;
 	esac
 done
+
+if [ -n "${PN_CLI_GOAL_MAX_ROUNDS:-}" ]; then
+	case "$PN_CLI_GOAL_MAX_ROUNDS" in
+		'' | *[!0-9]* | 0 | 0*)
+			printf 'pony: invalid --goal-max-rounds: %s (expected positive integer)\n' \
+				"$PN_CLI_GOAL_MAX_ROUNDS" >&2
+			exit 2
+			;;
+	esac
+fi
 
 PN_TMP=$(mktemp -d "${TMPDIR:-/tmp}/pony.XXXXXX") || \
 	pn_die "mktemp failed"

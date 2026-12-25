@@ -611,6 +611,10 @@ session_resume() {
 		PONY_MAX_TOKENS_OUT=$PN_CLI_MAX_TOKENS
 		PN_RT_TOKENS_OUT_SET=1
 	fi
+	if [ -n "${PN_CLI_GOAL_MAX_ROUNDS:-}" ]; then
+		PONY_GOAL_MAX_ROUNDS=$PN_CLI_GOAL_MAX_ROUNDS
+		PN_RT_GOAL_ROUNDS_SET=1
+	fi
 	if command -v mode_validate >/dev/null 2>&1 && ! mode_validate "${PONY_MODE:-build}"; then
 		PONY_MODE=build
 	fi

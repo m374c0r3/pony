@@ -511,6 +511,11 @@ else
 fi
 assert_contains_fixed "bang: !! captures command output" "$T/unit-tmp/prompt-test.out" "bang=[hello]"
 assert_contains_fixed "bang: !! fills draft" "$T/unit-tmp/prompt-test.out" "bang_draft=[bangok]"
+if [ ! -s "$T/unit-tmp/bang-dispatch.out" ]; then
+	ok "bang: output is not printed twice"
+else
+	ko "bang: output is not printed twice"
+fi
 assert_contains_fixed "/state: runtime model emitted" "$T/unit-tmp/state.out" "export PONY_MODEL='state-model'"
 assert_contains_fixed "/state: runtime tokens-in emitted" "$T/unit-tmp/state.out" "PN_LAST_IN_TOKENS='123'"
 assert_contains_fixed "/state: runtime tokens-out emitted" "$T/unit-tmp/state.out" "PN_LAST_OUT_TOKENS='45'"

@@ -313,13 +313,7 @@ tui_bang_command() {
 	esac
 	_tbc_out=$(tui_capture_command "$_tbc_cmd")
 	_tbc_rc=$?
-	if [ -n "$_tbc_out" ]; then
-		if [ -w /dev/tty ]; then
-			printf '%s\n' "$_tbc_out" > /dev/tty 2>/dev/null || printf '%s\n' "$_tbc_out" >&2
-		else
-			printf '%s\n' "$_tbc_out" >&2
-		fi
-	elif [ "$_tbc_rc" -ne 0 ]; then
+	if [ -z "$_tbc_out" ] && [ "$_tbc_rc" -ne 0 ]; then
 		printf '!! exit %s\n' "$_tbc_rc" >&2
 	fi
 	_draft=$_tbc_out
@@ -975,7 +969,7 @@ EOF
 tui_help() {
 	cat <<EOF
   ${PN_C_BOLD}commands${PN_C_RESET}
-    !!cmd             run cmd, show its output and insert it into the input line
+    !!cmd             run cmd and insert its output into the input line
     !cmd              run cmd in a shell
     /attach <file>    queue a media attachment for the next prompt (type auto)
     /clear            clear history (session stays)

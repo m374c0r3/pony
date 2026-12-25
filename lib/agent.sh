@@ -275,8 +275,9 @@ agent_turn() {
 			PN_LAST_OUT_TOKENS=$_ct
 		else
 			pn_file_size "$PN_TMP/content.txt"; _out_sz=$PN_SIZE
+			pn_file_size "$PN_TMP/thinking.txt"; _th_sz=$PN_SIZE
 			pn_file_size "$PN_TMP/toolcalls.jsonl"; _tc_sz=$PN_SIZE
-			PN_LAST_OUT_TOKENS=$(((_out_sz + _tc_sz + 3) / 4))
+			PN_LAST_OUT_TOKENS=$(((_out_sz + _th_sz + _tc_sz + 3) / 4))
 		fi
 		case "${PN_LAST_IN_TOKENS:-0}" in '' | *[!0-9]*) PN_LAST_IN_TOKENS=0 ;; esac
 		case "${PN_LAST_OUT_TOKENS:-0}" in '' | *[!0-9]*) PN_LAST_OUT_TOKENS=0 ;; esac

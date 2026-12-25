@@ -395,8 +395,9 @@ tui_btw() {
 	if [ "$PN_USAGE_OUT" -ge 0 ] 2>/dev/null; then
 		_tb_out=$PN_USAGE_OUT
 	else
-		pn_file_size "$PN_TMP/content.txt"
-		_tb_out=$(((PN_SIZE + 3) / 4))
+		pn_file_size "$PN_TMP/content.txt"; _tb_out=$PN_SIZE
+		pn_file_size "$PN_TMP/thinking.txt"; _tb_out=$((_tb_out + PN_SIZE))
+		_tb_out=$(((_tb_out + 3) / 4))
 	fi
 	if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
 		PN_INTERRUPTED=0

@@ -358,6 +358,65 @@ assert_contains "thinking: anthropic live reasoning label" "$T/unit-tmp/tha-live
 assert_contains_fixed "thinking: anthropic live content marker" "$T/unit-tmp/tha-live.txt" "[content] ok"
 
 # ---------------------------------------------------------------------------
+section "unit: reasoning tokens count toward output fallback"
+
+mkdir -p "$T/outthink/tmp" "$T/outthink/mock"
+cat > "$T/outthink/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{"content":"OK"},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+cat > "$T/outthink/test.sh" <<EOF
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+. "$PN_TEST_SRC/lib/mode.sh"
+. "$PN_TEST_SRC/lib/llm.sh"
+. "$PN_TEST_SRC/lib/tui.sh"
+. "$PN_TEST_SRC/lib/agent.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"
+PN_TMP="$T/outthink/tmp"
+PN_PROVIDER_KIND=mock
+PONY_PROVIDER=mock
+PONY_MODEL=m
+PONY_SYSTEM_PROMPT=sys
+PONY_AGENTS=off
+PONY_SKILLS=off
+PONY_COMPACT=off
+PONY_MOCK_DIR="$T/outthink/mock"
+PONY_MAX_TOKENS_IN=off
+PONY_MAX_TOKENS_OUT=off
+PONY_MAX_TOOL_CALLS=off
+PONY_MAX_ITER=off
+export PN_AWK PN_TMP PN_PROVIDER_KIND PONY_PROVIDER PONY_MODEL \
+	PONY_SYSTEM_PROMPT PONY_AGENTS PONY_SKILLS PONY_COMPACT PONY_MOCK_DIR \
+	PONY_MAX_TOKENS_IN PONY_MAX_TOKENS_OUT PONY_MAX_TOOL_CALLS PONY_MAX_ITER
+model_params_write() { printf '{}\n' > "\$1"; }
+compact_maybe() { return 1; }
+bg_collect() { PN_BG_COLLECTED=0; return 0; }
+compact_record_usage() { :; }
+compact_reset() { :; }
+tui_note() { :; }
+tui_turn_stats() { :; }
+tui_stream_error() { :; }
+msg_count() { wc -l < "\$PN_TMP/messages.jsonl" | tr -d ' '; }
+msg_append() { printf '%s\n' "\$1" >> "\$PN_TMP/messages.jsonl"; }
+agent_run_tools() { :; }
+: > "\$PN_TMP/messages.jsonl"
+: > "\$PN_TMP/tools.schemas.jsonl"
+printf '%s\n' '{"role":"user","content":"hi"}' > "\$PN_TMP/messages.jsonl"
+agent_turn
+printf 'OUT=%s\n' "\$PN_LAST_OUT_TOKENS"
+printf '0\n' > "\$PN_TMP/mock_turn"
+tui_btw_stats() { printf 'BTW_OUT=%s\n' "\$3"; }
+tui_btw "side" > "\$PN_TMP/btw.log" 2>&1
+cat "\$PN_TMP/btw.log"
+EOF
+$PN_SH "$T/outthink/test.sh" > "$T/outthink/out.txt" 2>&1
+assert_contains_fixed "stats: reasoning counted in output fallback" "$T/outthink/out.txt" "OUT=10"
+assert_contains_fixed "stats: reasoning counted in btw output fallback" "$T/outthink/out.txt" "BTW_OUT=10"
+
+# ---------------------------------------------------------------------------
 section "unit: prompt text (build/plan/btw) and index selection"
 
 cat > "$T/unit-tmp/prompt-test.sh" <<EOF

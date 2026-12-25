@@ -113,7 +113,7 @@ tui_turn_stats() { # MS ITER
 	case "$_ts_ctx" in '' | *[!0-9]*) _ts_ctx=0 ;; esac
 	_ts_ctxlim=$(compact_ctx_limit 2>/dev/null)
 	case "$_ts_ctxlim" in '' | *[!0-9]*) _ts_ctxlim=0 ;; esac
-	printf '%s[total] time %s ms | iter %s/%s | calls %s/%s | in %s/%s | out %s/%s | context %s/%s%s\n' \
+	printf '%s[total] %s ms | iter %s/%s | calls %s/%s | in %s/%s | out %s/%s | context %s/%s%s\n' \
 		"$_stats_color" "${PN_TOTAL_MS:-0}" \
 		"${PN_TOTAL_ITER:-0}" "$_ts_titer" \
 		"${PN_TOTAL_TOOL_CALLS:-0}" "$_ts_ttc" \

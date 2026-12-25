@@ -4195,13 +4195,13 @@ _stcsess2="${_stcsess%.output.jsonl}"
 assert_contains_fixed "state totals: iterations accumulate across restart" "$_stcstate" "PN_TOTAL_ITER='2'"
 assert_contains_fixed "state totals: input tokens accumulate across restart" "$_stcstate" "PN_TOTAL_IN_TOKENS='84'"
 assert_contains_fixed "state totals: output tokens accumulate across restart" "$_stcstate" "PN_TOTAL_OUT_TOKENS='14'"
-assert_contains_fixed "state totals: displayed in stats" "$T/stcount/out2.txt" "[total] time "
+assert_contains_fixed "state totals: displayed in stats" "$T/stcount/out2.txt" "[total] "
 if grep -Eq "PN_TOTAL_MS='[1-9][0-9]*'" "$_stcstate"; then
 	ok "state totals: total time persisted"
 else
 	ko "state totals: total time persisted"
 fi
-if grep -Eq '^\[total\] time [0-9]+ ms \| iter 2/off \| calls 0/off \| in 84/off \| out 14/off \| context [0-9]+/[0-9]+$' "$T/stcount/out2.txt"; then
+if grep -Eq '^\[total\] [0-9]+ ms \| iter 2/off \| calls 0/off \| in 84/off \| out 14/off \| context [0-9]+/[0-9]+$' "$T/stcount/out2.txt"; then
 	ok "state totals: total line order and context format"
 else
 	ko "state totals: total line order and context format"

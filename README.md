@@ -17,19 +17,19 @@ runtime.
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.62.0, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.62.1, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.62.0 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.62.1 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
-| CLI startup median | **2.6 ms** | 134.9 ms | 54.2 ms |
-| CLI startup RSS | **1.5 MB** | 103.0 MB | 98.7 MB |
-| One-shot turn median | **69.2 ms** | 208.0 ms | 637.0 ms |
-| One-shot turn RSS | **21.4 MB** | 116.5 MB | 434.2 MB |
+| CLI startup median | **2.5 ms** | 127.7 ms | 50.1 ms |
+| CLI startup RSS | **0.9 MB** | 101.2 MB | 88.8 MB |
+| One-shot turn median | **54.5 ms** | 186.6 ms | 589.7 ms |
+| One-shot turn RSS | **21.5 MB** | 116.1 MB | 406.8 MB |
 | HTTP requests / turn | 1 | 1 | 1 |
 | Request bytes | 8021 | 5477 | 20497 |
 
-Pony is ~52× faster to start than pi and ~21× faster than opencode, with
-~3.0× and ~9.2× faster mock turns respectively. Latency excludes real model
+Pony is ~51× faster to start than pi and ~20× faster than opencode, with
+~3.4× and ~10.8× faster mock turns respectively. Latency excludes real model
 time; pi runs offline without session/skills/context/MCP, opencode runs
 standalone with `--title bench`, and pony runs `--no-session-output -q`.
 
@@ -45,7 +45,7 @@ standalone with `--title bench`, and pony runs `--no-session-output -q`.
 - **Pure POSIX runtime** — `dash`, `busybox ash`, `bash`, `ksh`, `mawk`,
   `gawk`, `busybox awk`, plus `curl` or `wget`. No runtime dependencies.
 - **Small and fast** — ~12.7k lines of sh/AWK in under 1 MB; measured CLI
-  startup ~2.6 ms and a one-shot mock turn ~69 ms / 21 MB RSS.
+  startup ~2.5 ms and a one-shot mock turn ~55 ms / 21 MB RSS.
 - **Unified-memory friendly** — the harness stays tiny (under 1 MB on disk,
   a few MB at idle, ~21 MB RSS for an active turn), leaving more unified
   memory available for local models on laptops such as Apple Silicon, AMD

@@ -499,18 +499,7 @@ session_delete() {
 			_sd_bsf=""
 			IFS= read -r _sd_bsf < "$_sd_bgd/session_file" 2>/dev/null || :
 			[ "$_sd_bsf" = "$_sd_file" ] || continue
-			if [ ! -f "$_sd_bgd/rc" ]; then
-				for _sd_pf in "$_sd_bgd"/child "$_sd_bgd"/pid; do
-					[ -f "$_sd_pf" ] || continue
-					_sd_p=$(cat "$_sd_pf" 2>/dev/null)
-					case "$_sd_p" in '' | *[!0-9]*) continue ;; esac
-					if command -v pn_kill_tree >/dev/null 2>&1; then
-						pn_kill_tree "$_sd_p" TERM
-					else
-						kill "$_sd_p" 2>/dev/null || :
-					fi
-				done
-			fi
+			command -v pn_bg_stop_dir >/dev/null 2>&1 && pn_bg_stop_dir "$_sd_bgd"
 			rm -rf -- "$_sd_bgd" 2>/dev/null || :
 		done
 	fi

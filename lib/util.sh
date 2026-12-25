@@ -397,6 +397,24 @@ pn_kill_tree() {
 	return 0
 }
 
+# pn_bg_stop_dir DIR — stop active job trees recorded in a background job dir.
+pn_bg_stop_dir() {
+	_pbsd_dir=$1
+	[ -d "$_pbsd_dir" ] || return 0
+	[ -f "$_pbsd_dir/rc" ] && return 0
+	for _pbsd_f in "$_pbsd_dir"/child "$_pbsd_dir"/pid; do
+		[ -f "$_pbsd_f" ] || continue
+		_pbsd_p=$(cat "$_pbsd_f" 2>/dev/null)
+		case "$_pbsd_p" in '' | *[!0-9]*) continue ;; esac
+		if command -v pn_kill_tree >/dev/null 2>&1; then
+			pn_kill_tree "$_pbsd_p" TERM
+		else
+			kill "$_pbsd_p" 2>/dev/null || :
+		fi
+	done
+	return 0
+}
+
 # pn_children_signal SIGNAL — recursively signal all child processes of the
 # current pony process without signaling the shell itself.
 pn_children_signal() {

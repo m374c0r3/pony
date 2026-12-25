@@ -1324,26 +1324,28 @@ tool_message() {
 	printf 'sent message to %s (%s)\n' "$_tm_target" "$_tm_ev"
 }
 
+_globals_name_norm() {
+	_pg_u=$(printf '%s' "$1" | tr 'a-z' 'A-Z')
+	case "$_pg_u" in
+		PONY_*) ;;
+		*) _pg_u=PONY_$_pg_u ;;
+	esac
+	case "$_pg_u" in
+		PONY_*) ;;
+		*) printf 'globals: invalid variable: %s\n' "$1"; return 1 ;;
+	esac
+	case "$_pg_u" in
+		*[!A-Z0-9_]*) printf 'globals: invalid variable: %s\n' "$1"; return 1 ;;
+	esac
+	_pg_name=$_pg_u
+	return 0
+}
+
+# tool_globals — read/update internal PONY_* runtime variables.
 tool_globals() {
 	_a=$1
 	json_bind "$_a" _pg_act action s _pg_nm name s _pg_val value s
 	[ -n "$_pg_act" ] || { printf 'globals: missing action\n'; return 1; }
-	_pg_norm() {
-		_pg_u=$(printf '%s' "$1" | tr 'a-z' 'A-Z')
-		case "$_pg_u" in
-			PONY_*) ;;
-			*) _pg_u=PONY_$_pg_u ;;
-		esac
-		case "$_pg_u" in
-			PONY_*) ;;
-			*) printf 'globals: invalid variable: %s\n' "$1"; return 1 ;;
-		esac
-		case "$_pg_u" in
-			*[!A-Z0-9_]*) printf 'globals: invalid variable: %s\n' "$1"; return 1 ;;
-		esac
-		_pg_name=$_pg_u
-		return 0
-	}
 	case "$_pg_act" in
 		list)
 			{
@@ -1362,13 +1364,13 @@ tool_globals() {
 			;;
 		get)
 			[ -n "$_pg_nm" ] || { printf 'globals: missing name\n'; return 1; }
-			_pg_norm "$_pg_nm" || return 1
+			_globals_name_norm "$_pg_nm" || return 1
 			pn_vars_show "$_pg_name"
 			return $?
 			;;
 		set)
 			[ -n "$_pg_nm" ] || { printf 'globals: missing name\n'; return 1; }
-			_pg_norm "$_pg_nm" || return 1
+			_globals_name_norm "$_pg_nm" || return 1
 			case "$_pg_name" in
 				PONY_MODE)
 					if command -v mode_set >/dev/null 2>&1; then mode_set "$_pg_val" || return 1; else PONY_MODE=$_pg_val; fi ;;
@@ -1398,7 +1400,7 @@ tool_globals() {
 			;;
 		unset)
 			[ -n "$_pg_nm" ] || { printf 'globals: missing name\n'; return 1; }
-			_pg_norm "$_pg_nm" || return 1
+			_globals_name_norm "$_pg_nm" || return 1
 			unset "$_pg_name" 2>/dev/null || :
 			if [ -f "$PN_TMP/global_names" ]; then
 				LC_ALL=C awk -v n="$_pg_name" '$0 != n' "$PN_TMP/global_names" > "$PN_TMP/global_names.tmp" 2>/dev/null && \

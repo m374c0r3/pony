@@ -29,7 +29,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.62.0"
+PN_VERSION="0.62.1"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -423,13 +423,7 @@ if [ -n "${PN_PURGE:-}" ] || [ -n "${PN_CLEAN:-}" ]; then
 	if [ -d "$_purge_bg" ]; then
 		for _purge_bgd in "$_purge_bg"/bg_*; do
 			[ -d "$_purge_bgd" ] || continue
-			[ -f "$_purge_bgd/rc" ] && continue
-			for _purge_pf in "$_purge_bgd"/child "$_purge_bgd"/pid; do
-				[ -f "$_purge_pf" ] || continue
-				_purge_p=$(cat "$_purge_pf" 2>/dev/null)
-				case "$_purge_p" in '' | *[!0-9]*) continue ;; esac
-				pn_kill_tree "$_purge_p" TERM
-			done
+			pn_bg_stop_dir "$_purge_bgd"
 		done
 	fi
 	for _purge_path in "$PONY_SESSIONS_DIR" "$_purge_bg" "$_purge_data/exports" "$_purge_data/cache" "${PONY_HISTORY_FILE:-}"; do

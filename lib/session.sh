@@ -691,7 +691,10 @@ session_delete() {
 		[ -e "$_sd_tmp" ] && rm -f -- "$_sd_tmp" 2>/dev/null || :
 	done
 	if [ -n "${PN_SESSION_FILE:-}" ] && [ "$_sd_file" = "$PN_SESSION_FILE" ]; then
-		session_new
+		PN_SESSION_FILE=""
+		PN_SESSION_NAME=""
+		PN_STATE_FILE=""
+		PN_PID_FILE=""
 	fi
 	printf '%s' "$_sd_name"
 	return 0

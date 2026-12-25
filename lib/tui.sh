@@ -639,25 +639,31 @@ tui_cmd_session() {
 tui_cmd_delete() {
 	_tcd_line=$1
 	case "$_tcd_line" in
-		/delete\ *) _tcd_id=${_tcd_line#/delete } ;;
-		/rm\ *)     _tcd_id=${_tcd_line#/rm } ;;
-		*)          _tcd_id="" ;;
+		/delete\ *) _tcd_id=${_tcd_line#/delete }; _tcd_cmd=/delete ;;
+		/rm\ *)     _tcd_id=${_tcd_line#/rm }; _tcd_cmd=/rm ;;
+		*)           _tcd_id=""; _tcd_cmd=${_tcd_line%% *} ;;
 	esac
 	if [ -z "$_tcd_id" ]; then
-		session_list cwd
-		printf '%sindex or id to delete> %s' "$PN_C_DIM" "$PN_C_RESET"
-		IFS= read -r _tcd_id || return 0
-		[ -n "$_tcd_id" ] || return 0
+		printf '%susage: %s <id|index|latest>%s\n' "$PN_C_DIM" "$_tcd_cmd" "$PN_C_RESET"
+		return 1
 	fi
 	_tcd_was=${PN_SESSION_FILE:-}
 	if _tcd_del=$(session_delete "$_tcd_id"); then
-		if [ -n "$_tcd_was" ] && [ "$_tcd_was" != "${PN_SESSION_FILE:-}" ]; then
-			printf '%sdeleted: %s (new session: %s)%s\n' \
-				"$PN_C_DIM" "$_tcd_del" "${PN_SESSION_NAME:-?}" "$PN_C_RESET"
-		else
-			printf '%sdeleted: %s%s\n' "$PN_C_DIM" "$_tcd_del" "$PN_C_RESET"
+		printf '%sdeleted: %s%s\n' "$PN_C_DIM" "$_tcd_del" "$PN_C_RESET"
+		if [ -n "$_tcd_was" ]; then
+			_tcd_was_name=${_tcd_was##*/}
+			_tcd_was_name=${_tcd_was_name%.output.jsonl}
+			if [ "$_tcd_was_name" = "$_tcd_del" ]; then
+				PN_SESSION_FILE=""
+				PN_SESSION_NAME=""
+				PN_STATE_FILE=""
+				PN_PID_FILE=""
+				return 9
+			fi
 		fi
+		return 0
 	fi
+	return 1
 }
 
 tui_cmd_limit() {
@@ -837,7 +843,11 @@ tui_dispatch_line() {
 			session_clear
 			printf '%scleared%s\n' "$PN_C_DIM" "$PN_C_RESET"
 			;;
-		/delete | /delete\ * | /rm | /rm\ *) tui_cmd_delete "$_tdl_line" ;;
+		/delete | /delete\ * | /rm | /rm\ *)
+			tui_cmd_delete "$_tdl_line"
+			_tdl_drc=$?
+			[ "$_tdl_drc" -eq 9 ] && return 9
+			;;
 		/!!* | !!*) tui_bang_command "$_tdl_line" ;;
 		/!* | !*) tui_cmd_shell "$_tdl_line" ;;
 		*) return 1 ;;
@@ -990,7 +1000,7 @@ tui_help() {
     /build            build mode (all tools enabled)
     /clear            clear history (session stays)
     /compact          compact history into a summary (manual)
-    /delete [N|id], /rm  delete a session (without argument: list and prompt)
+    /delete, /rm <id|index|latest>  delete a session (current session exits)
     /editor [text]    edit text in \$VISUAL/\$EDITOR and send it
     /exit, /quit      exit
     /export [file]    export the session to a JSON file

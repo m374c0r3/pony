@@ -419,6 +419,16 @@ tui_dispatch_line "/session abc123" > "$T/unit-tmp/disp-session.out" 2>&1
 session_delete() { printf 'DEL:%s\n' "\$1"; }
 tui_dispatch_line "/rm abc123" > "$T/unit-tmp/disp-rm.out" 2>&1
 tui_dispatch_line "/delete abc123" > "$T/unit-tmp/disp-del.out" 2>&1
+tui_dispatch_line "/rm" > "$T/unit-tmp/disp-rm-usage.out" 2>&1
+printf 'USAGE_RC=%s\n' "\$?" >> "$T/unit-tmp/disp-rm-usage.out"
+session_delete() { printf 'abc123'; }
+PN_SESSION_FILE=/tmp/current/abc123.output.jsonl
+tui_dispatch_line "/rm abc123" > "$T/unit-tmp/disp-rm-current.out" 2>&1
+printf 'RM_CURRENT_RC=%s\n' "\$?" >> "$T/unit-tmp/disp-rm-current.out"
+PN_SESSION_FILE=/tmp/current/other.output.jsonl
+tui_dispatch_line "/rm abc123" > "$T/unit-tmp/disp-rm-other.out" 2>&1
+printf 'RM_OTHER_RC=%s\n' "\$?" >> "$T/unit-tmp/disp-rm-other.out"
+PN_SESSION_FILE=""
 session_send_event() { printf 'SEND:%s:%s\n' "\$1" "\$2"; }
 tui_dispatch_line '/send abc123 {"event":"signal.int"}' > "$T/unit-tmp/disp-send.out" 2>&1
 sleep 0.3 &
@@ -519,6 +529,14 @@ assert_contains_fixed "/session switches to requested session" "$T/unit-tmp/disp
 assert_contains_fixed "/session prints recent session history" "$T/unit-tmp/disp-session.out" "RECENT_HISTORY"
 assert_contains_fixed "/rm deletes a session" "$T/unit-tmp/disp-rm.out" "deleted: DEL:abc123"
 assert_contains_fixed "/delete deletes a session" "$T/unit-tmp/disp-del.out" "deleted: DEL:abc123"
+assert_contains_fixed "/rm usage: non-interactive usage" "$T/unit-tmp/disp-rm-usage.out" "usage: /rm <id|index|latest>"
+if grep -q 'DEL:' "$T/unit-tmp/disp-rm-usage.out"; then
+	ko "/rm without argument does not list/prompt"
+else
+	ok "/rm without argument does not list/prompt"
+fi
+assert_contains_fixed "/rm current session returns exit marker" "$T/unit-tmp/disp-rm-current.out" "RM_CURRENT_RC=9"
+assert_contains_fixed "/rm other session does not exit" "$T/unit-tmp/disp-rm-other.out" "RM_OTHER_RC=0"
 assert_contains_fixed "/send slash command sends event" "$T/unit-tmp/disp-send.out" "SEND:abc123:{\"event\":\"signal.int\"}"
 assert_contains_fixed "/ps lists child pids" "$T/unit-tmp/disp-ps.out" "PSCHILD="
 if grep -q 'sleep' "$T/unit-tmp/disp-ps.out"; then
@@ -541,6 +559,11 @@ if grep -q '/session ' "$T/unit-tmp/help.out" && grep -q '/sessions ' "$T/unit-t
 	ok "help: /session and /sessions documented"
 else
 	ko "help: /session and /sessions documented"
+fi
+if grep -q '/rm <id|index|latest>' "$T/unit-tmp/help.out"; then
+	ok "help: /rm usage documented"
+else
+	ko "help: /rm usage documented"
 fi
 if grep -q '^    /model ' "$T/unit-tmp/help.out" && grep -q '^    /models ' "$T/unit-tmp/help.out"; then
 	ok "help: /model and /models documented"
@@ -3421,6 +3444,31 @@ printf '%s\n' \
 	'{"role":"user","content":"hi"}' > "$T/del/data/sessions/ddd444.output.jsonl"
 del_run --delete-session latest > "$T/del/out5.txt" 2>&1
 assert_contains_fixed "delete: latest works" "$T/del/out5.txt" "deleted session: ddd444"
+# deleting the active session must not silently create a replacement session
+printf '%s\n' \
+	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/del/proj"'","created":"2026-01-05T00:00:00Z","title":"active"}' \
+	'{"role":"user","content":"hi"}' > "$T/del/data/sessions/act111.output.jsonl"
+cat > "$T/del/active-test.sh" <<'EOF'
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+. "$PN_TEST_SRC/lib/session.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"; PN_TMP="$T/del/tmp-active"
+mkdir -p "$PN_TMP" "$T/del/data/sessions"
+PONY_SESSIONS_DIR="$T/del/data/sessions"; PONY_DATA_DIR="$T/del/data"; PONY_HOME="$T/del/conf"
+PN_SESSION_FILE="$T/del/data/sessions/act111.output.jsonl"; PN_SESSION_NAME=act111
+PN_STATE_FILE="${PN_SESSION_FILE%.output.jsonl}.state"
+compact_reset() { :; }
+export PN_AWK PN_TMP PONY_SESSIONS_DIR PONY_DATA_DIR PONY_HOME
+session_delete act111 > "$T/del/active-id.txt"
+_del=$(cat "$T/del/active-id.txt")
+printf 'DEL=[%s] SESS=[%s] FILES=[%s]\n' "$_del" "$PN_SESSION_FILE" \
+	"$(ls "$T/del/data/sessions"/*.output.jsonl 2>/dev/null | wc -l | tr -d ' ')"
+EOF
+T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/del/active-test.sh" > "$T/del/active-out.txt" 2>&1
+assert_contains_fixed "delete: active session_delete reports id" "$T/del/active-out.txt" "DEL=[act111]"
+assert_contains_fixed "delete: active delete clears session reference" "$T/del/active-out.txt" "SESS=[]"
+assert_contains_fixed "delete: active delete creates no replacement session" "$T/del/active-out.txt" "FILES=[0]"
 
 # ---------------------------------------------------------------------------
 section "unit: CLI argument validation (missing values)"

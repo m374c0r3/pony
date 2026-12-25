@@ -410,9 +410,12 @@ tui_bang_command '!!printf bangok' > "$T/unit-tmp/bang-dispatch.out" 2>&1
 printf 'bang_draft=[%s]\n' "\$_draft"
 tui_help > "$T/unit-tmp/help.out" 2>&1
 session_list() { printf 'LIST:%s\n' "\$1"; }
+session_resume() { printf 'SWITCH:%s\n' "\$1"; }
+session_print_recent() { printf 'RECENT_HISTORY\n'; }
 tui_dispatch_line /ls > "$T/unit-tmp/disp-ls.out" 2>&1
 tui_dispatch_line /lsa > "$T/unit-tmp/disp-lsa.out" 2>&1
 tui_dispatch_line /sessions > "$T/unit-tmp/disp-sessions.out" 2>&1
+tui_dispatch_line "/session abc123" > "$T/unit-tmp/disp-session.out" 2>&1
 session_delete() { printf 'DEL:%s\n' "\$1"; }
 tui_dispatch_line "/rm abc123" > "$T/unit-tmp/disp-rm.out" 2>&1
 tui_dispatch_line "/delete abc123" > "$T/unit-tmp/disp-del.out" 2>&1
@@ -512,6 +515,8 @@ awk '
 assert_contains_fixed "/ls lists sessions in current directory" "$T/unit-tmp/disp-ls.out" "LIST:cwd"
 assert_contains_fixed "/lsa lists all sessions" "$T/unit-tmp/disp-lsa.out" "LIST:all"
 assert_contains_fixed "/sessions aliases full list" "$T/unit-tmp/disp-sessions.out" "LIST:all"
+assert_contains_fixed "/session switches to requested session" "$T/unit-tmp/disp-session.out" "SWITCH:abc123"
+assert_contains_fixed "/session prints recent session history" "$T/unit-tmp/disp-session.out" "RECENT_HISTORY"
 assert_contains_fixed "/rm deletes a session" "$T/unit-tmp/disp-rm.out" "deleted: DEL:abc123"
 assert_contains_fixed "/delete deletes a session" "$T/unit-tmp/disp-del.out" "deleted: DEL:abc123"
 assert_contains_fixed "/send slash command sends event" "$T/unit-tmp/disp-send.out" "SEND:abc123:{\"event\":\"signal.int\"}"
@@ -531,6 +536,11 @@ if grep -q '/env' "$T/unit-tmp/help.out"; then
 	ko "help: /env alias removed"
 else
 	ok "help: /env alias removed"
+fi
+if grep -q '/session ' "$T/unit-tmp/help.out" && grep -q '/sessions ' "$T/unit-tmp/help.out"; then
+	ok "help: /session and /sessions documented"
+else
+	ko "help: /session and /sessions documented"
 fi
 if grep -q '^    /model ' "$T/unit-tmp/help.out" && grep -q '^    /models ' "$T/unit-tmp/help.out"; then
 	ok "help: /model and /models documented"

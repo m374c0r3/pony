@@ -615,6 +615,27 @@ tui_cmd_revert() {
 	return 0
 }
 
+tui_cmd_session() {
+	_tse_arg=$1
+	case "$_tse_arg" in
+		/session\ *) _tse_arg=${_tse_arg#/session } ;;
+		*)           _tse_arg="" ;;
+	esac
+	if [ -z "$_tse_arg" ]; then
+		printf '%susage: /session <id|index|latest>%s\n' "$PN_C_DIM" "$PN_C_RESET"
+		return 1
+	fi
+	if session_resume "$_tse_arg"; then
+		session_pid_register
+		printf '%sswitched to session: %s%s\n' "$PN_C_DIM" "$PN_SESSION_NAME" "$PN_C_RESET"
+		if ! pn_is_quiet && ! pn_is_raw; then
+			session_print_recent
+		fi
+		return 0
+	fi
+	return 1
+}
+
 tui_cmd_delete() {
 	_tcd_line=$1
 	case "$_tcd_line" in
@@ -804,6 +825,7 @@ tui_dispatch_line() {
 		/tools)               tui_cmd_tools ;;
 		/system)              llm_system_prompt ;;
 		/stats)               tui_cmd_stats ;;
+		/session | /session\ *) tui_cmd_session "$_tdl_line" ;;
 		/sessions | /lsa)     session_list all ;;
 		/ls)                  session_list cwd ;;
 		/new)
@@ -978,7 +1000,7 @@ tui_help() {
     /import <file>    import a session from JSON/JSONL
     /limit [max-tokens-in|max-tokens-out|max-tool-calls|max-iter] [N|off]  show/set limits
     /ls               sessions in the current directory (numbered)
-    /lsa, /sessions   full list of all sessions
+    /lsa              full list of all sessions (alias /sessions)
     /mode [build|plan|btw] show or switch mode
     /model [name|N|name#var] show or switch model or model#variant
     /models           list models (an index can be passed to /model N)
@@ -992,6 +1014,8 @@ tui_help() {
     /rename [title]   rename the session (without argument: auto title)
     /revert [N]       remove the last N messages (default 1)
     /send <session> <event_json>  append JSONL event to session input
+    /session [id|N|latest]  switch to a session
+    /sessions         full list of all sessions (alias /lsa)
     /skill <id|N>     show skill instructions by id or index
     /skills           list available skills
     /stats            session and context statistics

@@ -741,6 +741,13 @@ else
 	ok "interrupt: generation stopped without later chunks"
 fi
 assert_contains "interrupt: interrupted note shown" "$T/int2/out" "interrupted"
+if grep -qE '^\[interrupted\]$' "$T/int2/out" && \
+	grep -qE '^\[end\] [0-9]+ ms' "$T/int2/out" && \
+	grep -qE '^\[total\] [0-9]+ ms' "$T/int2/out"; then
+	ok "interrupt: gray marker followed by end/total stats"
+else
+	ko "interrupt: gray marker followed by end/total stats"
+fi
 _intersess=$(ls "$T"/int2/data/sessions/*.output.jsonl 2>/dev/null | head -1)
 assert_contains_fixed "interrupt: rollback keeps user message" "$_intersess" '"role":"user","content":"hi"'
 if grep -qF '"role":"assistant"' "$_intersess" 2>/dev/null; then

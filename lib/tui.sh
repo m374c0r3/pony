@@ -92,8 +92,10 @@ tui_tool_result() {
 	fi
 }
 
-tui_turn_stats() { # MS ITER
+tui_turn_stats() { # MS ITER [NOLEAD]
 	{ pn_is_quiet || pn_is_raw; } && return 0
+	_stats_lead=$PN_NL
+	[ "${3:-0}" = 1 ] && _stats_lead=""
 	_stats_color=${PN_C_GRAY:-$PN_C_DIM}
 	limit_value_show_set "${PONY_MAX_ITER:-off}"; _ts_iter=$PN_LIMIT_SHOW
 	limit_value_show_set "${PONY_MAX_TOOL_CALLS:-off}"; _ts_tc=$PN_LIMIT_SHOW
@@ -103,8 +105,8 @@ tui_turn_stats() { # MS ITER
 	limit_value_show_set "${PONY_MAX_TOTAL_TOOL_CALLS:-off}"; _ts_ttc=$PN_LIMIT_SHOW
 	limit_value_show_set "${PONY_MAX_TOTAL_TOKENS_IN:-off}"; _ts_tin=$PN_LIMIT_SHOW
 	limit_value_show_set "${PONY_MAX_TOTAL_TOKENS_OUT:-off}"; _ts_tout=$PN_LIMIT_SHOW
-	printf '\n%s[end] %s ms | iter %s/%s | calls %s/%s | in %s/%s | out %s/%s%s\n' \
-		"$_stats_color" "$1" \
+	printf '%s%s[end] %s ms | iter %s/%s | calls %s/%s | in %s/%s | out %s/%s%s\n' \
+		"$_stats_lead" "$_stats_color" "$1" \
 		"$2" "$_ts_iter" \
 		"${PN_TOOL_CALLS_TOTAL:-0}" "$_ts_tc" \
 		"${PN_LAST_IN_TOKENS:-0}" "$_ts_in" \
@@ -398,7 +400,15 @@ tui_btw() {
 	fi
 	if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
 		PN_INTERRUPTED=0
-		tui_note "btw interrupted"
+		if [ -n "${PN_TMP:-}" ] && [ -s "$PN_TMP/content.txt" ] && \
+			! pn_ends_nl "$PN_TMP/content.txt"; then
+			printf '\n'
+		fi
+		if command -v tui_event >/dev/null 2>&1; then
+			tui_event "[interrupted]"
+		else
+			printf '[interrupted]\n'
+		fi
 		return 130
 	fi
 	if pn_is_quiet; then

@@ -20,6 +20,27 @@ agent_state_idle() {
 	pn_state_save_session
 }
 
+agent_interrupted_finish() {
+	PN_IN_AGENT_TURN=0
+	PN_INTERRUPTED=0
+	agent_state_idle
+	if [ "${PN_ITER:-0}" -gt 0 ] && [ -n "${PN_TMP:-}" ]; then
+		_aif_last=""
+		[ -s "$PN_TMP/content.txt" ] && _aif_last="$PN_TMP/content.txt"
+		[ -n "$_aif_last" ] || { [ -s "$PN_TMP/thinking.txt" ] && _aif_last="$PN_TMP/thinking.txt"; }
+		[ -n "$_aif_last" ] && ! pn_ends_nl "$_aif_last" && printf '\n'
+	fi
+	if command -v tui_event >/dev/null 2>&1; then
+		tui_event "[interrupted]"
+	else
+		printf '[interrupted]\n'
+	fi
+	if command -v tui_turn_stats >/dev/null 2>&1 && ! pn_is_raw && ! pn_is_quiet; then
+		tui_turn_stats "${PN_TOTAL_MS:-0}" "$PN_ITER" 1
+	fi
+	return 130
+}
+
 agent_state_response() {
 	_sr_nt=${1:-0}
 	case "$_sr_nt" in '' | *[!0-9]*) _sr_nt=0 ;; esac
@@ -97,10 +118,7 @@ agent_turn() {
 
 	compact_maybe || :
 	if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
-		PN_IN_AGENT_TURN=0
-		tui_note "interrupted"
-		PN_INTERRUPTED=0
-		agent_state_idle
+		agent_interrupted_finish
 		return 130
 	fi
 
@@ -224,11 +242,8 @@ agent_turn() {
 				continue
 			fi
 			agent_rollback "$_snap_m" "$_snap_s"
-			PN_IN_AGENT_TURN=0
-			tui_note "interrupted"
 			PN_EVENT_INT=0
-			PN_INTERRUPTED=0
-			agent_state_idle
+			agent_interrupted_finish
 			return 130
 		fi
 
@@ -355,12 +370,9 @@ agent_turn() {
 				_snap_s=$((_snap_m + 1))
 				continue
 			fi
-			PN_IN_AGENT_TURN=0
-			tui_note "interrupted"
 			agent_rollback "$_snap_m" "$_snap_s"
 			PN_EVENT_INT=0
-			PN_INTERRUPTED=0
-			agent_state_idle
+			agent_interrupted_finish
 			return 130
 		fi
 
@@ -371,10 +383,7 @@ agent_turn() {
 			PN_COMPACT_PENDING=0
 			compact_run || :
 			if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
-				PN_IN_AGENT_TURN=0
-				tui_note "interrupted"
-				PN_INTERRUPTED=0
-				agent_state_idle
+				agent_interrupted_finish
 				return 130
 			fi
 			agent_msg_count; _snap_m=$PN_MSG_COUNT
@@ -383,10 +392,7 @@ agent_turn() {
 
 		compact_maybe || :
 		if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
-			PN_IN_AGENT_TURN=0
-			tui_note "interrupted"
-			PN_INTERRUPTED=0
-			agent_state_idle
+			agent_interrupted_finish
 			return 130
 		fi
 		agent_msg_count; _snap_m=$PN_MSG_COUNT

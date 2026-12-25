@@ -25,6 +25,7 @@ PN_NL='
 : "${PN_TOTAL_IN_TOKENS:=0}"
 : "${PN_TOTAL_OUT_TOKENS:=0}"
 : "${PN_TOTAL_TOOL_CALLS:=0}"
+: "${PN_TOTAL_MS:=0}"
 : "${PN_MSG_COUNT:=0}"
 : "${PN_CONTEXT_TOKENS:=0}"
 : "${PN_GOAL:=}"
@@ -179,7 +180,11 @@ limit_set_field() {
 		max-tool-calls | max_tool_calls | tool-calls | tools | calls) _lf_kind=max_tool_calls ;;
 		max-tokens-in | max_tokens_in | tokens-in) _lf_kind=max_tokens_in ;;
 		max-tokens-out | max_tokens_out | tokens-out) _lf_kind=max_tokens_out ;;
-		*) pn_warn "limit: unknown field: $_lf_field (expected max-tokens-in, max-tokens-out, max-tool-calls or max-iter)"; return 1 ;;
+		max-total-iter | max_total_iter) _lf_kind=max_total_iter ;;
+		max-total-tool-calls | max_total_tool_calls) _lf_kind=max_total_tool_calls ;;
+		max-total-tokens-in | max_total_tokens_in) _lf_kind=max_total_tokens_in ;;
+		max-total-tokens-out | max_total_tokens_out) _lf_kind=max_total_tokens_out ;;
+		*) pn_warn "limit: unknown field: $_lf_field (expected max-tokens-in, max-tokens-out, max-tool-calls, max-iter, max-total-iter, max-total-tool-calls, max-total-tokens-in or max-total-tokens-out)"; return 1 ;;
 	esac
 	case "$_lf_val" in
 		'' | off | none | unlimited | 0) _lf_val=off ;;
@@ -201,6 +206,22 @@ limit_set_field() {
 		max_tokens_out)
 			PONY_MAX_TOKENS_OUT=$_lf_val
 			PN_RT_TOKENS_OUT_SET=1
+			;;
+		max_total_iter)
+			PONY_MAX_TOTAL_ITER=$_lf_val
+			PN_RT_TOTAL_ITER_SET=1
+			;;
+		max_total_tool_calls)
+			PONY_MAX_TOTAL_TOOL_CALLS=$_lf_val
+			PN_RT_TOTAL_TOOL_CALLS_SET=1
+			;;
+		max_total_tokens_in)
+			PONY_MAX_TOTAL_TOKENS_IN=$_lf_val
+			PN_RT_TOTAL_TOKENS_IN_SET=1
+			;;
+		max_total_tokens_out)
+			PONY_MAX_TOTAL_TOKENS_OUT=$_lf_val
+			PN_RT_TOTAL_TOKENS_OUT_SET=1
 			;;
 	esac
 	pn_export_pony_env
@@ -250,6 +271,10 @@ limits_show_env() {
 	limit_value_show_set "${PONY_MAX_TOKENS_OUT:-off}"; pn_export_line PONY_MAX_TOKENS_OUT "$PN_LIMIT_SHOW"
 	limit_value_show_set "${PONY_MAX_TOOL_CALLS:-off}"; pn_export_line PONY_MAX_TOOL_CALLS "$PN_LIMIT_SHOW"
 	limit_value_show_set "${PONY_MAX_ITER:-off}"; pn_export_line PONY_MAX_ITER "$PN_LIMIT_SHOW"
+	limit_value_show_set "${PONY_MAX_TOTAL_TOKENS_IN:-off}"; pn_export_line PONY_MAX_TOTAL_TOKENS_IN "$PN_LIMIT_SHOW"
+	limit_value_show_set "${PONY_MAX_TOTAL_TOKENS_OUT:-off}"; pn_export_line PONY_MAX_TOTAL_TOKENS_OUT "$PN_LIMIT_SHOW"
+	limit_value_show_set "${PONY_MAX_TOTAL_TOOL_CALLS:-off}"; pn_export_line PONY_MAX_TOTAL_TOOL_CALLS "$PN_LIMIT_SHOW"
+	limit_value_show_set "${PONY_MAX_TOTAL_ITER:-off}"; pn_export_line PONY_MAX_TOTAL_ITER "$PN_LIMIT_SHOW"
 }
 
 pn_is_quiet() {
@@ -530,6 +555,8 @@ pn_state_emit() {
 		PONY_MODEL_CONTEXT PONY_MODEL_OUTPUT PONY_PROVIDER PONY_API_BASE PONY_VARIANT \
 		PONY_TITLE PONY_COMPACT PONY_COMPACT_RESERVE PONY_COMPACT_KEEP_TOKENS \
 		PONY_MAX_TOKENS_IN PONY_MAX_TOKENS_OUT PONY_MAX_TOOL_CALLS PONY_MAX_ITER \
+		PONY_MAX_TOTAL_ITER PONY_MAX_TOTAL_TOOL_CALLS PONY_MAX_TOTAL_TOKENS_IN \
+		PONY_MAX_TOTAL_TOKENS_OUT \
 		PONY_TOOLS_ENABLE PONY_TOOLS_DISABLE PONY_GOAL_MAX_ROUNDS; do
 		eval "_pss_v=\${$_pss_n-}"
 		case "$_pss_n:$_pss_v" in
@@ -541,7 +568,9 @@ pn_state_emit() {
 			PONY_COMPACT:) _pss_v=auto ;;
 			PONY_COMPACT_RESERVE:) _pss_v=16384 ;;
 			PONY_COMPACT_KEEP_TOKENS:) _pss_v=20000 ;;
-			PONY_MAX_TOKENS_IN: | PONY_MAX_TOKENS_OUT: | PONY_MAX_TOOL_CALLS: | PONY_MAX_ITER:) _pss_v=off ;;
+			PONY_MAX_TOKENS_IN: | PONY_MAX_TOKENS_OUT: | PONY_MAX_TOOL_CALLS: | PONY_MAX_ITER: | \
+			PONY_MAX_TOTAL_ITER: | PONY_MAX_TOTAL_TOOL_CALLS: | PONY_MAX_TOTAL_TOKENS_IN: | \
+			PONY_MAX_TOTAL_TOKENS_OUT:) _pss_v=off ;;
 			PONY_GOAL_MAX_ROUNDS:) _pss_v=50 ;;
 		esac
 		pn_export_line "$_pss_n" "$_pss_v"
@@ -549,12 +578,14 @@ pn_state_emit() {
 	for _pss_n in PN_SESSION_NAME PN_STATE_STATUS PN_STATE_IDLE PN_STATE_REASONING \
 		PN_STATE_TOOL PN_STATE_CONTENT PN_INPUT_OFFSET PN_INPUT_META PN_INPUT_SIG \
 		PN_LAST_IN_TOKENS PN_LAST_OUT_TOKENS PN_ITER PN_TOOL_CALLS_TOTAL PN_MSG_COUNT \
-		PN_TOTAL_ITER PN_TOTAL_IN_TOKENS PN_TOTAL_OUT_TOKENS PN_TOTAL_TOOL_CALLS \
+		PN_TOTAL_ITER PN_TOTAL_IN_TOKENS PN_TOTAL_OUT_TOKENS PN_TOTAL_TOOL_CALLS PN_TOTAL_MS \
 		PN_CONTEXT_TOKENS PN_GOAL PN_GOAL_STATUS PN_GOAL_ROUNDS PN_GOAL_REASON \
 		PN_GOAL_NEXT PN_TOOLS_ENABLED PN_MODEL_WIRE PN_MODEL_CTX PN_MODEL_OUT \
 		PN_MODEL_PROVIDER PN_PROVIDER_KIND PN_RT_MODE_SET PN_RT_MODEL_SET \
 		PN_RT_PROVIDER_SET PN_RT_VARIANT_SET PN_RT_LIMIT_SET PN_RT_TOOL_CALLS_SET \
-		PN_RT_TOKENS_IN_SET PN_RT_TOKENS_OUT_SET PN_RT_GOAL_ROUNDS_SET; do
+		PN_RT_TOKENS_IN_SET PN_RT_TOKENS_OUT_SET PN_RT_GOAL_ROUNDS_SET \
+		PN_RT_TOTAL_ITER_SET PN_RT_TOTAL_TOOL_CALLS_SET PN_RT_TOTAL_TOKENS_IN_SET \
+		PN_RT_TOTAL_TOKENS_OUT_SET; do
 		eval "_pss_v=\${$_pss_n-}"
 		case "$_pss_n" in
 			PN_SESSION_NAME) _pss_v=${PN_SESSION_NAME:-} ;;
@@ -564,14 +595,14 @@ pn_state_emit() {
 			PN_CONTEXT_TOKENS) _pss_v=${_pse_ctx:-${_pss_v:-0}} ;;
 			PN_INPUT_OFFSET | PN_LAST_IN_TOKENS | PN_LAST_OUT_TOKENS | PN_ITER | \
 			PN_TOOL_CALLS_TOTAL | PN_TOTAL_ITER | PN_TOTAL_IN_TOKENS | PN_TOTAL_OUT_TOKENS | \
-			PN_TOTAL_TOOL_CALLS | PN_MSG_COUNT | PN_GOAL_ROUNDS | \
+			PN_TOTAL_TOOL_CALLS | PN_TOTAL_MS | PN_MSG_COUNT | PN_GOAL_ROUNDS | \
 			PN_MODEL_CTX | PN_MODEL_OUT) _pss_v=${_pss_v:-0} ;;
 		esac
 		case "$_pss_n" in
 			PN_INPUT_OFFSET | PN_LAST_IN_TOKENS | PN_LAST_OUT_TOKENS | PN_ITER | \
 			PN_TOOL_CALLS_TOTAL | PN_TOTAL_ITER | PN_TOTAL_IN_TOKENS | PN_TOTAL_OUT_TOKENS | \
-			PN_TOTAL_TOOL_CALLS | PN_MSG_COUNT | PN_CONTEXT_TOKENS | PN_GOAL_ROUNDS | \
-			PN_MODEL_CTX | PN_MODEL_OUT)
+			PN_TOTAL_TOOL_CALLS | PN_TOTAL_MS | PN_MSG_COUNT | PN_CONTEXT_TOKENS | \
+			PN_GOAL_ROUNDS | PN_MODEL_CTX | PN_MODEL_OUT)
 				case "$_pss_v" in '' | *[!0-9]*) _pss_v=0 ;; esac ;;
 		esac
 		pn_var_line "$_pss_n" "$_pss_v"
@@ -1096,7 +1127,9 @@ pn_switch_snapshot() {
 	for _pss_n in PONY_MODEL PONY_VARIANT PONY_PROVIDER PONY_API_BASE \
 		PONY_REQUEST_TIMEOUT PONY_MODEL_WIRE PONY_MODEL_CONTEXT PONY_MODEL_OUTPUT \
 		PONY_MODE PONY_MAX_ITER PONY_MAX_TOOL_CALLS PONY_MAX_TOKENS_IN \
-		PONY_MAX_TOKENS_OUT PONY_SESSION PONY_SESSION_DIR PONY_TITLE; do
+		PONY_MAX_TOKENS_OUT PONY_MAX_TOTAL_ITER PONY_MAX_TOTAL_TOOL_CALLS \
+		PONY_MAX_TOTAL_TOKENS_IN PONY_MAX_TOTAL_TOKENS_OUT \
+		PONY_SESSION PONY_SESSION_DIR PONY_TITLE; do
 		eval "_pss_v=\${$_pss_n-}"
 		pn_export_line "$_pss_n" "$_pss_v"
 	done

@@ -386,6 +386,10 @@ tui_dispatch_line "/limit max-iter 5" > "$T/unit-tmp/limit-set.out" 2>&1
 tui_dispatch_line "/limit max-tool-calls 3" > "$T/unit-tmp/limit-tools.out" 2>&1
 tui_dispatch_line "/limit max-tokens-in 11" > "$T/unit-tmp/limit-tin.out" 2>&1
 tui_dispatch_line "/limit max-tokens-out 7" > "$T/unit-tmp/limit-tokens.out" 2>&1
+tui_dispatch_line "/limit max-total-iter 5" > "$T/unit-tmp/limit-total-iter.out" 2>&1
+tui_dispatch_line "/limit max-total-tool-calls 4" > "$T/unit-tmp/limit-total-tc.out" 2>&1
+tui_dispatch_line "/limit max-total-tokens-in 100" > "$T/unit-tmp/limit-total-tin.out" 2>&1
+tui_dispatch_line "/limit max-total-tokens-out 50" > "$T/unit-tmp/limit-total-tout.out" 2>&1
 tui_dispatch_line "/limit" > "$T/unit-tmp/limit-show5.out" 2>&1
 tui_dispatch_line "/limit off" > "$T/unit-tmp/limit-off.out" 2>&1
 # /vars lists PONY_* runtime variables in export format
@@ -460,13 +464,19 @@ assert_contains_fixed "/limit shows current PONY_MAX_ITER" "$T/unit-tmp/limit-sh
 assert_contains_fixed "/limit sets tool calls as PONY_MAX_TOOL_CALLS" "$T/unit-tmp/limit-tools.out" "export PONY_MAX_TOOL_CALLS='3'"
 assert_contains_fixed "/limit sets tokens-in as PONY_MAX_TOKENS_IN" "$T/unit-tmp/limit-tin.out" "export PONY_MAX_TOKENS_IN='11'"
 assert_contains_fixed "/limit sets tokens-out as PONY_MAX_TOKENS_OUT" "$T/unit-tmp/limit-tokens.out" "export PONY_MAX_TOKENS_OUT='7'"
+assert_contains_fixed "/limit sets max-total-iter" "$T/unit-tmp/limit-total-iter.out" "export PONY_MAX_TOTAL_ITER='5'"
+assert_contains_fixed "/limit sets max-total-tool-calls" "$T/unit-tmp/limit-total-tc.out" "export PONY_MAX_TOTAL_TOOL_CALLS='4'"
+assert_contains_fixed "/limit sets max-total-tokens-in" "$T/unit-tmp/limit-total-tin.out" "export PONY_MAX_TOTAL_TOKENS_IN='100'"
+assert_contains_fixed "/limit sets max-total-tokens-out" "$T/unit-tmp/limit-total-tout.out" "export PONY_MAX_TOTAL_TOKENS_OUT='50'"
 assert_contains_fixed "/limit shows current PONY_MAX_TOOL_CALLS" "$T/unit-tmp/limit-show5.out" "export PONY_MAX_TOOL_CALLS='3'"
 assert_contains_fixed "/limit shows current PONY_MAX_TOKENS_IN" "$T/unit-tmp/limit-show5.out" "export PONY_MAX_TOKENS_IN='11'"
 assert_contains_fixed "/limit shows current PONY_MAX_TOKENS_OUT" "$T/unit-tmp/limit-show5.out" "export PONY_MAX_TOKENS_OUT='7'"
+assert_contains_fixed "/limit shows current total limits" "$T/unit-tmp/limit-show5.out" "export PONY_MAX_TOTAL_TOKENS_IN='100'"
 assert_contains_fixed "/limit off resets PONY_MAX_TOKENS_IN" "$T/unit-tmp/limit-off.out" "export PONY_MAX_TOKENS_IN='off'"
 assert_contains_fixed "/limit off resets PONY_MAX_TOKENS_OUT" "$T/unit-tmp/limit-off.out" "export PONY_MAX_TOKENS_OUT='off'"
 assert_contains_fixed "/limit off resets PONY_MAX_TOOL_CALLS" "$T/unit-tmp/limit-off.out" "export PONY_MAX_TOOL_CALLS='off'"
 assert_contains_fixed "/limit off resets PONY_MAX_ITER" "$T/unit-tmp/limit-off.out" "export PONY_MAX_ITER='off'"
+assert_contains_fixed "/limit off resets total limits" "$T/unit-tmp/limit-off.out" "export PONY_MAX_TOTAL_TOKENS_OUT='off'"
 assert_contains "prompt: shows variant only when set" "$T/unit-tmp/prompt-test.out" "prompt-var=.*\[off\]"
 case "$(head -n 1 "$T/unit-tmp/banner.out")" in
 	export\ PONY_*) ok "banner: starts with export PONY_ assignment" ;;
@@ -3533,7 +3543,9 @@ _cli_bin="$PN_TEST_SRC/bin/pony"
 _cli_bad=0
 for _opt in -m --model --provider --api-base -k --key -s --session \
 	-p --prompt \
-	-c --conf --mock-dir --max-iter --limit --max-tool-calls --max-tokens-in --max-tokens-out --mode --goal -g --goal-max-rounds -b --btw \
+	-c --conf --mock-dir --max-iter --limit --max-tool-calls --max-tokens-in --max-tokens-out \
+	--max-total-iter --max-total-tool-calls --max-total-tokens-in --max-total-tokens-out \
+	--mode --goal -g --goal-max-rounds -b --btw \
 	--directory --rm --import --variant \
 	-e --exec --send -a --attach; do
 	_out=$(PONY_HOME="$T/confhome" $PN_SH "$_cli_bin" "$_opt" 2>&1)
@@ -4183,7 +4195,17 @@ _stcsess2="${_stcsess%.output.jsonl}"
 assert_contains_fixed "state totals: iterations accumulate across restart" "$_stcstate" "PN_TOTAL_ITER='2'"
 assert_contains_fixed "state totals: input tokens accumulate across restart" "$_stcstate" "PN_TOTAL_IN_TOKENS='84'"
 assert_contains_fixed "state totals: output tokens accumulate across restart" "$_stcstate" "PN_TOTAL_OUT_TOKENS='14'"
-assert_contains_fixed "state totals: displayed in stats" "$T/stcount/out2.txt" "[total] iter 2 | calls 0 | in 84 | out 14"
+assert_contains_fixed "state totals: displayed in stats" "$T/stcount/out2.txt" "[total] time "
+if grep -Eq "PN_TOTAL_MS='[1-9][0-9]*'" "$_stcstate"; then
+	ok "state totals: total time persisted"
+else
+	ko "state totals: total time persisted"
+fi
+if grep -Eq '^\[total\] time [0-9]+ ms \| iter 2/off \| calls 0/off \| in 84/off \| out 14/off \| context [0-9]+/[0-9]+$' "$T/stcount/out2.txt"; then
+	ok "state totals: total line order and context format"
+else
+	ko "state totals: total line order and context format"
+fi
 
 # ---------------------------------------------------------------------------
 section "e2e: stream completes on [DONE] without waiting for EOF"
@@ -4406,6 +4428,54 @@ if grep -q '"tool_calls":\[{"id":"lc2"' "$_limsess" && grep -q '"tool_call_id":"
 else
 	ko "limit: second tool_call has matching result"
 fi
+
+# ---------------------------------------------------------------------------
+section "e2e: max-total limits over session counters"
+
+mkdir -p "$T/mtotal/conf" "$T/mtotal/data/sessions" "$T/mtotal/mock" "$T/mtotal/proj" "$T/mtotal/tmp"
+cat > "$T/mtotal/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+EOF
+for _mi in 1 2 3; do
+	cat > "$T/mtotal/mock/00${_mi}.sse" <<SSE
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"MTSTEP${_mi}"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"mt${_mi}","function":{"name":"exec","arguments":"{\"command\":\"printf MTTOOL${_mi}\"}"}}]}}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls","usage":{"prompt_tokens":10,"completion_tokens":1}}]}
+data: [DONE]
+SSE
+done
+cat > "$T/mtotal/mock/004.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"MT-FINAL"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":1}}
+data: [DONE]
+SSE
+mt_run() {
+	(
+		cd "$T/mtotal/proj" || exit 1
+		PONY_HOME="$T/mtotal/conf" PONY_DATA_DIR="$T/mtotal/data" \
+			PONY_SESSIONS_DIR="$T/mtotal/data/sessions" TMPDIR="$T/mtotal/tmp" \
+			$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/mtotal/mock" "$@"
+	)
+}
+mt_run --max-total-iter 2 -p "total iter" > "$T/mtotal/iter.txt" 2>&1
+assert_eq "max-total-iter: exit 0" "0" "$?"
+assert_contains "max-total-iter: note shown" "$T/mtotal/iter.txt" "max total iterations (2)"
+_mtsess=$(ls -t "$T"/mtotal/data/sessions/*.output.jsonl 2>/dev/null | head -1)
+_mtstate="${_mtsess%.output.jsonl}.state"
+assert_contains_fixed "max-total-iter: total iter persisted" "$_mtstate" "PN_TOTAL_ITER='2'"
+assert_contains_fixed "max-total-iter: CLI limit persisted" "$_mtstate" "export PONY_MAX_TOTAL_ITER='2'"
+mt_run --max-total-tool-calls 1 -p "total calls" > "$T/mtotal/calls.txt" 2>&1
+assert_eq "max-total-tool-calls: exit 0" "0" "$?"
+assert_contains "max-total-tool-calls: note shown" "$T/mtotal/calls.txt" "max total tool calls (1)"
+_mtcalls_sess=$(ls -t "$T"/mtotal/data/sessions/*.output.jsonl 2>/dev/null | head -1)
+_mtcalls_state="${_mtcalls_sess%.output.jsonl}.state"
+assert_contains_fixed "max-total-tool-calls: total calls persisted" "$_mtcalls_state" "PN_TOTAL_TOOL_CALLS='1'"
+mt_run --max-total-tokens-in 1 -p "total tin" > "$T/mtotal/tin.txt" 2>&1
+assert_contains "max-total-tokens-in: note shown" "$T/mtotal/tin.txt" "max total tokens in (1)"
+mt_run --max-total-tokens-out 1 -p "total tout" > "$T/mtotal/tout.txt" 2>&1
+assert_contains "max-total-tokens-out: note shown" "$T/mtotal/tout.txt" "max total tokens out (1)"
 
 # ---------------------------------------------------------------------------
 section "e2e: max-tool-calls stops after reaching the limit"

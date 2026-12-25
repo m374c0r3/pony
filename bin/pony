@@ -29,7 +29,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.63.9"
+PN_VERSION="0.64.0"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -123,6 +123,10 @@ options:
   --max-tokens-in <n>               max input tokens per request (0/off = unlimited)
   --max-tokens-out <n>              max generated output tokens per request (0/off = unlimited)
   --max-tool-calls <n>              max tool calls per turn (0/off = unlimited)
+  --max-total-iter <n>              max total iterations per session (0/off = unlimited)
+  --max-total-tokens-in <n>         max total input tokens per session (0/off = unlimited)
+  --max-total-tokens-out <n>        max total output tokens per session (0/off = unlimited)
+  --max-total-tool-calls <n>        max total tool calls per session (0/off = unlimited)
   --mock-dir <dir>                  mock provider: scripted SSE turns (001.sse, 002.sse...)
   --mode <mode>                     build (default, full tools) | plan (read-only planning)
   -m, --model <name>                model name or alias from model_register
@@ -177,6 +181,10 @@ PN_CLI_MAX_ITER=""
 PN_CLI_MAX_TOOL_CALLS=""
 PN_CLI_MAX_TOKENS_IN=""
 PN_CLI_MAX_TOKENS_OUT=""
+PN_CLI_MAX_TOTAL_ITER=""
+PN_CLI_MAX_TOTAL_TOOL_CALLS=""
+PN_CLI_MAX_TOTAL_TOKENS_IN=""
+PN_CLI_MAX_TOTAL_TOKENS_OUT=""
 PN_CLI_GOAL_MAX_ROUNDS=""
 PN_CLI_MOCK_DIR=""
 PN_CLI_MODE=""
@@ -265,6 +273,10 @@ while [ $# -gt 0 ]; do
 	--max-tool-calls) _need_arg "$_case" "$#"; PN_CLI_MAX_TOOL_CALLS=$1; shift ;;
 	--max-tokens-in) _need_arg "$_case" "$#"; PN_CLI_MAX_TOKENS_IN=$1; shift ;;
 	--max-tokens-out) _need_arg "$_case" "$#"; PN_CLI_MAX_TOKENS_OUT=$1; shift ;;
+	--max-total-iter) _need_arg "$_case" "$#"; PN_CLI_MAX_TOTAL_ITER=$1; shift ;;
+	--max-total-tool-calls) _need_arg "$_case" "$#"; PN_CLI_MAX_TOTAL_TOOL_CALLS=$1; shift ;;
+	--max-total-tokens-in) _need_arg "$_case" "$#"; PN_CLI_MAX_TOTAL_TOKENS_IN=$1; shift ;;
+	--max-total-tokens-out) _need_arg "$_case" "$#"; PN_CLI_MAX_TOTAL_TOKENS_OUT=$1; shift ;;
 	--mode)          _need_arg "$_case" "$#"; PN_CLI_MODE=$1; shift ;;
 	--title)
 		if [ "$#" -lt 2 ]; then

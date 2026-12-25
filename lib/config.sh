@@ -101,7 +101,11 @@ config_defaults() {
 	: "${PONY_REQUEST_TIMEOUT:=0}"        # seconds; 0 = no limit
 
 	: "${PONY_MAX_ITER:=off}"
+	: "${PONY_MAX_TOTAL_ITER:=off}"
 	: "${PONY_MAX_TOOL_CALLS:=off}"
+	: "${PONY_MAX_TOTAL_TOOL_CALLS:=off}"
+	: "${PONY_MAX_TOTAL_TOKENS_IN:=off}"
+	: "${PONY_MAX_TOTAL_TOKENS_OUT:=off}"
 
 	: "${PONY_READ_MAX:=262144}"
 	: "${PONY_EXEC_MAX:=262144}"
@@ -218,6 +222,7 @@ _PN_ENV_VARS="PONY_HOME PONY_DATA_DIR PONY_SESSIONS_DIR PONY_INPUT_FILE PONY_INP
 	PONY_BTW_PROMPT_FILE
 	PONY_PROVIDER PONY_MODEL PONY_VARIANT PONY_API_BASE PONY_API_KEY
 	PONY_MAX_TOKENS_IN PONY_MAX_TOKENS_OUT PONY_REQUEST_TIMEOUT PONY_MAX_ITER PONY_MAX_TOOL_CALLS
+	PONY_MAX_TOTAL_ITER PONY_MAX_TOTAL_TOOL_CALLS PONY_MAX_TOTAL_TOKENS_IN PONY_MAX_TOTAL_TOKENS_OUT
 	PONY_READ_MAX PONY_EXEC_MAX PONY_TOOL_RESULT_MAX
 	PONY_EXEC_TIMEOUT PONY_EXEC_SHELL PONY_TOOLS_ENABLE
 	PONY_TOOLS_DISABLE PONY_SKILLS PONY_SKILLS_DIRS PONY_SKILL_RESOURCE_LIST_MAX PONY_SKILL_RESOURCE_MAX
@@ -345,6 +350,14 @@ config_reload() {
 	_rr_tokens_out=${PONY_MAX_TOKENS_OUT:-}
 	_rr_goal_rounds_set=${PN_RT_GOAL_ROUNDS_SET:-}
 	_rr_goal_rounds=${PONY_GOAL_MAX_ROUNDS:-}
+	_rr_total_iter_set=${PN_RT_TOTAL_ITER_SET:-}
+	_rr_total_iter=${PONY_MAX_TOTAL_ITER:-}
+	_rr_total_tool_calls_set=${PN_RT_TOTAL_TOOL_CALLS_SET:-}
+	_rr_total_tool_calls=${PONY_MAX_TOTAL_TOOL_CALLS:-}
+	_rr_total_tokens_in_set=${PN_RT_TOTAL_TOKENS_IN_SET:-}
+	_rr_total_tokens_in=${PONY_MAX_TOTAL_TOKENS_IN:-}
+	_rr_total_tokens_out_set=${PN_RT_TOTAL_TOKENS_OUT_SET:-}
+	_rr_total_tokens_out=${PONY_MAX_TOTAL_TOKENS_OUT:-}
 
 	_config_reset_vars
 
@@ -369,6 +382,10 @@ config_reload() {
 	PN_RT_TOKENS_IN_SET=""
 	PN_RT_TOKENS_OUT_SET=""
 	PN_RT_GOAL_ROUNDS_SET=""
+	PN_RT_TOTAL_ITER_SET=""
+	PN_RT_TOTAL_TOOL_CALLS_SET=""
+	PN_RT_TOTAL_TOKENS_IN_SET=""
+	PN_RT_TOTAL_TOKENS_OUT_SET=""
 
 	config_load || return 1
 
@@ -410,6 +427,18 @@ config_reload() {
 	if [ -n "$_rr_goal_rounds_set" ]; then
 		PONY_GOAL_MAX_ROUNDS=$_rr_goal_rounds
 		PN_RT_GOAL_ROUNDS_SET=1
+	fi
+	if [ -n "$_rr_total_iter_set" ]; then
+		limit_set_field max-total-iter "$_rr_total_iter" >/dev/null 2>&1 || :
+	fi
+	if [ -n "$_rr_total_tool_calls_set" ]; then
+		limit_set_field max-total-tool-calls "$_rr_total_tool_calls" >/dev/null 2>&1 || :
+	fi
+	if [ -n "$_rr_total_tokens_in_set" ]; then
+		limit_set_field max-total-tokens-in "$_rr_total_tokens_in" >/dev/null 2>&1 || :
+	fi
+	if [ -n "$_rr_total_tokens_out_set" ]; then
+		limit_set_field max-total-tokens-out "$_rr_total_tokens_out" >/dev/null 2>&1 || :
 	fi
 	pn_export_pony_env
 	command -v pn_input_init >/dev/null 2>&1 && pn_input_init
@@ -462,6 +491,10 @@ config_load() {
 	[ -n "${PN_CLI_MAX_TOOL_CALLS:-}" ] && PONY_MAX_TOOL_CALLS="$PN_CLI_MAX_TOOL_CALLS"
 	[ -n "${PN_CLI_MAX_TOKENS_IN:-}" ] && PONY_MAX_TOKENS_IN="$PN_CLI_MAX_TOKENS_IN"
 	[ -n "${PN_CLI_MAX_TOKENS_OUT:-}" ] && PONY_MAX_TOKENS_OUT="$PN_CLI_MAX_TOKENS_OUT"
+	[ -n "${PN_CLI_MAX_TOTAL_ITER:-}" ] && PONY_MAX_TOTAL_ITER="$PN_CLI_MAX_TOTAL_ITER"
+	[ -n "${PN_CLI_MAX_TOTAL_TOOL_CALLS:-}" ] && PONY_MAX_TOTAL_TOOL_CALLS="$PN_CLI_MAX_TOTAL_TOOL_CALLS"
+	[ -n "${PN_CLI_MAX_TOTAL_TOKENS_IN:-}" ] && PONY_MAX_TOTAL_TOKENS_IN="$PN_CLI_MAX_TOTAL_TOKENS_IN"
+	[ -n "${PN_CLI_MAX_TOTAL_TOKENS_OUT:-}" ] && PONY_MAX_TOTAL_TOKENS_OUT="$PN_CLI_MAX_TOTAL_TOKENS_OUT"
 	if [ -n "${PN_CLI_GOAL_MAX_ROUNDS:-}" ]; then
 		PONY_GOAL_MAX_ROUNDS=$PN_CLI_GOAL_MAX_ROUNDS
 		PN_RT_GOAL_ROUNDS_SET=1

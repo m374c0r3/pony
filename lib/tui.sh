@@ -99,15 +99,27 @@ tui_turn_stats() { # MS ITER
 	limit_value_show_set "${PONY_MAX_TOOL_CALLS:-off}"; _ts_tc=$PN_LIMIT_SHOW
 	limit_value_show_set "${PONY_MAX_TOKENS_IN:-off}"; _ts_in=$PN_LIMIT_SHOW
 	limit_value_show_set "${PONY_MAX_TOKENS_OUT:-off}"; _ts_out=$PN_LIMIT_SHOW
+	limit_value_show_set "${PONY_MAX_TOTAL_ITER:-off}"; _ts_titer=$PN_LIMIT_SHOW
+	limit_value_show_set "${PONY_MAX_TOTAL_TOOL_CALLS:-off}"; _ts_ttc=$PN_LIMIT_SHOW
+	limit_value_show_set "${PONY_MAX_TOTAL_TOKENS_IN:-off}"; _ts_tin=$PN_LIMIT_SHOW
+	limit_value_show_set "${PONY_MAX_TOTAL_TOKENS_OUT:-off}"; _ts_tout=$PN_LIMIT_SHOW
 	printf '\n%s[end] %s ms | iter %s/%s | calls %s/%s | in %s/%s | out %s/%s%s\n' \
 		"$_stats_color" "$1" \
 		"$2" "$_ts_iter" \
 		"${PN_TOOL_CALLS_TOTAL:-0}" "$_ts_tc" \
 		"${PN_LAST_IN_TOKENS:-0}" "$_ts_in" \
 		"${PN_LAST_OUT_TOKENS:-0}" "$_ts_out" "$PN_C_RESET"
-	printf '%s[total] iter %s | calls %s | in %s | out %s%s\n' \
-		"$_stats_color" "${PN_TOTAL_ITER:-0}" "${PN_TOTAL_TOOL_CALLS:-0}" \
-		"${PN_TOTAL_IN_TOKENS:-0}" "${PN_TOTAL_OUT_TOKENS:-0}" "$PN_C_RESET"
+	_ts_ctx=$(compact_context_estimate 2>/dev/null)
+	case "$_ts_ctx" in '' | *[!0-9]*) _ts_ctx=0 ;; esac
+	_ts_ctxlim=$(compact_ctx_limit 2>/dev/null)
+	case "$_ts_ctxlim" in '' | *[!0-9]*) _ts_ctxlim=0 ;; esac
+	printf '%s[total] time %s ms | iter %s/%s | calls %s/%s | in %s/%s | out %s/%s | context %s/%s%s\n' \
+		"$_stats_color" "${PN_TOTAL_MS:-0}" \
+		"${PN_TOTAL_ITER:-0}" "$_ts_titer" \
+		"${PN_TOTAL_TOOL_CALLS:-0}" "$_ts_ttc" \
+		"${PN_TOTAL_IN_TOKENS:-0}" "$_ts_tin" \
+		"${PN_TOTAL_OUT_TOKENS:-0}" "$_ts_tout" \
+		"$_ts_ctx" "$_ts_ctxlim" "$PN_C_RESET"
 }
 
 tui_btw_stats() {
@@ -671,6 +683,10 @@ tui_cmd_limit() {
 			limit_set_field max-tokens-out off
 			limit_set_field max-tool-calls off
 			limit_set_field max-iter off
+			limit_set_field max-total-tokens-in off
+			limit_set_field max-total-tokens-out off
+			limit_set_field max-total-tool-calls off
+			limit_set_field max-total-iter off
 			;;
 		*' '*)
 			_tcl_field=${_tcl_arg%% *}
@@ -971,7 +987,7 @@ tui_help() {
     /goal [pause|resume|clear|N]  manage/show goal status (N rounds)
     /help             show this help
     /import <file>    import a session from JSON/JSONL
-    /limit [max-tokens-in|max-tokens-out|max-tool-calls|max-iter] [N|off]  show/set limits
+    /limit [max-tokens-in|max-tokens-out|max-tool-calls|max-iter|max-total-tokens-in|max-total-tokens-out|max-total-tool-calls|max-total-iter] [N|off]  show/set limits
     /ls               sessions in the current directory (numbered)
     /lsa              full list of all sessions (alias /sessions)
     /mode [build|plan|btw] show or switch mode

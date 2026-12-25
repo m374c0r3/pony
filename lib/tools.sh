@@ -1350,6 +1350,10 @@ tool_globals() {
 				PONY_MAX_TOOL_CALLS) limit_set_field max-tool-calls "$_pg_val" || return 1 ;;
 				PONY_MAX_TOKENS_IN) limit_set_field max-tokens-in "$_pg_val" || return 1 ;;
 				PONY_MAX_TOKENS_OUT) limit_set_field max-tokens-out "$_pg_val" || return 1 ;;
+				PONY_MAX_TOTAL_ITER) limit_set_field max-total-iter "$_pg_val" || return 1 ;;
+				PONY_MAX_TOTAL_TOOL_CALLS) limit_set_field max-total-tool-calls "$_pg_val" || return 1 ;;
+				PONY_MAX_TOTAL_TOKENS_IN) limit_set_field max-total-tokens-in "$_pg_val" || return 1 ;;
+				PONY_MAX_TOTAL_TOKENS_OUT) limit_set_field max-total-tokens-out "$_pg_val" || return 1 ;;
 				*)
 					eval "$(pn_export_line "$_pg_name" "$_pg_val")" || return 1
 					export "$_pg_name" 2>/dev/null || :
@@ -1521,6 +1525,10 @@ tool_pony() {
 					limit_set_field max-tokens-out off
 					limit_set_field max-tool-calls off
 					limit_set_field max-iter off
+					limit_set_field max-total-tokens-in off
+					limit_set_field max-total-tokens-out off
+					limit_set_field max-total-tool-calls off
+					limit_set_field max-total-iter off
 					;;
 				*)
 					if ! limit_set_field "$_lf_f" "$_lf_v"; then

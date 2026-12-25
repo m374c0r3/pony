@@ -9,6 +9,13 @@ agent_msg_count() {
 }
 
 agent_state_idle() {
+	if [ "${PN_TURN_TIMED:-0}" != 1 ]; then
+		pn_now_ms_set
+		_asi_ms=$((PN_NOW_MS - ${PN_TURN_T0:-$PN_NOW_MS}))
+		case "$_asi_ms" in '' | *[!0-9]*) _asi_ms=0 ;; esac
+		PN_TOTAL_MS=$(( ${PN_TOTAL_MS:-0} + _asi_ms ))
+		PN_TURN_TIMED=1
+	fi
 	pn_state_status idle
 	pn_state_save_session
 }
@@ -76,10 +83,15 @@ agent_turn() {
 	PN_TOOL_CALLS_TOTAL=0
 	PN_MAX_TOKENS_IN_REACHED=0
 	PN_MAX_TOKENS_OUT_REACHED=0
+	PN_MAX_TOTAL_TOKENS_IN_REACHED=0
+	PN_MAX_TOTAL_TOKENS_OUT_REACHED=0
 	PN_LAST_IN_TOKENS="0"
 	PN_LAST_OUT_TOKENS="0"
 	_ms=0
 	PN_IN_AGENT_TURN=1
+	PN_TURN_TIMED=0
+	pn_now_ms_set
+	PN_TURN_T0=$PN_NOW_MS
 
 	bg_collect || :
 
@@ -102,6 +114,30 @@ agent_turn() {
 	_snap_s=$((_before + 1)) # header line offset in the session file
 
 	while :; do
+		pn_limit_num_set "${PONY_MAX_TOTAL_ITER:-off}"; _max_titer=$PN_LIMIT_NUM
+		if [ "$_max_titer" -gt 0 ] && [ "${PN_TOTAL_ITER:-0}" -ge "$_max_titer" ]; then
+			tui_note "max total iterations (${_max_titer})"
+			PN_LIMIT_REACHED=1
+			break
+		fi
+		pn_limit_num_set "${PONY_MAX_TOTAL_TOOL_CALLS:-off}"; _max_ttools=$PN_LIMIT_NUM
+		if [ "$_max_ttools" -gt 0 ] && [ "${PN_TOTAL_TOOL_CALLS:-0}" -ge "$_max_ttools" ]; then
+			tui_note "max total tool calls (${_max_ttools})"
+			PN_LIMIT_REACHED=1
+			break
+		fi
+		pn_limit_num_set "${PONY_MAX_TOTAL_TOKENS_IN:-off}"; _lim_tin=$PN_LIMIT_NUM
+		pn_limit_num_set "${PONY_MAX_TOTAL_TOKENS_OUT:-off}"; _lim_tout=$PN_LIMIT_NUM
+		if [ "$_lim_tin" -gt 0 ] && [ "${PN_TOTAL_IN_TOKENS:-0}" -ge "$_lim_tin" ]; then
+			tui_note "max total tokens in (${_lim_tin})"
+			PN_LIMIT_REACHED=1
+			break
+		fi
+		if [ "$_lim_tout" -gt 0 ] && [ "${PN_TOTAL_OUT_TOKENS:-0}" -ge "$_lim_tout" ]; then
+			tui_note "max total tokens out (${_lim_tout})"
+			PN_LIMIT_REACHED=1
+			break
+		fi
 		PN_ITER=$((PN_ITER + 1))
 		PN_TOTAL_ITER=$((PN_TOTAL_ITER + 1))
 		pn_debug "iter $PN_ITER"
@@ -238,6 +274,12 @@ agent_turn() {
 			case "$_fin" in length | max_tokens) PN_MAX_TOKENS_OUT_REACHED=1 ;; esac
 			[ -n "$_ct" ] && [ "$_ct" -ge "$_lim_out" ] && PN_MAX_TOKENS_OUT_REACHED=1
 		fi
+		if [ "$_lim_tin" -gt 0 ] && [ "$PN_TOTAL_IN_TOKENS" -ge "$_lim_tin" ]; then
+			PN_MAX_TOTAL_TOKENS_IN_REACHED=1
+		fi
+		if [ "$_lim_tout" -gt 0 ] && [ "$PN_TOTAL_OUT_TOKENS" -ge "$_lim_tout" ]; then
+			PN_MAX_TOTAL_TOKENS_OUT_REACHED=1
+		fi
 
 		if [ -s "$PN_TMP/toolcalls.jsonl" ]; then
 			pn_file_lines "$PN_TMP/toolcalls.jsonl"; _nt=$PN_LINES
@@ -264,6 +306,12 @@ agent_turn() {
 				PN_LIMIT_REACHED=1
 			elif [ "${PN_MAX_TOKENS_OUT_REACHED:-0}" = 1 ]; then
 				tui_note "max tokens out (${_lim_out})"
+				PN_LIMIT_REACHED=1
+			elif [ "${PN_MAX_TOTAL_TOKENS_IN_REACHED:-0}" = 1 ]; then
+				tui_note "max total tokens in (${_lim_tin})"
+				PN_LIMIT_REACHED=1
+			elif [ "${PN_MAX_TOTAL_TOKENS_OUT_REACHED:-0}" = 1 ]; then
+				tui_note "max total tokens out (${_lim_tout})"
 				PN_LIMIT_REACHED=1
 			fi
 			break
@@ -354,6 +402,16 @@ agent_turn() {
 			PN_LIMIT_REACHED=1
 			break
 		fi
+		if [ "${PN_MAX_TOTAL_TOKENS_IN_REACHED:-0}" = 1 ]; then
+			tui_note "max total tokens in (${_lim_tin})"
+			PN_LIMIT_REACHED=1
+			break
+		fi
+		if [ "${PN_MAX_TOTAL_TOKENS_OUT_REACHED:-0}" = 1 ]; then
+			tui_note "max total tokens out (${_lim_tout})"
+			PN_LIMIT_REACHED=1
+			break
+		fi
 		pn_limit_num_set "${PONY_MAX_TOOL_CALLS:-off}"
 		_max_tools=$PN_LIMIT_NUM
 		if [ "$_max_tools" -gt 0 ] && [ "$PN_TOOL_CALLS_TOTAL" -ge "$_max_tools" ]; then
@@ -365,6 +423,20 @@ agent_turn() {
 		_max_iter=$PN_LIMIT_NUM
 		if [ "$_max_iter" -gt 0 ] && [ "$PN_ITER" -ge "$_max_iter" ]; then
 			tui_note "max iterations (${_max_iter})"
+			PN_LIMIT_REACHED=1
+			break
+		fi
+		pn_limit_num_set "${PONY_MAX_TOTAL_TOOL_CALLS:-off}"
+		_max_ttools=$PN_LIMIT_NUM
+		if [ "$_max_ttools" -gt 0 ] && [ "$PN_TOTAL_TOOL_CALLS" -ge "$_max_ttools" ]; then
+			tui_note "max total tool calls (${_max_ttools})"
+			PN_LIMIT_REACHED=1
+			break
+		fi
+		pn_limit_num_set "${PONY_MAX_TOTAL_ITER:-off}"
+		_max_titer=$PN_LIMIT_NUM
+		if [ "$_max_titer" -gt 0 ] && [ "$PN_TOTAL_ITER" -ge "$_max_titer" ]; then
+			tui_note "max total iterations (${_max_titer})"
 			PN_LIMIT_REACHED=1
 			break
 		fi
@@ -380,7 +452,7 @@ agent_turn() {
 			pn_ends_nl "$PN_TMP/content.txt" || printf '\n'
 		fi
 	else
-		tui_turn_stats "$_ms" "$PN_ITER"
+		tui_turn_stats "${PN_TOTAL_MS:-0}" "$PN_ITER"
 	fi
 	return 0
 }

@@ -1005,7 +1005,7 @@ tui_help() {
     /exit, /quit      exit
     /export [file]    export the session to a JSON file
     /goal <objective> autonomous work until the goal is reached (reviewer check)
-    /goal [pause|resume|clear]  manage/show goal status
+    /goal [pause|resume|clear|N]  manage/show goal status (N rounds)
     /help             show this help
     /import <file>    import a session from JSON/JSONL
     /limit [max-tokens-in|max-tokens-out|max-tool-calls|max-iter] [N|off]  show/set limits

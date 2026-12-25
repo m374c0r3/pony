@@ -565,6 +565,11 @@ if grep -q '/rm <id|index|latest>' "$T/unit-tmp/help.out"; then
 else
 	ko "help: /rm usage documented"
 fi
+if grep -q '/goal \[pause|resume|clear|N\]' "$T/unit-tmp/help.out"; then
+	ok "help: /goal rounds parameter documented"
+else
+	ko "help: /goal rounds parameter documented"
+fi
 if grep -q '^    /model ' "$T/unit-tmp/help.out" && grep -q '^    /models ' "$T/unit-tmp/help.out"; then
 	ok "help: /model and /models documented"
 else
@@ -2493,8 +2498,8 @@ NEXT:"
 		--goal "fix all tests" > "$T/goal/out.txt" 2>&1
 )
 assert_eq "goal: exit 0" "0" "$?"
-assert_contains "goal: rounds rendered" "$T/goal/out.txt" "goal round 2/5"
-assert_contains "goal: achieved note" "$T/goal/out.txt" "goal achieved"
+assert_contains_fixed "goal: rounds rendered as gray [goal] marker" "$T/goal/out.txt" "[goal] round 2/5"
+assert_contains_fixed "goal: achieved note as [goal] marker" "$T/goal/out.txt" "[goal] achieved (round 2): tests pass and goal is satisfied"
 _gsess=$(ls "$T"/goal/data/sessions/*.output.jsonl 2>/dev/null | head -1)
 assert_contains "goal: status achieved in meta" "$_gsess" '"goal_status":"achieved"'
 assert_contains "goal: rounds persisted" "$_gsess" '"goal_rounds":2'
@@ -2657,13 +2662,29 @@ goal_show
 cp "\$PN_SESSION_FILE" "$T/unit-tmp/goal-paused.jsonl"
 goal_clear
 goal_show
+cp "\$PN_SESSION_FILE" "$T/unit-tmp/goal-cleared.jsonl"
+PONY_GOAL_MAX_ROUNDS=50
+goal_command 7
+printf 'MAX=%s\n' "\$PONY_GOAL_MAX_ROUNDS"
+goal_set "test objective"
+goal_command 3
+printf 'SHOW=%s\n' "\$(goal_show | tr '\n' '|')"
+if goal_command 0 >/dev/null 2>&1; then
+	printf 'BAD_RC=0\n'
+else
+	printf "BAD_RC=%s\n" "\$?"
+fi
 EOF
 $PN_SH "$T/unit-tmp/goal-test.sh" > "$T/unit-tmp/goal-test.out" 2>&1
 assert_contains_fixed "goal api: goal persisted while paused" "$T/unit-tmp/goal-paused.jsonl" '"goal":"test objective"'
 assert_contains_fixed "goal api: pause persisted in meta" "$T/unit-tmp/goal-paused.jsonl" '"goal_status":"paused"'
 assert_contains "goal api: pause status shown" "$T/unit-tmp/goal-test.out" "status: paused"
-assert_contains_fixed "goal api: clear empties meta goal" "$T/unit-tmp/gsessions/gt.output.jsonl" '"goal":""'
+assert_contains_fixed "goal api: clear empties meta goal" "$T/unit-tmp/goal-cleared.jsonl" '"goal":""'
 assert_contains "goal api: clear shows none" "$T/unit-tmp/goal-test.out" "goal: none"
+assert_contains_fixed "goal api: /goal N updates max rounds" "$T/unit-tmp/goal-test.out" "MAX=7"
+assert_contains_fixed "goal api: /goal N used by goal status" "$T/unit-tmp/goal-test.out" "rounds: 0/3"
+assert_contains_fixed "goal api: /goal N persisted in state" "$T/unit-tmp/gsessions/gt.state" "export PONY_GOAL_MAX_ROUNDS='3'"
+assert_contains_fixed "goal api: invalid zero rounds rejected" "$T/unit-tmp/goal-test.out" "BAD_RC=1"
 
 # ---------------------------------------------------------------------------
 section "e2e: quiet mode + random 6-char session names"

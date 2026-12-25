@@ -349,6 +349,8 @@ config_reload() {
 	_rr_tokens_in=${PONY_MAX_TOKENS_IN:-}
 	_rr_tokens_out_set=${PN_RT_TOKENS_OUT_SET:-}
 	_rr_tokens_out=${PONY_MAX_TOKENS_OUT:-}
+	_rr_goal_rounds_set=${PN_RT_GOAL_ROUNDS_SET:-}
+	_rr_goal_rounds=${PONY_GOAL_MAX_ROUNDS:-}
 
 	_config_reset_vars
 
@@ -372,6 +374,7 @@ config_reload() {
 	PN_RT_TOOL_CALLS_SET=""
 	PN_RT_TOKENS_IN_SET=""
 	PN_RT_TOKENS_OUT_SET=""
+	PN_RT_GOAL_ROUNDS_SET=""
 
 	config_load || return 1
 
@@ -409,6 +412,10 @@ config_reload() {
 	fi
 	if [ -n "$_rr_tokens_out_set" ]; then
 		limit_set_field max-tokens-out "$_rr_tokens_out" >/dev/null 2>&1 || :
+	fi
+	if [ -n "$_rr_goal_rounds_set" ]; then
+		PONY_GOAL_MAX_ROUNDS=$_rr_goal_rounds
+		PN_RT_GOAL_ROUNDS_SET=1
 	fi
 	pn_export_pony_env
 	command -v pn_input_init >/dev/null 2>&1 && pn_input_init

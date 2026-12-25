@@ -1,5 +1,15 @@
 # goal.sh — session-scoped /goal mode (opencode-style).
 
+goal_note() {
+	if command -v tui_event >/dev/null 2>&1; then
+		tui_event "[goal] $*"
+	elif command -v tui_note >/dev/null 2>&1; then
+		tui_note "[goal] $*"
+	else
+		printf '[goal] %s\n' "$*"
+	fi
+}
+
 goal_load() {
 	PN_GOAL=""
 	PN_GOAL_STATUS=""
@@ -70,7 +80,7 @@ goal_pause() {
 	PN_GOAL_STATUS=paused
 	PN_GOAL_REASON="Paused by the user"
 	goal_save
-	tui_note "goal paused"
+	goal_note "paused"
 	return 0
 }
 
@@ -81,7 +91,7 @@ goal_clear() {
 	PN_GOAL_REASON=""
 	PN_GOAL_NEXT=""
 	goal_save
-	tui_note "goal cleared"
+	goal_note "cleared"
 	return 0
 }
 
@@ -150,7 +160,7 @@ goal_resume() {
 		return 1
 	fi
 	if [ "${PN_GOAL_STATUS:-}" = achieved ]; then
-		tui_note "goal already achieved"
+		goal_note "already achieved"
 		return 0
 	fi
 	PN_GOAL_STATUS=active
@@ -173,7 +183,7 @@ goal_run() {
 	while [ "${PN_GOAL_STATUS:-}" = active ]; do
 		PN_GOAL_ROUNDS=$((PN_GOAL_ROUNDS + 1))
 		goal_save
-		tui_note "goal round $PN_GOAL_ROUNDS/$_gmax"
+		goal_note "round $PN_GOAL_ROUNDS/$_gmax"
 		agent_turn
 		_grc=$?
 		[ "${PN_EVENT_KILL:-0}" = 1 ] || [ "${PN_EVENT_TERM:-0}" = 1 ] && return 0
@@ -181,7 +191,7 @@ goal_run() {
 			PN_GOAL_STATUS=paused
 			PN_GOAL_REASON="turn limit reached"
 			goal_save
-			tui_note "goal paused: $PN_GOAL_REASON"
+			goal_note "paused: $PN_GOAL_REASON"
 			return 0
 		fi
 		if [ "${PN_INTERRUPTED:-0}" = 1 ] || [ "$_grc" -eq 130 ]; then
@@ -202,17 +212,17 @@ goal_run() {
 			PN_GOAL_STATUS=paused
 			PN_GOAL_REASON="Interrupted"
 			goal_save
-			tui_note "goal paused: interrupted"
+			goal_note "paused: interrupted"
 			PN_INTERRUPTED=0
 			return 130
 		fi
 		case "${PN_GOAL_STATUS:-}" in
 			achieved)
-				tui_note "goal achieved (round $PN_GOAL_ROUNDS): ${PN_GOAL_REASON:-ok}"
+				goal_note "achieved (round $PN_GOAL_ROUNDS): ${PN_GOAL_REASON:-ok}"
 				break
 				;;
 			blocked | paused)
-				tui_note "goal ${PN_GOAL_STATUS}: ${PN_GOAL_REASON:-—}"
+				goal_note "${PN_GOAL_STATUS}: ${PN_GOAL_REASON:-—}"
 				break
 				;;
 		esac
@@ -221,7 +231,7 @@ goal_run() {
 				PN_GOAL_STATUS=paused
 				PN_GOAL_REASON="max rounds ($_gmax) reached"
 				goal_save
-				tui_note "goal paused: $PN_GOAL_REASON"
+				goal_note "paused: $PN_GOAL_REASON"
 				break
 			fi
 			agent_user_message "Goal round $((PN_GOAL_ROUNDS + 1))/$_gmax. Continue working toward the goal: $PN_GOAL
@@ -229,6 +239,21 @@ Reviewer reason: ${PN_GOAL_REASON:-—}
 Next step: ${PN_GOAL_NEXT:-—}"
 		fi
 	done
+	return 0
+}
+
+goal_set_rounds() {
+	_gmr=$1
+	case "$_gmr" in '' | *[!0-9]* | 0 | 0*)
+		pn_warn "goal: invalid rounds: ${_gmr:-<empty>} (expected positive integer)"
+		return 1
+		;;
+	esac
+	PONY_GOAL_MAX_ROUNDS=$_gmr
+	PN_RT_GOAL_ROUNDS_SET=1
+	export PONY_GOAL_MAX_ROUNDS 2>/dev/null || :
+	pn_state_save_session
+	goal_note "max rounds: $_gmr"
 	return 0
 }
 
@@ -241,8 +266,16 @@ goal_start() {
 goal_command() {
 	_gc_arg=$1
 	_gc_lc=$(printf '%s' "$_gc_arg" | tr 'A-Z' 'a-z')
+	case "$_gc_arg" in
+		'' ) goal_show; return $? ;;
+		[0-9]*)
+			case "$_gc_arg" in
+				*[!0-9]*) ;;
+				*) goal_set_rounds "$_gc_arg"; return $? ;;
+			esac
+			;;
+	esac
 	case "$_gc_lc" in
-		"")      goal_show ;;
 		pause)   goal_pause ;;
 		resume)  goal_resume ;;
 		clear)   goal_clear ;;

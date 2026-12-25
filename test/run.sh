@@ -3029,6 +3029,24 @@ assert_contains_fixed "list-sessions-all: keeps global index for current-dir ses
 	"$T/slist/list-all.txt" "1 | ddd444 | $(printf '%-15s' here) | 2026-01-04 00:00 | 2026-01-04 00:00 | 1 | $T/slist/proj"
 assert_contains_fixed "list-sessions-all: includes sessions from other dirs" \
 	"$T/slist/list-all.txt" "3 | aaa111 | $(printf '%-15s' second) | 2026-01-02 03:04 | 2026-01-02 00:00 | 2 | ~/proj"
+(
+	cd "$T/slist/proj" || exit 1
+	HOME="$T/slist/fakehome" PONY_HOME="$T/slist/conf" \
+		PONY_DATA_DIR="$T/slist/data" \
+		PONY_SESSIONS_DIR="$T/slist/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -l
+) > "$T/slist/list-l.txt" 2>&1
+assert_contains_fixed "-l: lists current-directory sessions" \
+	"$T/slist/list-l.txt" "1 | ddd444 | $(printf '%-15s' here) | 2026-01-04 00:00 | 2026-01-04 00:00 | 1 | $T/slist/proj"
+(
+	cd "$T/slist/proj" || exit 1
+	HOME="$T/slist/fakehome" PONY_HOME="$T/slist/conf" \
+		PONY_DATA_DIR="$T/slist/data" \
+		PONY_SESSIONS_DIR="$T/slist/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -la
+) > "$T/slist/list-la.txt" 2>&1
+assert_contains_fixed "-la: lists all sessions" \
+	"$T/slist/list-la.txt" "3 | aaa111 | $(printf '%-15s' second) | 2026-01-02 03:04 | 2026-01-02 00:00 | 2 | ~/proj"
 
 # ---------------------------------------------------------------------------
 section "e2e: raw provider stream (--raw)"

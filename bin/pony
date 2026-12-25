@@ -29,7 +29,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.61.0"
+PN_VERSION="0.62.0"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -115,8 +115,8 @@ options:
   -k, --key <key>                   API key (or PONY_API_KEY / OPENAI_API_KEY / ...)
   --list-models                     list registered models and exit
   --list-providers                  list registered providers and exit
-  --list-sessions                   list sessions started in current directory and exit
-  --list-sessions-all               list all sessions and exit
+  -l, --list-sessions               list sessions started in current directory and exit
+  -la, --list-sessions-all          list all sessions and exit
   --list-skills                     list discovered skills and exit
   --list-variants                   list variants of the current model and exit
   --max-iter, --limit <n>           max tool-loop iterations per turn (0/off = unlimited)
@@ -307,8 +307,8 @@ while [ $# -gt 0 ]; do
 			PN_EXPORT_ARG=latest
 		fi
 		;;
-	--list-sessions | --ls) PN_LIST_SESSIONS=1 ;;
-	--list-sessions-all | --list-all-sessions) PN_LIST_SESSIONS_ALL=1 ;;
+	-l | --list-sessions | --ls) PN_LIST_SESSIONS=1 ;;
+	-la | --list-sessions-all | --list-all-sessions) PN_LIST_SESSIONS_ALL=1 ;;
 	--list-models)   PN_LIST_MODELS=1 ;;
 	--list-providers) PN_LIST_PROVIDERS=1 ;;
 	--list-skills)   PN_LIST_SKILLS=1 ;;

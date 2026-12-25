@@ -452,6 +452,42 @@ pn_exit_kill() {
 	exit 137
 }
 
+# pn_input_state_load FILE — load the persisted event cursor for FILE into
+# PN_TMP and process variables; initialize to the start when absent.
+pn_input_state_load() {
+	_pisl_f=${1:-}
+	[ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ] || return 0
+	_pisl_off=0
+	_pisl_meta=""
+	_pisl_sig=""
+	if [ -n "$_pisl_f" ] && [ -f "${_pisl_f}.state" ]; then
+		_pisl_off=$(sed -n '1p' "${_pisl_f}.state" 2>/dev/null)
+		_pisl_meta=$(sed -n '2p' "${_pisl_f}.state" 2>/dev/null)
+		_pisl_sig=$(sed -n '3p' "${_pisl_f}.state" 2>/dev/null)
+	fi
+	case "$_pisl_off" in '' | *[!0-9]*) _pisl_off=0 ;; esac
+	printf '%s\n' "$_pisl_off" > "$PN_TMP/input.offset" 2>/dev/null || :
+	printf '%s' "$_pisl_meta" > "$PN_TMP/input.meta" 2>/dev/null || :
+	printf '%s' "$_pisl_sig" > "$PN_TMP/input.sig" 2>/dev/null || :
+	PN_INPUT_OFFSET=$_pisl_off
+	PN_INPUT_META=$_pisl_meta
+	PN_INPUT_LAST_PATH=$_pisl_f
+	return 0
+}
+
+# pn_input_state_save FILE OFFSET META SIG — persist the event cursor next to
+# FILE so a restarted pony resumes where the previous process stopped.
+pn_input_state_save() {
+	_piss_f=$1
+	[ -n "$_piss_f" ] || return 0
+	_piss_state="${_piss_f}.state"
+	_piss_tmp="${_piss_state}.tmp.$$"
+	( umask 077; printf '%s\n%s\n%s\n' "$2" "$3" "$4" > "$_piss_tmp" && \
+		mv -f "$_piss_tmp" "$_piss_state" ) 2>/dev/null || \
+		rm -f "$_piss_tmp" 2>/dev/null || :
+	return 0
+}
+
 # pn_export_pony_env — export configured PONY_* variables to subprocesses.
 # Credentials (PONY_API_KEY) are intentionally kept out of the exported env.
 pn_export_pony_env() {
@@ -472,15 +508,8 @@ pn_export_pony_env() {
 		PONY_INPUT_FILE=${PONY_INPUT_FILE:-${PN_TMP:-/tmp}/input.jsonl}
 	fi
 	if [ "${PN_NO_SESSION_INPUT:-0}" != 1 ] && [ "${PONY_INPUT_FILE:-}" != "${PN_INPUT_LAST_PATH:-}" ]; then
-		PN_INPUT_LAST_PATH=$PONY_INPUT_FILE
-		PN_INPUT_META=""
-		PN_INPUT_OFFSET=0
 		PN_INPUT_NEXT_POLL_MS=0
-		if [ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ]; then
-			printf '0\n' > "$PN_TMP/input.offset" 2>/dev/null || :
-			: > "$PN_TMP/input.meta" 2>/dev/null || :
-			: > "$PN_TMP/input.sig" 2>/dev/null || :
-		fi
+		pn_input_state_load "$PONY_INPUT_FILE"
 	fi
 	PONY_TITLE=${PONY_TITLE:-}
 	[ -n "${PN_VERSION:-}" ] && PONY_VERSION=$PN_VERSION
@@ -503,10 +532,8 @@ pn_input_init() {
 	if [ ! -f "$_pii_f" ]; then
 		( umask 077 && : > "$_pii_f" ) 2>/dev/null || :
 	fi
-	if [ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ]; then
-		[ -f "$PN_TMP/input.offset" ] || printf '0\n' > "$PN_TMP/input.offset" 2>/dev/null || :
-		[ -f "$PN_TMP/input.meta" ] || : > "$PN_TMP/input.meta" 2>/dev/null || :
-		[ -f "$PN_TMP/input.sig" ] || : > "$PN_TMP/input.sig" 2>/dev/null || :
+	if [ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ] && [ ! -f "$PN_TMP/input.offset" ]; then
+		pn_input_state_load "$_pii_f"
 	fi
 	return 0
 }
@@ -625,12 +652,18 @@ pn_event_poll() {
 	_evp_f=${PONY_INPUT_FILE:-}
 	[ -n "$_evp_f" ] && [ -f "$_evp_f" ] || return 1
 	[ -n "${PN_TMP:-}" ] || return 1
+	if [ "${PN_INPUT_LAST_PATH:-}" != "$_evp_f" ]; then
+		PN_INPUT_NEXT_POLL_MS=0
+		pn_input_state_load "$_evp_f"
+	fi
 	_evp_state_off="$PN_TMP/input.offset"
 	_evp_state_meta="$PN_TMP/input.meta"
 	_evp_state_sig="$PN_TMP/input.sig"
 	_evp_off=0
 	[ -f "$_evp_state_off" ] && { IFS= read -r _evp_off < "$_evp_state_off" 2>/dev/null || :; }
 	case "$_evp_off" in '' | *[!0-9]*) _evp_off=0 ;; esac
+	_evp_prev_off=$_evp_off
+	_evp_prev_meta=${PN_INPUT_META:-}
 	_evp_old_sig=""
 	[ -f "$_evp_state_sig" ] && { IFS= read -r _evp_old_sig < "$_evp_state_sig" 2>/dev/null || :; }
 	if [ "$_evp_force" = 1 ] || [ "${PN_INPUT_LAST_PATH:-}" != "$_evp_f" ] || [ -z "${PN_INPUT_META:-}" ]; then
@@ -681,6 +714,17 @@ EOF
 	fi
 	if [ "$_evp_size" -le "$_evp_off" ]; then
 		PN_INPUT_OFFSET=$_evp_off
+		if [ "$_evp_off" != "$_evp_prev_off" ] || [ "${PN_INPUT_META:-}" != "$_evp_prev_meta" ]; then
+			printf '%s\n' "$_evp_off" > "$_evp_state_off" 2>/dev/null || :
+			if [ "$_evp_off" -eq 0 ]; then
+				: > "$_evp_state_sig" 2>/dev/null || :
+				_evp_new_sig=""
+			else
+				_evp_new_sig=""
+				[ -f "$_evp_state_sig" ] && { IFS= read -r _evp_new_sig < "$_evp_state_sig" 2>/dev/null || :; }
+			fi
+			pn_input_state_save "$_evp_f" "$_evp_off" "$PN_INPUT_META" "$_evp_new_sig"
+		fi
 		return 1
 	fi
 	_evp_table="$PN_TMP/input.table.$$"
@@ -766,15 +810,16 @@ EOF
 	PN_INPUT_OFFSET=$_evp_off
 	printf '%s\n' "$_evp_off" > "$_evp_state_off" 2>/dev/null || :
 	printf '%s' "$PN_INPUT_META" > "$_evp_state_meta" 2>/dev/null || :
+	_evp_new_sig=""
 	if [ "$_evp_off" -gt 0 ]; then
 		_evp_sl=128
 		[ "$_evp_off" -lt "$_evp_sl" ] && _evp_sl=$_evp_off
 		_evp_sf=$(head -c "$_evp_sl" "$_evp_f" 2>/dev/null | cksum | { read -r _a _b; printf '%s' "$_a"; })
 		_evp_ss=$(tail -c +"$((_evp_off - _evp_sl + 1))" "$_evp_f" 2>/dev/null | head -c "$_evp_sl" | cksum | { read -r _a _b; printf '%s' "$_a"; })
-		printf '%s:%s:%s' "$_evp_sl" "$_evp_sf" "$_evp_ss" > "$_evp_state_sig" 2>/dev/null || :
-	else
-		: > "$_evp_state_sig" 2>/dev/null || :
+		_evp_new_sig="${_evp_sl}:${_evp_sf}:${_evp_ss}"
 	fi
+	printf '%s' "$_evp_new_sig" > "$_evp_state_sig" 2>/dev/null || :
+	pn_input_state_save "$_evp_f" "$_evp_off" "$PN_INPUT_META" "$_evp_new_sig"
 	rm -f "$_evp_table" 2>/dev/null || :
 	[ "$_evp_handled" = 1 ] && return 0
 	return 1

@@ -1164,6 +1164,52 @@ assert_contains_fixed "events: idle signal.cont clears pause" "$T/ev/out.txt" "I
 assert_contains_fixed "events: idle signal.int stays in prompt" "$T/ev/out.txt" "IDLE_INT_RC=0"
 
 # ---------------------------------------------------------------------------
+section "unit: input cursor persists across restarts"
+mkdir -p "$T/evp/tmp1" "$T/evp/tmp2"
+cat > "$T/evp/unit.sh" <<'EOF'
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"
+tui_note() { printf 'NOTE:%s\n' "$1"; }
+ev_reset() {
+	PN_EVENT_KILL=0; PN_EVENT_TERM=0; PN_EVENT_INT=0; PN_EVENT_MESSAGE=0
+	PN_EVENT_CONT=0; PN_PAUSED=0; PN_INPUT_RECEIVED=0; PN_INPUT_TEXT=""
+	PN_INPUT_FROM=""; PN_INTERRUPTED=0
+}
+PONY_INPUT_FILE="$EV_FILE"
+if [ "$EV_PHASE" = 1 ]; then
+	PN_TMP="$EV_TMP1"
+	printf '%s\n' '{"event":"message.created","from":"a","data":"OLD"}' > "$PONY_INPUT_FILE"
+	pn_event_poll
+	printf 'A=[%s] OFF=[%s]\n' "$PN_INPUT_TEXT" "$(cat "$PN_TMP/input.offset")"
+else
+	PN_TMP="$EV_TMP2"
+	_PN_ENV_VARS="PONY_MODEL"
+	pn_export_pony_env
+	printf 'LOADED_OFF=[%s]\n' "$(cat "$PN_TMP/input.offset")"
+	ev_reset
+	pn_event_poll; printf 'B_NONE=%s TEXT=[%s]\n' "$?" "$PN_INPUT_TEXT"
+	printf '%s\n' '{"event":"message.created","from":"b","data":"NEW"}' >> "$PONY_INPUT_FILE"
+	ev_reset
+	pn_event_poll; printf 'B_NEW=[%s:%s] RC=%s\n' "$PN_INPUT_FROM" "$PN_INPUT_TEXT" "$?"
+fi
+EOF
+(
+	cd "$T/evp" || exit 1
+	PN_TEST_SRC="$PN_TEST_SRC" EV_PHASE=1 \
+		EV_FILE="$T/evp/events.input.jsonl" EV_TMP1="$T/evp/tmp1" EV_TMP2="$T/evp/tmp2" \
+		$PN_SH "$T/evp/unit.sh" > "$T/evp/out1.txt" 2>&1
+	PN_TEST_SRC="$PN_TEST_SRC" EV_PHASE=2 \
+		EV_FILE="$T/evp/events.input.jsonl" EV_TMP1="$T/evp/tmp1" EV_TMP2="$T/evp/tmp2" \
+		$PN_SH "$T/evp/unit.sh" > "$T/evp/out2.txt" 2>&1
+)
+assert_contains_fixed "input cursor: first process handles event" "$T/evp/out1.txt" "A=[OLD] OFF=[52]"
+assert_contains_fixed "input cursor: restart loads saved offset" "$T/evp/out2.txt" "LOADED_OFF=[52]"
+assert_contains_fixed "input cursor: restart does not replay processed event" "$T/evp/out2.txt" "B_NONE=1 TEXT=[]"
+assert_contains_fixed "input cursor: only newly appended event is read" "$T/evp/out2.txt" "B_NEW=[b:NEW] RC=0"
+
+# ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
 section "unit: sse parser (llama.cpp tool_call fragment)"
 
@@ -3296,6 +3342,7 @@ printf '0\n' > "$T/del/data/bg/bg_keep/rc"
 : > "$T/del/data/sessions/bbb222.output.jsonl.pid"
 : > "$T/del/data/sessions/bbb222.output.jsonl.meta.abc123"
 : > "$T/del/data/sessions/bbb222.input.jsonl.tmp"
+: > "$T/del/data/sessions/bbb222.input.jsonl.state"
 : > "$T/del/data/exports/bbb222.json"
 TZ=UTC touch -t 202601010000 "$T/del/data/sessions/aaa111.output.jsonl"
 TZ=UTC touch -t 202601020000 "$T/del/data/sessions/bbb222.output.jsonl"
@@ -3320,6 +3367,7 @@ if [ ! -e "$T/del/data/sessions/bbb222.input.jsonl" ] && \
 	[ ! -e "$T/del/data/sessions/bbb222.output.jsonl.pid" ] && \
 	[ ! -e "$T/del/data/sessions/bbb222.output.jsonl.meta.abc123" ] && \
 	[ ! -e "$T/del/data/sessions/bbb222.input.jsonl.tmp" ] && \
+	[ ! -e "$T/del/data/sessions/bbb222.input.jsonl.state" ] && \
 	[ ! -e "$T/del/data/exports/bbb222.json" ]; then
 	ok "delete: session in/out/pid/temp/export files removed"
 else

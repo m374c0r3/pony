@@ -24,7 +24,7 @@ goal_save() {
 		goal_status "${PN_GOAL_STATUS:-}" \
 		goal_rounds "${PN_GOAL_ROUNDS:-0}" \
 		goal_reason "${PN_GOAL_REASON:-}"
-	command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
+	pn_state_save_session
 }
 
 goal_show() {

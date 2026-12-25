@@ -399,7 +399,7 @@ config_switch_model() {
 	PN_RT_VARIANT_SET=""
 	_sync_session_meta
 	pn_export_pony_env
-	command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
+	pn_state_save_session
 	return 0
 }
 
@@ -419,7 +419,7 @@ config_switch_provider() {
 	PN_RT_PROVIDER_SET=1
 	_sync_session_meta
 	pn_export_pony_env
-	command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
+	pn_state_save_session
 	return 0
 }
 
@@ -585,7 +585,7 @@ config_switch_variant() {
 		PN_RT_VARIANT_SET=1
 		_sync_session_meta
 		pn_export_pony_env
-		command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
+		pn_state_save_session
 		return 0
 	fi
 	case "$_vs_arg" in
@@ -612,7 +612,7 @@ config_switch_variant() {
 		PN_RT_VARIANT_SET=1
 		_sync_session_meta
 		pn_export_pony_env
-		command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
+		pn_state_save_session
 		return 0
 	fi
 	pn_warn "unknown variant: $_vs_arg for model ${PONY_MODEL:-?}"
@@ -649,7 +649,7 @@ EOF
 	PN_RT_VARIANT_SET=1
 	_sync_session_meta
 	pn_export_pony_env
-	command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
+	pn_state_save_session
 	return 0
 }
 

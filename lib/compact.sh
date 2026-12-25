@@ -150,6 +150,6 @@ compact_run() {
 	PN_CONTEXT_TOKENS=$_c_new_est
 	printf '%s\n' "$PN_CONTEXT_TOKENS" > "$PN_TMP/context_tokens"
 	msg_count_set
-	command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
+	pn_state_save_session
 	return 0
 }

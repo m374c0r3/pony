@@ -4,17 +4,29 @@
 # process for a session so session_interrupt can signal it.
 session_pid_unregister() {
 	if [ -n "${PN_PID_FILE:-}" ] && [ -f "$PN_PID_FILE" ]; then
-		_pu_pid=$(cat "$PN_PID_FILE" 2>/dev/null)
+		_pu_pid=""
+		IFS= read -r _pu_pid < "$PN_PID_FILE" 2>/dev/null || :
 		[ "$_pu_pid" = "$$" ] && rm -f "$PN_PID_FILE" 2>/dev/null || :
 	fi
 	PN_PID_FILE=""
 }
 
 session_pid_register() {
+	[ -n "${PN_SESSION_FILE:-}" ] || { session_pid_unregister; return 0; }
+	_preg_file="$PN_SESSION_FILE.pid"
+	if [ "${PN_PID_FILE:-}" = "$_preg_file" ] && [ -f "$_preg_file" ]; then
+		_preg_pid=""
+		IFS= read -r _preg_pid < "$_preg_file" 2>/dev/null || :
+		[ "$_preg_pid" = "$$" ] && return 0
+	fi
 	session_pid_unregister
-	[ -n "${PN_SESSION_FILE:-}" ] || return 0
-	PN_PID_FILE="$PN_SESSION_FILE.pid"
-	( umask 077 && printf '%s\n' "$$" > "$PN_PID_FILE" ) 2>/dev/null || PN_PID_FILE=""
+	PN_PID_FILE=$_preg_file
+	pn_umask_enter
+	if ! printf '%s\n' "$$" > "$PN_PID_FILE" 2>/dev/null; then
+		PN_PID_FILE=""
+	fi
+	pn_umask_leave
+	return 0
 }
 
 # session_pid_is_pony PID — true when PID still looks like a pony process.
@@ -39,8 +51,14 @@ session_pid_is_pony() {
 }
 
 session_init() {
-	( umask 077 && mkdir -p "$PONY_SESSIONS_DIR" ) 2>/dev/null || \
+	[ -d "$PONY_SESSIONS_DIR" ] && return 0
+	pn_umask_enter
+	if ! mkdir -p "$PONY_SESSIONS_DIR" 2>/dev/null; then
+		pn_umask_leave
 		pn_die "cannot create sessions dir: $PONY_SESSIONS_DIR"
+	fi
+	pn_umask_leave
+	return 0
 }
 
 session_state_set_path() {
@@ -80,19 +98,28 @@ session_alloc_name() {
 	done
 }
 
+# _session_write_header TITLE — write a fresh session header privately.
+_session_write_header() {
+	json_esc_str "$PONY_MODEL"; _m=$PN_JSON_ESC
+	json_esc_str "$PONY_PROVIDER"; _p=$PN_JSON_ESC
+	json_esc_str "$PWD"; _c=$PN_JSON_ESC
+	json_esc_str "${PONY_VARIANT:-(none)}"; _v=$PN_JSON_ESC
+	json_esc_str "${1:-}"; _t=$PN_JSON_ESC
+	[ -n "${PN_SESSION_CREATED:-}" ] || PN_SESSION_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+	pn_umask_enter
+	printf '{"type":"meta","version":1,"model":"%s","provider":"%s","cwd":"%s","created":"%s","title":"%s","variant":"%s"}\n' \
+		"$_m" "$_p" "$_c" "$PN_SESSION_CREATED" "$_t" "$_v" > "$PN_SESSION_FILE" 2>/dev/null
+	_swh_rc=$?
+	pn_umask_leave
+	return "$_swh_rc"
+}
+
 # session_ensure_file — create the session header when the file is missing
 # (new sessions call it immediately; other callers repair a missing file).
 session_ensure_file() {
 	[ -n "${PN_SESSION_FILE:-}" ] || return 0
 	[ -f "$PN_SESSION_FILE" ] && return 0
-	json_esc_str "$PONY_MODEL"; _m=$PN_JSON_ESC
-	json_esc_str "$PONY_PROVIDER"; _p=$PN_JSON_ESC
-	json_esc_str "$PWD"; _c=$PN_JSON_ESC
-	json_esc_str "${PONY_VARIANT:-(none)}"; _v=$PN_JSON_ESC
-	( umask 077 && printf '{"type":"meta","version":1,"model":"%s","provider":"%s","cwd":"%s","created":"%s","title":"","variant":"%s"}\n' \
-		"$_m" "$_p" "$_c" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$_v" > "$PN_SESSION_FILE" ) || \
-		return 1
-	return 0
+	_session_write_header ""
 }
 
 session_new() {
@@ -124,8 +151,7 @@ session_new() {
 	PN_INPUT_META=""
 	PN_INPUT_SIG=""
 	pn_input_state_mirror
-	command -v goal_load >/dev/null 2>&1 && goal_load
-	command -v todos_load >/dev/null 2>&1 && todos_load
+	: > "$PN_TMP/todos.json" 2>/dev/null || :
 	session_pid_register
 	pn_export_pony_env
 	command -v pn_input_init >/dev/null 2>&1 && pn_input_init
@@ -239,13 +265,22 @@ session_set_title() {
 	[ -n "${PN_SESSION_FILE:-}" ] || return 0
 	session_ensure_file || return 0
 	[ -f "$PN_SESSION_FILE" ] || return 0
-	_st_title=$(printf '%s' "$1" | LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" \
-		-f "$PN_AWK/utf8-trunc.awk" -v MAX="${PONY_SESSION_TITLE_MAX:-120}" 2>/dev/null)
-	session_meta_set title "$_st_title" || return 0
+	_st_max="${PONY_SESSION_TITLE_MAX:-120}"
+	if [ "${#1}" -le "$_st_max" ]; then
+		_st_title=$1
+	else
+		_st_title=$(printf '%s' "$1" | LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" \
+			-f "$PN_AWK/utf8-trunc.awk" -v MAX="$_st_max" 2>/dev/null)
+	fi
+	if [ -n "${PN_SESSION_CREATED:-}" ] && [ "${PN_MSG_COUNT:-0}" -eq 0 ]; then
+		_session_write_header "$_st_title" || return 0
+	elif ! session_meta_set title "$_st_title"; then
+		return 0
+	fi
 	PN_SESSION_TITLE_SET=1
 	PONY_TITLE=$_st_title
 	pn_export_pony_env
-	command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
+	pn_state_save_session
 }
 
 # session_rename [TITLE] — change the current session title (even for old
@@ -265,14 +300,14 @@ session_rename() {
 		return 1
 	fi
 	_rs_new=$1
-	if [ -n "$_rs_new" ]; then
+	if [ -n "$_rs_new" ] && [ "${#_rs_new}" -gt "${PONY_SESSION_TITLE_MAX:-120}" ]; then
 		_rs_new=$(printf '%s' "$_rs_new" | LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" \
 			-f "$PN_AWK/utf8-trunc.awk" -v MAX="${PONY_SESSION_TITLE_MAX:-120}" 2>/dev/null)
 	fi
 	session_meta_set title "$_rs_new" || return 1
 	PN_SESSION_TITLE_SET=1
 	_session_title_refresh
-	command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
+	pn_state_save_session
 	return 0
 }
 
@@ -592,13 +627,12 @@ session_resume() {
 	fi
 	tail -n +2 "$PN_SESSION_FILE" > "$PN_TMP/messages.jsonl"
 	compact_reset
+	msg_count_set
 	if [ "$_rs_state_loaded" = 1 ]; then
 		PN_CONTEXT_TOKENS=$_rs_loaded_ctx
 		printf '%s\n' "$PN_CONTEXT_TOKENS" > "$PN_TMP/context_tokens" 2>/dev/null || :
-		msg_count_set
 		[ -z "$_rs_title" ] && _rs_title=${PONY_TITLE:-}
 	else
-		msg_count_set
 		PN_GOAL=$_rs_goal
 		PN_GOAL_STATUS=$_rs_goal_status
 		PN_GOAL_REASON=$_rs_goal_reason
@@ -732,7 +766,7 @@ session_revert() {
 	PN_TOOL_CALLS_TOTAL=0
 	msg_count_set
 	pn_state_status idle
-	command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
+	pn_state_save_session
 	rm -f "${PN_TMP:-}/req.json" 2>/dev/null || :
 	printf 'reverted %s message(s), %s remaining\n' "$_rv_n" "$_rv_keep"
 	return 0
@@ -756,7 +790,7 @@ session_clear() {
 	PN_TOOL_CALLS_TOTAL=0
 	msg_count_set
 	pn_state_status idle
-	command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
+	pn_state_save_session
 }
 
 # session_export [FILE] — export the current session as one JSON object to
@@ -879,12 +913,19 @@ session_send_event() {
 	_sse_base=${_sse_file%.output.jsonl}
 	_sse_in="${_sse_base}.input.jsonl"
 	pn_path_dir "$_sse_in"
-	( umask 077 && mkdir -p "$PN_DIR" ) 2>/dev/null || :
+	if [ ! -d "$PN_DIR" ]; then
+		pn_umask_enter
+		mkdir -p "$PN_DIR" 2>/dev/null || :
+		pn_umask_leave
+	fi
 	if [ ! -f "$_sse_in" ]; then
-		( umask 077 && : > "$_sse_in" ) 2>/dev/null || {
+		pn_umask_enter
+		: > "$_sse_in" 2>/dev/null || {
+			pn_umask_leave
 			pn_warn "send: cannot create input file: $_sse_in"
 			return 1
 		}
+		pn_umask_leave
 	fi
 	printf '%s\n' "$_sse_event" >> "$_sse_in" || {
 		pn_warn "send: cannot write input file: $_sse_in"

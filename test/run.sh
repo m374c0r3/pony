@@ -3956,6 +3956,12 @@ assert_contains_fixed "session state: file created next to session" "$_smeta_sta
 assert_contains_fixed "session state: variant exported" "$_smeta_state" "export PONY_VARIANT='low'"
 assert_contains_fixed "session state: mode exported" "$_smeta_state" "export PONY_MODE='build'"
 assert_contains_fixed "session state: idle status saved" "$_smeta_state" "PN_STATE_STATUS='idle'"
+assert_eq "session state: file mode is 600" "600" "$(stat -c %a "$_smeta_state" 2>/dev/null)"
+if ls "$T/smeta/sessions"/*.state.* >/dev/null 2>&1; then
+	ko "session state: no temp leftovers"
+else
+	ok "session state: no temp leftovers"
+fi
 if grep -q '^export PN_' "$_smeta_state"; then
 	ko "session state: internal variables are not exported"
 else

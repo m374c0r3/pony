@@ -9,8 +9,8 @@ agent_msg_count() {
 }
 
 agent_state_idle() {
-	command -v pn_state_status >/dev/null 2>&1 && pn_state_status idle
-	command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
+	pn_state_status idle
+	pn_state_save_session
 }
 
 agent_state_response() {
@@ -32,16 +32,15 @@ agent_state_response() {
 	else
 		PN_STATE_STATUS=content
 	fi
-	command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
+	pn_state_save_session
 }
 
 agent_user_message() {
 	command -v session_ensure_file >/dev/null 2>&1 && session_ensure_file || :
-	if [ -n "${PN_SESSION_FILE:-}" ]; then
-		agent_msg_count
-		if [ "$PN_MSG_COUNT" -eq 0 ]; then
-			session_set_title "$1"
-		fi
+	if [ -n "${PN_SESSION_FILE:-}" ] && [ -f "$PN_SESSION_FILE" ]; then
+		_am_l2=""
+		{ IFS= read -r _am_l1 || :; IFS= read -r _am_l2 || :; } < "$PN_SESSION_FILE" 2>/dev/null || :
+		[ -n "$_am_l2" ] || session_set_title "$1"
 	fi
 	json_esc_str "$1"
 	_esc=$PN_JSON_ESC
@@ -133,8 +132,8 @@ agent_turn() {
 			PN_LIMIT_REACHED=1
 			break
 		fi
-		command -v pn_state_status >/dev/null 2>&1 && pn_state_status reasoning
-		command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
+		pn_state_status reasoning
+		pn_state_save_session
 		pn_now_ms_set
 		_t0=$PN_NOW_MS
 		llm_stream
@@ -276,7 +275,7 @@ agent_turn() {
 		PN_STATE_REASONING=0
 		PN_STATE_CONTENT=0
 		PN_STATE_TOOL=1
-		command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
+		pn_state_save_session
 
 		if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
 			if [ "${PN_EVENT_KILL:-0}" = 1 ]; then

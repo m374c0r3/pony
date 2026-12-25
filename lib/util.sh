@@ -216,7 +216,7 @@ limit_set_field() {
 			;;
 	esac
 	pn_export_pony_env
-	command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
+	pn_state_save_session
 	return 0
 }
 
@@ -316,6 +316,17 @@ pn_fmt_utc() {
 
 # pn_rand_id — random 6-character id from [a-z0-9], POSIX-safe.
 pn_rand_id() {
+	if [ -r /proc/sys/kernel/random/uuid ]; then
+		_rid=""
+		IFS=- read -r _ru _rb _rc _rd _re _ < /proc/sys/kernel/random/uuid 2>/dev/null || :
+		_rid=${_ru%??}
+		case "$_rid" in
+			[0-9a-z][0-9a-z][0-9a-z][0-9a-z][0-9a-z][0-9a-z])
+				printf '%s' "$_rid"
+				return 0
+				;;
+		esac
+	fi
 	if [ -r /dev/urandom ] && command -v od >/dev/null 2>&1; then
 		_rid=$(od -An -N6 -tu1 /dev/urandom 2>/dev/null | LC_ALL=C awk '
 			BEGIN { ch = "0123456789abcdefghijklmnopqrstuvwxyz" }
@@ -474,6 +485,23 @@ pn_exit_kill() {
 	exit 137
 }
 
+# pn_umask_enter / pn_umask_leave — temporarily set umask 077 without forks.
+pn_umask_enter() {
+	_PN_UMASK_OLD=""
+	if [ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ]; then
+		umask > "$PN_TMP/.umask" 2>/dev/null || :
+		IFS= read -r _PN_UMASK_OLD < "$PN_TMP/.umask" 2>/dev/null || :
+	fi
+	[ -n "$_PN_UMASK_OLD" ] || _PN_UMASK_OLD=$(umask 2>/dev/null)
+	umask 077
+	return 0
+}
+pn_umask_leave() {
+	umask "${_PN_UMASK_OLD:-022}"
+	_PN_UMASK_OLD=""
+	return 0
+}
+
 # pn_state_path_for FILE — set PN_STATE_PATH to the session state file
 # (<id>.state) derived from an output/input session file.
 pn_state_path_for() {
@@ -570,67 +598,48 @@ pn_state_save_session() {
 	case "${PN_MSG_COUNT:-0}" in '' | *[!0-9]*) PN_MSG_COUNT=0 ;; esac
 	_pss_old="${PN_SESSION_FILE%.output.jsonl}.input.jsonl.state"
 	[ -e "$_pss_old" ] && rm -f "$_pss_old" 2>/dev/null || :
-	_pss_umask=""
-	if [ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ]; then
-		umask > "$PN_TMP/.state.umask" 2>/dev/null || :
-		IFS= read -r _pss_umask < "$PN_TMP/.state.umask" 2>/dev/null || :
-	fi
-	umask 077
+	pn_umask_enter
 	{
 			printf '# pony session state v1\n'
-			pn_export_line PONY_SESSION "${PN_SESSION_NAME:-}"
-			pn_var_line PN_SESSION_NAME "${PN_SESSION_NAME:-}"
-			pn_export_line PONY_MODE "${PONY_MODE:-build}"
-			pn_export_line PONY_MODEL "${PONY_MODEL:-}"
-			pn_export_line PONY_MODEL_WIRE "${PN_MODEL_WIRE:-${PONY_MODEL:-}}"
-			pn_export_line PONY_MODEL_CONTEXT "${PN_MODEL_CTX:-${PONY_MODEL_CONTEXT:-0}}"
-			pn_export_line PONY_MODEL_OUTPUT "${PN_MODEL_OUT:-${PONY_MODEL_OUTPUT:-0}}"
-			pn_export_line PONY_PROVIDER "${PONY_PROVIDER:-}"
-			pn_export_line PONY_API_BASE "${PONY_API_BASE:-}"
-			pn_export_line PONY_VARIANT "${PONY_VARIANT:-}"
-			pn_export_line PONY_TITLE "${PONY_TITLE:-}"
-			pn_export_line PONY_COMPACT "${PONY_COMPACT:-auto}"
-			pn_export_line PONY_COMPACT_RESERVE "${PONY_COMPACT_RESERVE:-16384}"
-			pn_export_line PONY_COMPACT_KEEP_TOKENS "${PONY_COMPACT_KEEP_TOKENS:-20000}"
-			pn_export_line PONY_MAX_TOKENS_IN "${PONY_MAX_TOKENS_IN:-off}"
-			pn_export_line PONY_MAX_TOKENS_OUT "${PONY_MAX_TOKENS_OUT:-off}"
-			pn_export_line PONY_MAX_TOOL_CALLS "${PONY_MAX_TOOL_CALLS:-off}"
-			pn_export_line PONY_MAX_ITER "${PONY_MAX_ITER:-off}"
-			pn_export_line PONY_TOOLS_ENABLE "${PONY_TOOLS_ENABLE:-}"
-			pn_export_line PONY_TOOLS_DISABLE "${PONY_TOOLS_DISABLE:-}"
-			pn_var_line PN_STATE_STATUS "${PN_STATE_STATUS:-idle}"
-			pn_var_line PN_STATE_IDLE "${PN_STATE_IDLE:-1}"
-			pn_var_line PN_STATE_REASONING "${PN_STATE_REASONING:-0}"
-			pn_var_line PN_STATE_TOOL "${PN_STATE_TOOL:-0}"
-			pn_var_line PN_STATE_CONTENT "${PN_STATE_CONTENT:-0}"
-			pn_var_line PN_INPUT_OFFSET "${PN_INPUT_OFFSET:-0}"
-			pn_var_line PN_INPUT_META "${PN_INPUT_META:-}"
-			pn_var_line PN_INPUT_SIG "${PN_INPUT_SIG:-}"
-			pn_var_line PN_LAST_IN_TOKENS "${PN_LAST_IN_TOKENS:-0}"
-			pn_var_line PN_LAST_OUT_TOKENS "${PN_LAST_OUT_TOKENS:-0}"
-			pn_var_line PN_ITER "${PN_ITER:-0}"
-			pn_var_line PN_TOOL_CALLS_TOTAL "${PN_TOOL_CALLS_TOTAL:-0}"
-			pn_var_line PN_MSG_COUNT "${PN_MSG_COUNT:-0}"
-			pn_var_line PN_CONTEXT_TOKENS "${PN_CONTEXT_TOKENS:-0}"
-			pn_var_line PN_GOAL "${PN_GOAL:-}"
-			pn_var_line PN_GOAL_STATUS "${PN_GOAL_STATUS:-}"
-			pn_var_line PN_GOAL_ROUNDS "${PN_GOAL_ROUNDS:-0}"
-			pn_var_line PN_GOAL_REASON "${PN_GOAL_REASON:-}"
-			pn_var_line PN_GOAL_NEXT "${PN_GOAL_NEXT:-}"
-			pn_var_line PN_TOOLS_ENABLED "${PN_TOOLS_ENABLED:-}"
-			pn_var_line PN_MODEL_WIRE "${PN_MODEL_WIRE:-}"
-			pn_var_line PN_MODEL_CTX "${PN_MODEL_CTX:-0}"
-			pn_var_line PN_MODEL_OUT "${PN_MODEL_OUT:-0}"
-			pn_var_line PN_MODEL_PROVIDER "${PN_MODEL_PROVIDER:-}"
-			pn_var_line PN_PROVIDER_KIND "${PN_PROVIDER_KIND:-}"
-			pn_var_line PN_RT_MODE_SET "${PN_RT_MODE_SET:-}"
-			pn_var_line PN_RT_MODEL_SET "${PN_RT_MODEL_SET:-}"
-			pn_var_line PN_RT_PROVIDER_SET "${PN_RT_PROVIDER_SET:-}"
-			pn_var_line PN_RT_VARIANT_SET "${PN_RT_VARIANT_SET:-}"
-			pn_var_line PN_RT_LIMIT_SET "${PN_RT_LIMIT_SET:-}"
-			pn_var_line PN_RT_TOOL_CALLS_SET "${PN_RT_TOOL_CALLS_SET:-}"
-			pn_var_line PN_RT_TOKENS_IN_SET "${PN_RT_TOKENS_IN_SET:-}"
-			pn_var_line PN_RT_TOKENS_OUT_SET "${PN_RT_TOKENS_OUT_SET:-}"
+			for _pss_n in PONY_SESSION PONY_MODE PONY_MODEL PONY_MODEL_WIRE \
+				PONY_MODEL_CONTEXT PONY_MODEL_OUTPUT PONY_PROVIDER PONY_API_BASE PONY_VARIANT \
+				PONY_TITLE PONY_COMPACT PONY_COMPACT_RESERVE PONY_COMPACT_KEEP_TOKENS \
+				PONY_MAX_TOKENS_IN PONY_MAX_TOKENS_OUT PONY_MAX_TOOL_CALLS PONY_MAX_ITER \
+				PONY_TOOLS_ENABLE PONY_TOOLS_DISABLE; do
+				eval "_pss_v=\${$_pss_n-}"
+				case "$_pss_n:$_pss_v" in
+					PONY_SESSION:) _pss_v=${PN_SESSION_NAME:-} ;;
+					PONY_MODE:) _pss_v=build ;;
+					PONY_MODEL_WIRE:) _pss_v=${PN_MODEL_WIRE:-${PONY_MODEL:-}} ;;
+					PONY_MODEL_CONTEXT:) _pss_v=${PN_MODEL_CTX:-${PONY_MODEL_CONTEXT:-0}} ;;
+					PONY_MODEL_OUTPUT:) _pss_v=${PN_MODEL_OUT:-${PONY_MODEL_OUTPUT:-0}} ;;
+					PONY_COMPACT:) _pss_v=auto ;;
+					PONY_COMPACT_RESERVE:) _pss_v=16384 ;;
+					PONY_COMPACT_KEEP_TOKENS:) _pss_v=20000 ;;
+					PONY_MAX_TOKENS_IN: | PONY_MAX_TOKENS_OUT: | PONY_MAX_TOOL_CALLS: | PONY_MAX_ITER:) _pss_v=off ;;
+				esac
+				pn_export_line "$_pss_n" "$_pss_v"
+			done
+			for _pss_n in PN_SESSION_NAME PN_STATE_STATUS PN_STATE_IDLE PN_STATE_REASONING \
+				PN_STATE_TOOL PN_STATE_CONTENT PN_INPUT_OFFSET PN_INPUT_META PN_INPUT_SIG \
+				PN_LAST_IN_TOKENS PN_LAST_OUT_TOKENS PN_ITER PN_TOOL_CALLS_TOTAL PN_MSG_COUNT \
+				PN_CONTEXT_TOKENS PN_GOAL PN_GOAL_STATUS PN_GOAL_ROUNDS PN_GOAL_REASON \
+				PN_GOAL_NEXT PN_TOOLS_ENABLED PN_MODEL_WIRE PN_MODEL_CTX PN_MODEL_OUT \
+				PN_MODEL_PROVIDER PN_PROVIDER_KIND PN_RT_MODE_SET PN_RT_MODEL_SET \
+				PN_RT_PROVIDER_SET PN_RT_VARIANT_SET PN_RT_LIMIT_SET PN_RT_TOOL_CALLS_SET \
+				PN_RT_TOKENS_IN_SET PN_RT_TOKENS_OUT_SET; do
+				eval "_pss_v=\${$_pss_n-}"
+				case "$_pss_n" in
+					PN_SESSION_NAME) _pss_v=${PN_SESSION_NAME:-} ;;
+					PN_STATE_STATUS) _pss_v=${PN_STATE_STATUS:-idle} ;;
+					PN_STATE_IDLE) _pss_v=${PN_STATE_IDLE:-1} ;;
+					PN_STATE_REASONING | PN_STATE_TOOL | PN_STATE_CONTENT) _pss_v=${_pss_v:-0} ;;
+					PN_INPUT_OFFSET | PN_LAST_IN_TOKENS | PN_LAST_OUT_TOKENS | PN_ITER | \
+					PN_TOOL_CALLS_TOTAL | PN_MSG_COUNT | PN_CONTEXT_TOKENS | PN_GOAL_ROUNDS | \
+					PN_MODEL_CTX | PN_MODEL_OUT) _pss_v=${_pss_v:-0} ;;
+				esac
+				pn_var_line "$_pss_n" "$_pss_v"
+			done
 			if [ -n "${PN_TMP:-}" ] && [ -f "$PN_TMP/global_names" ]; then
 				while IFS= read -r _pss_gn; do
 					case "$_pss_gn" in '' | PONY_API_KEY) continue ;; PONY_*) ;; *) continue ;; esac
@@ -641,7 +650,7 @@ pn_state_save_session() {
 				done < "$PN_TMP/global_names"
 			fi
 	} > "$_pss_file" 2>/dev/null || :
-	umask "${_pss_umask:-022}"
+	pn_umask_leave
 	return 0
 }
 
@@ -685,9 +694,15 @@ pn_input_init() {
 	_pii_f=${PONY_INPUT_FILE:-}
 	[ -n "$_pii_f" ] || return 0
 	pn_path_dir "$_pii_f"
-	( umask 077 && mkdir -p "$PN_DIR" ) 2>/dev/null || :
+	if [ ! -d "$PN_DIR" ]; then
+		pn_umask_enter
+		mkdir -p "$PN_DIR" 2>/dev/null || :
+		pn_umask_leave
+	fi
 	if [ ! -f "$_pii_f" ]; then
-		( umask 077 && : > "$_pii_f" ) 2>/dev/null || :
+		pn_umask_enter
+		: > "$_pii_f" 2>/dev/null || :
+		pn_umask_leave
 	fi
 	pn_input_state_load "$_pii_f"
 	return 0

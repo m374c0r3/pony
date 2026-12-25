@@ -10,33 +10,12 @@ llm_kind() {
 	printf '%s' "${PN_PROVIDER_KIND:-${PONY_PROVIDER:-openai}}"
 }
 
-llm_flavor() {
-	case "$(llm_kind)" in
-		anthropic) printf 'anthropic' ;;
-		*)         printf 'openai' ;;
-	esac
-}
-
-llm_parser() {
-	case "$(llm_kind)" in
-		anthropic) printf '%s' "$PN_AWK/sse-anthropic.awk" ;;
-		*)         printf '%s' "$PN_AWK/sse-openai.awk" ;;
-	esac
-}
-
 llm_url() {
 	case "$(llm_kind)" in
 		anthropic)
 			printf '%s/messages' "${PONY_API_BASE:-https://api.anthropic.com}" ;;
 		*)
 			printf '%s/chat/completions' "${PONY_API_BASE:-https://api.openai.com/v1}" ;;
-	esac
-}
-
-llm_key() {
-	case "$(llm_kind)" in
-		anthropic) printf '%s' "${PONY_API_KEY:-${ANTHROPIC_API_KEY:-}}" ;;
-		*)         printf '%s' "${PONY_API_KEY:-${OPENAI_API_KEY:-}}" ;;
 	esac
 }
 

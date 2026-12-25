@@ -412,7 +412,7 @@ config_reload() {
 	fi
 	pn_export_pony_env
 	command -v pn_input_init >/dev/null 2>&1 && pn_input_init
-	[ -n "${PN_SESSION_FILE:-}" ] && command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
+	[ -n "${PN_SESSION_FILE:-}" ] && pn_state_save_session
 	return 0
 }
 

@@ -4171,6 +4171,19 @@ assert_contains_fixed "state counters: steps saved" "$_stcstate" "PN_ITER='1'"
 assert_contains_fixed "state counters: message count saved" "$_stcstate" "PN_MSG_COUNT='2'"
 assert_contains_fixed "state counters: context tokens saved" "$_stcstate" "PN_CONTEXT_TOKENS='49'"
 assert_contains_fixed "state counters: idle phase saved" "$_stcstate" "PN_STATE_IDLE='1'"
+_stcid=${_stcsess##*/}
+_stcid=${_stcid%.output.jsonl}
+(
+	cd "$T/stcount/proj" || exit 1
+	PONY_HOME="$T/stcount/conf" PONY_DATA_DIR="$T/stcount/data" \
+		PONY_SESSIONS_DIR="$T/stcount/sessions" TMPDIR="$T/stcount/tmp" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -s "$_stcid" --mock-dir "$T/stcount/mock" -p "second" > "$T/stcount/out2.txt" 2>&1
+)
+_stcsess2="${_stcsess%.output.jsonl}"
+assert_contains_fixed "state totals: iterations accumulate across restart" "$_stcstate" "PN_TOTAL_ITER='2'"
+assert_contains_fixed "state totals: input tokens accumulate across restart" "$_stcstate" "PN_TOTAL_IN_TOKENS='84'"
+assert_contains_fixed "state totals: output tokens accumulate across restart" "$_stcstate" "PN_TOTAL_OUT_TOKENS='14'"
+assert_contains_fixed "state totals: displayed in stats" "$T/stcount/out2.txt" "[total] iter 2 | calls 0 | in 84 | out 14"
 
 # ---------------------------------------------------------------------------
 section "e2e: stream completes on [DONE] without waiting for EOF"
@@ -4379,6 +4392,9 @@ else
 	ok "limit: third LLM iteration not called"
 fi
 _limsess=$(ls "$T"/lim/data/sessions/*.output.jsonl 2>/dev/null | head -1)
+_limstate="${_limsess%.output.jsonl}.state"
+assert_contains_fixed "limit: total iterations recorded in state" "$_limstate" "PN_TOTAL_ITER='2'"
+assert_contains_fixed "limit: total tool calls recorded in state" "$_limstate" "PN_TOTAL_TOOL_CALLS='2'"
 _limt1=$(grep -c '"tool_call_id":"lc1"' "$_limsess" 2>/dev/null)
 _limt2=$(grep -c '"tool_call_id":"lc2"' "$_limsess" 2>/dev/null)
 _limt3=$(grep -c '"tool_call_id":"lc3"' "$_limsess" 2>/dev/null)

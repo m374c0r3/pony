@@ -105,6 +105,9 @@ tui_turn_stats() { # MS ITER
 		"${PN_TOOL_CALLS_TOTAL:-0}" "$_ts_tc" \
 		"${PN_LAST_IN_TOKENS:-0}" "$_ts_in" \
 		"${PN_LAST_OUT_TOKENS:-0}" "$_ts_out" "$PN_C_RESET"
+	printf '%s[total] iter %s | calls %s | in %s | out %s%s\n' \
+		"$_stats_color" "${PN_TOTAL_ITER:-0}" "${PN_TOTAL_TOOL_CALLS:-0}" \
+		"${PN_TOTAL_IN_TOKENS:-0}" "${PN_TOTAL_OUT_TOKENS:-0}" "$PN_C_RESET"
 }
 
 tui_btw_stats() {

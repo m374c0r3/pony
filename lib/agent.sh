@@ -103,6 +103,7 @@ agent_turn() {
 
 	while :; do
 		PN_ITER=$((PN_ITER + 1))
+		PN_TOTAL_ITER=$((PN_TOTAL_ITER + 1))
 		pn_debug "iter $PN_ITER"
 
 		bg_collect || :
@@ -146,6 +147,7 @@ agent_turn() {
 			fi
 			tui_note "configuration reloaded"
 			PN_ITER=$((PN_ITER - 1))
+			PN_TOTAL_ITER=$((PN_TOTAL_ITER - 1))
 			continue
 		fi
 
@@ -225,6 +227,10 @@ agent_turn() {
 			pn_file_size "$PN_TMP/toolcalls.jsonl"; _tc_sz=$PN_SIZE
 			PN_LAST_OUT_TOKENS=$(((_out_sz + _tc_sz + 3) / 4))
 		fi
+		case "${PN_LAST_IN_TOKENS:-0}" in '' | *[!0-9]*) PN_LAST_IN_TOKENS=0 ;; esac
+		case "${PN_LAST_OUT_TOKENS:-0}" in '' | *[!0-9]*) PN_LAST_OUT_TOKENS=0 ;; esac
+		PN_TOTAL_IN_TOKENS=$(( ${PN_TOTAL_IN_TOKENS:-0} + PN_LAST_IN_TOKENS ))
+		PN_TOTAL_OUT_TOKENS=$(( ${PN_TOTAL_OUT_TOKENS:-0} + PN_LAST_OUT_TOKENS ))
 		if [ "$_lim_in" -gt 0 ] && [ -n "$_pt" ] && [ "$_pt" -ge "$_lim_in" ]; then
 			PN_MAX_TOKENS_IN_REACHED=1
 		fi
@@ -265,6 +271,7 @@ agent_turn() {
 
 		agent_run_tools "$_nt"
 		PN_TOOL_CALLS_TOTAL=$((PN_TOOL_CALLS_TOTAL + _nt))
+		PN_TOTAL_TOOL_CALLS=$(( ${PN_TOTAL_TOOL_CALLS:-0} + _nt ))
 		PN_STATE_IDLE=0
 		PN_STATE_STATUS=tool
 		PN_STATE_REASONING=0

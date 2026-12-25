@@ -200,8 +200,7 @@ media_resize_image() {
 }
 
 media_attach_add() {
-	# KIND is accepted for backwards compatibility; the type is always
-	# detected from the file content/name (no subtype/size/dimension checks).
+	# KIND ($1) is optional; type is always detected from content/name.
 	_maa_path=${2:-}
 	_maa_out=${3:-${PN_TMP:-/tmp}/attachments.jsonl}
 	if [ -z "$_maa_path" ]; then

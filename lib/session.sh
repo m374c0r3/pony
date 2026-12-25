@@ -684,7 +684,7 @@ session_delete() {
 		done
 	fi
 	_sd_exp="${PONY_DATA_DIR:-${PONY_HOME:-}}/exports/${_sd_name}.json"
-	rm -f "$_sd_file" "$_sd_file.pid" "$_sd_in" "$_sd_state" "${_sd_in}.state" "$_sd_exp" || {
+	rm -f "$_sd_file" "$_sd_file.pid" "$_sd_in" "$_sd_state" "$_sd_exp" || {
 		pn_warn "delete: cannot remove session: $_sd_name"
 		return 1
 	}

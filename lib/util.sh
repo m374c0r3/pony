@@ -273,15 +273,6 @@ pn_vars_show() {
 	pn_export_line "$_pvs_name" "$_pvs_val"
 }
 
-limits_show() {
-	limit_value_show_set "${PONY_MAX_TOKENS_IN:-off}"; _ls_in=$PN_LIMIT_SHOW
-	limit_value_show_set "${PONY_MAX_TOKENS_OUT:-off}"; _ls_out=$PN_LIMIT_SHOW
-	limit_value_show_set "${PONY_MAX_TOOL_CALLS:-off}"; _ls_tc=$PN_LIMIT_SHOW
-	limit_value_show_set "${PONY_MAX_ITER:-off}"; _ls_it=$PN_LIMIT_SHOW
-	printf 'max-tokens-in: %s\nmax-tokens-out: %s\nmax-tool-calls: %s\nmax-iter: %s\n' \
-		"$_ls_in" "$_ls_out" "$_ls_tc" "$_ls_it"
-}
-
 limits_show_env() {
 	limit_value_show_set "${PONY_MAX_TOKENS_IN:-off}"; pn_export_line PONY_MAX_TOKENS_IN "$PN_LIMIT_SHOW"
 	limit_value_show_set "${PONY_MAX_TOKENS_OUT:-off}"; pn_export_line PONY_MAX_TOKENS_OUT "$PN_LIMIT_SHOW"
@@ -564,9 +555,6 @@ pn_input_state_save() {
 	PN_INPUT_META=${3:-}
 	PN_INPUT_SIG=${4:-}
 	pn_input_state_mirror
-	if [ -e "${_piss_f}.state" ]; then
-		rm -f "${_piss_f}.state" 2>/dev/null || :
-	fi
 	if [ -n "${PN_SESSION_FILE:-}" ]; then
 		pn_state_save_session
 	fi
@@ -653,8 +641,6 @@ pn_state_save_session() {
 	pn_state_path_for "$PN_SESSION_FILE"
 	_pss_file=$PN_STATE_PATH
 	[ -n "$_pss_file" ] || return 0
-	_pss_old="${PN_SESSION_FILE%.output.jsonl}.input.jsonl.state"
-	[ -e "$_pss_old" ] && rm -f "$_pss_old" 2>/dev/null || :
 	pn_umask_enter
 	pn_state_emit > "$_pss_file" 2>/dev/null || :
 	pn_umask_leave

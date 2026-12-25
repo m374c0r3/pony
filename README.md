@@ -17,9 +17,9 @@ runtime.
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.63.6, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.63.7, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.63.6 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.63.7 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
 | CLI startup median | **2.8 ms** | 128.7 ms | 52.5 ms |
 | CLI startup RSS | **1.4 MB** | 101.6 MB | 91.4 MB |

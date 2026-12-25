@@ -639,9 +639,8 @@ tui_cmd_session() {
 tui_cmd_delete() {
 	_tcd_line=$1
 	case "$_tcd_line" in
-		/delete\ *) _tcd_id=${_tcd_line#/delete }; _tcd_cmd=/delete ;;
-		/rm\ *)     _tcd_id=${_tcd_line#/rm }; _tcd_cmd=/rm ;;
-		*)           _tcd_id=""; _tcd_cmd=${_tcd_line%% *} ;;
+		/rm\ *) _tcd_id=${_tcd_line#/rm }; _tcd_cmd=/rm ;;
+		*)       _tcd_id=""; _tcd_cmd=${_tcd_line%% *} ;;
 	esac
 	if [ -z "$_tcd_id" ]; then
 		printf '%susage: %s <id|index|latest>%s\n' "$PN_C_DIM" "$_tcd_cmd" "$PN_C_RESET"
@@ -751,7 +750,7 @@ tui_cmd_attach() {
 	fi
 }
 
-# tui_cmd_send LINE — /send <session_id/index> <event_json>: append to session input.
+# tui_cmd_send LINE — /send <id> <event_json>: append to session input.
 tui_cmd_send() {
 	_tcs_line=$1
 	case "$_tcs_line" in
@@ -766,7 +765,7 @@ tui_cmd_send() {
 		case "$_tcs_ev" in ' '*) _tcs_ev=${_tcs_ev#?} ;; *) break ;; esac
 	done
 	if [ -z "$_tcs_sid" ] || [ -z "$_tcs_ev" ]; then
-		pn_warn "usage: /send <session_id/index> <event_json>"
+		pn_warn "usage: /send <id> <event_json>"
 		return 1
 	fi
 	if [ "$_tcs_ev" = "-" ]; then
@@ -843,7 +842,7 @@ tui_dispatch_line() {
 			session_clear
 			printf '%scleared%s\n' "$PN_C_DIM" "$PN_C_RESET"
 			;;
-		/delete | /delete\ * | /rm | /rm\ *)
+		/rm | /rm\ *)
 			tui_cmd_delete "$_tdl_line"
 			_tdl_drc=$?
 			[ "$_tdl_drc" -eq 9 ] && return 9
@@ -1000,7 +999,6 @@ tui_help() {
     /build            build mode (all tools enabled)
     /clear            clear history (session stays)
     /compact          compact history into a summary (manual)
-    /delete, /rm <id|index|latest>  delete a session (current session exits)
     /editor [text]    edit text in \$VISUAL/\$EDITOR and send it
     /exit, /quit      exit
     /export [file]    export the session to a JSON file
@@ -1023,6 +1021,7 @@ tui_help() {
     /reload           reload configs and plugins (runtime selections preserved)
     /rename [title]   rename the session (without argument: auto title)
     /revert [N]       remove the last N messages (default 1)
+    /rm <id|index|latest>  delete a session (current session exits)
     /send <session> <event_json>  append JSONL event to session input
     /session [id|N|latest]  switch to a session
     /sessions         full list of all sessions (alias /lsa)

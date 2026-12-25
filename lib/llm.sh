@@ -308,10 +308,6 @@ llm_build_request() {
 		pn_limit_num_set "${PONY_MAX_TOKENS_OUT:-off}"
 		if [ "$PN_LIMIT_NUM" -gt 0 ]; then _req_max=$PN_LIMIT_NUM; _req_force=1; fi
 	fi
-	if [ "$_req_force" = 0 ]; then
-		pn_limit_num_set "${PONY_MAX_TOKENS:-off}"
-		if [ "$PN_LIMIT_NUM" -gt 0 ]; then _req_max=$PN_LIMIT_NUM; _req_force=1; fi
-	fi
 	if [ "$_req_force" = 0 ] && [ "$_req_flavor" = anthropic ]; then
 		_req_max=8192
 	fi

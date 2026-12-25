@@ -1581,11 +1581,11 @@ tool_pony() {
 			pn_report_switch
 			;;
 		send)
-			if [ -z "$_val" ]; then printf 'pony: usage: /send <session_id/index> <event_json>\n'; return 1; fi
+			if [ -z "$_val" ]; then printf 'pony: usage: /send <id> <event_json>\n'; return 1; fi
 			_pc_sid=${_val%% *}
 			_pc_ev=${_val#* }
 			if [ "$_pc_ev" = "$_val" ] || [ -z "$_pc_ev" ]; then
-				printf 'pony: usage: /send <session_id/index> <event_json>\n'
+				printf 'pony: usage: /send <id> <event_json>\n'
 				return 1
 			fi
 			if ! session_send_event "$_pc_sid" "$_pc_ev"; then

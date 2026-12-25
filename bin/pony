@@ -29,7 +29,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.63.4"
+PN_VERSION="0.63.5"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -94,7 +94,7 @@ usage() {
 pony $PN_VERSION — POSIX shell general-purpose agent harness
 
 usage: pony [options]
-       pony --send <session_id/index> [event_json]
+       pony --send <id> [event_json]
 
 options:
   --api-base <url>                  override provider API base URL (e.g. http://127.0.0.1:8080/v1)
@@ -102,7 +102,6 @@ options:
   -b, --btw <question>              side question using session context, not saved
   --clean                           remove runtime files in $PONY_HOME (sessions, bg, exports, cache, history), then exit
   -c, --conf <file>                 extra config file, sourced after the main configs
-  --delete-session <id>             delete a session (id/index/latest) and exit
   --directory <dir>                 directory stored as meta.cwd by --import (default: cwd)
   -e, --exec <cmd>                  run a shell command and exit (no session created)
   --export [id]                     export session as JSON to stdout (default: latest)
@@ -121,7 +120,6 @@ options:
   --list-skills                     list discovered skills and exit
   --list-variants                   list variants of the current model and exit
   --max-iter, --limit <n>           max tool-loop iterations per turn (0/off = unlimited)
-  --max-tokens <n>                  alias for --max-tokens-out
   --max-tokens-in <n>               max input tokens per request (0/off = unlimited)
   --max-tokens-out <n>              max generated output tokens per request (0/off = unlimited)
   --max-tool-calls <n>              max tool calls per turn (0/off = unlimited)
@@ -135,11 +133,12 @@ options:
   --purge                           remove $PONY_HOME completely (pre---init state), then exit
   -q, --quiet                       only final assistant output (no stream/tools/notes/color)
   --raw                             print raw provider response stream verbatim (non-interactive)
+  --rm <id>                         delete a session (id/index/latest) and exit
   --sanitize                        with --export: redact title and cwd
-  --send <session_id/index> [event_json]
+  --send <id> [event_json]
                                     append JSONL event to session input file (stdin if omitted or '-')
   -s, --session <id/index/latest>   resume session (use with -p to continue)
-  --title <session_id/index/latest> <title>
+  --title <id> <title>
                                     set a session title ("" = auto title)
   --variant <name>                  select a model variant (or -m MODEL#VARIANT)
   --version                         print version and exit
@@ -176,7 +175,6 @@ PN_CLI_API_BASE=""
 PN_CLI_API_KEY=""
 PN_CLI_MAX_ITER=""
 PN_CLI_MAX_TOOL_CALLS=""
-PN_CLI_MAX_TOKENS=""
 PN_CLI_MAX_TOKENS_IN=""
 PN_CLI_MAX_TOKENS_OUT=""
 PN_CLI_GOAL_MAX_ROUNDS=""
@@ -207,8 +205,8 @@ PN_SEND_SESSION=""
 PN_SEND_EVENT=""
 PN_SEND_STDIN=""
 PN_FOLLOW_SET=""
-PN_DELETE_SET=""
-PN_DELETE_ARG=""
+PN_RM_SET=""
+PN_RM_ARG=""
 PN_PURGE=""
 PN_CLEAN=""
 PN_INSTALL=""
@@ -265,7 +263,6 @@ while [ $# -gt 0 ]; do
 		;;
 	--max-iter | --limit) _need_arg "$_case" "$#"; PN_CLI_MAX_ITER=$1; shift ;;
 	--max-tool-calls) _need_arg "$_case" "$#"; PN_CLI_MAX_TOOL_CALLS=$1; shift ;;
-	--max-tokens) _need_arg "$_case" "$#"; PN_CLI_MAX_TOKENS=$1; shift ;;
 	--max-tokens-in) _need_arg "$_case" "$#"; PN_CLI_MAX_TOKENS_IN=$1; shift ;;
 	--max-tokens-out) _need_arg "$_case" "$#"; PN_CLI_MAX_TOKENS_OUT=$1; shift ;;
 	--mode)          _need_arg "$_case" "$#"; PN_CLI_MODE=$1; shift ;;
@@ -279,10 +276,10 @@ while [ $# -gt 0 ]; do
 		PN_TITLE_ARG=$2
 		shift 2
 		;;
-	--delete-session | --rm-session | --delete)
+	--rm)
 		_need_arg "$_case" "$#"
-		PN_DELETE_SET=1
-		PN_DELETE_ARG=$1
+		PN_RM_SET=1
+		PN_RM_ARG=$1
 		shift
 		;;
 	-g | --goal)     _need_arg "$_case" "$#"; PN_GOAL_ARG=$1; shift ;;
@@ -633,8 +630,8 @@ if [ -n "${PN_EXPORT_SET:-}" ]; then
 	exit $?
 fi
 
-if [ -n "${PN_DELETE_SET:-}" ]; then
-	_del_name=$(session_delete "$PN_DELETE_ARG") || exit 1
+if [ -n "${PN_RM_SET:-}" ]; then
+	_del_name=$(session_delete "$PN_RM_ARG") || exit 1
 	printf 'deleted session: %s\n' "$_del_name"
 	exit 0
 fi

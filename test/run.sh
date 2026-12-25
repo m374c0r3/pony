@@ -418,7 +418,6 @@ tui_dispatch_line /sessions > "$T/unit-tmp/disp-sessions.out" 2>&1
 tui_dispatch_line "/session abc123" > "$T/unit-tmp/disp-session.out" 2>&1
 session_delete() { printf 'DEL:%s\n' "\$1"; }
 tui_dispatch_line "/rm abc123" > "$T/unit-tmp/disp-rm.out" 2>&1
-tui_dispatch_line "/delete abc123" > "$T/unit-tmp/disp-del.out" 2>&1
 tui_dispatch_line "/rm" > "$T/unit-tmp/disp-rm-usage.out" 2>&1
 printf 'USAGE_RC=%s\n' "\$?" >> "$T/unit-tmp/disp-rm-usage.out"
 session_delete() { printf 'abc123'; }
@@ -528,7 +527,6 @@ assert_contains_fixed "/sessions aliases full list" "$T/unit-tmp/disp-sessions.o
 assert_contains_fixed "/session switches to requested session" "$T/unit-tmp/disp-session.out" "SWITCH:abc123"
 assert_contains_fixed "/session prints recent session history" "$T/unit-tmp/disp-session.out" "RECENT_HISTORY"
 assert_contains_fixed "/rm deletes a session" "$T/unit-tmp/disp-rm.out" "deleted: DEL:abc123"
-assert_contains_fixed "/delete deletes a session" "$T/unit-tmp/disp-del.out" "deleted: DEL:abc123"
 assert_contains_fixed "/rm usage: non-interactive usage" "$T/unit-tmp/disp-rm-usage.out" "usage: /rm <id|index|latest>"
 if grep -q 'DEL:' "$T/unit-tmp/disp-rm-usage.out"; then
 	ko "/rm without argument does not list/prompt"
@@ -564,6 +562,11 @@ if grep -q '/rm <id|index|latest>' "$T/unit-tmp/help.out"; then
 	ok "help: /rm usage documented"
 else
 	ko "help: /rm usage documented"
+fi
+if grep -q '/delete' "$T/unit-tmp/help.out"; then
+	ko "help: /delete command removed"
+else
+	ok "help: /delete command removed"
 fi
 if grep -q '/goal \[pause|resume|clear|N\]' "$T/unit-tmp/help.out"; then
 	ok "help: /goal rounds parameter documented"
@@ -3404,7 +3407,7 @@ assert_contains_fixed "variant: unknown variant rejected with -q resume" "$T/vt/
 rm -rf "${T:?}"/vt/tmp/pony.*
 
 # ---------------------------------------------------------------------------
-section "e2e: session deletion (--delete-session, /delete, /rm)"
+section "e2e: session deletion (--rm, /rm)"
 
 mkdir -p "$T/del/conf" "$T/del/data/sessions" "$T/del/proj"
 cat > "$T/del/conf/pony.conf" <<'EOF'
@@ -3441,7 +3444,7 @@ del_run() {
 			$PN_SH "$PN_TEST_SRC/bin/pony" "$@"
 	)
 }
-del_run --delete-session bbb222 > "$T/del/out1.txt" 2>&1
+del_run --rm bbb222 > "$T/del/out1.txt" 2>&1
 assert_eq "delete: exit 0" "0" "$?"
 assert_contains_fixed "delete: reports deleted session" "$T/del/out1.txt" "deleted session: bbb222"
 if [ ! -e "$T/del/data/sessions/bbb222.output.jsonl" ]; then
@@ -3470,17 +3473,17 @@ if [ -f "$T/del/data/sessions/aaa111.output.jsonl" ] && [ -f "$T/del/data/sessio
 else
 	ko "delete: other sessions kept"
 fi
-del_run --delete-session 1 > "$T/del/out2.txt" 2>&1
+del_run --rm 1 > "$T/del/out2.txt" 2>&1
 assert_contains_fixed "delete: index selects newest session" "$T/del/out2.txt" "deleted session: ccc333"
-del_run --delete-session aaa111 > "$T/del/out3.txt" 2>&1
+del_run --rm aaa111 > "$T/del/out3.txt" 2>&1
 assert_contains_fixed "delete: exact id works" "$T/del/out3.txt" "deleted session: aaa111"
-del_run --delete-session aaa > "$T/del/out3b.txt" 2>&1
+del_run --rm aaa > "$T/del/out3b.txt" 2>&1
 if [ "$?" -ne 0 ] && grep -q 'session not found: aaa' "$T/del/out3b.txt"; then
 	ok "delete: prefix rejected (exact id only)"
 else
 	ko "delete: prefix rejected (exact id only)"
 fi
-del_run --delete-session nope > "$T/del/out4.txt" 2>&1
+del_run --rm nope > "$T/del/out4.txt" 2>&1
 if [ "$?" -ne 0 ] && grep -q 'session not found: nope' "$T/del/out4.txt"; then
 	ok "delete: missing session fails cleanly"
 else
@@ -3489,7 +3492,7 @@ fi
 printf '%s\n' \
 	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/del/proj"'","created":"2026-01-04T00:00:00Z","title":"latest"}' \
 	'{"role":"user","content":"hi"}' > "$T/del/data/sessions/ddd444.output.jsonl"
-del_run --delete-session latest > "$T/del/out5.txt" 2>&1
+del_run --rm latest > "$T/del/out5.txt" 2>&1
 assert_contains_fixed "delete: latest works" "$T/del/out5.txt" "deleted session: ddd444"
 # deleting the active session must not silently create a replacement session
 printf '%s\n' \
@@ -3524,8 +3527,8 @@ _cli_bin="$PN_TEST_SRC/bin/pony"
 _cli_bad=0
 for _opt in -m --model --provider --api-base -k --key -s --session \
 	-p --prompt \
-	-c --conf --mock-dir --max-iter --limit --max-tool-calls --max-tokens --max-tokens-in --max-tokens-out --mode --goal -g --goal-max-rounds -b --btw \
-	--directory --delete-session --rm-session --delete --import --variant \
+	-c --conf --mock-dir --max-iter --limit --max-tool-calls --max-tokens-in --max-tokens-out --mode --goal -g --goal-max-rounds -b --btw \
+	--directory --rm --import --variant \
 	-e --exec --send -a --attach; do
 	_out=$(PONY_HOME="$T/confhome" $PN_SH "$_cli_bin" "$_opt" 2>&1)
 	_rc=$?
@@ -3542,11 +3545,26 @@ if [ "$_gmrc" -eq 2 ] && printf '%s' "$_out" | grep -q 'invalid --goal-max-round
 else
 	ko "cli: --goal-max-rounds rejects invalid value (rc=$_gmrc, out=$_out)"
 fi
-_out=$(PONY_HOME="$T/confhome" $PN_SH "$_cli_bin" --delete-session 2>&1)
+_out=$(PONY_HOME="$T/confhome" $PN_SH "$_cli_bin" --rm 2>&1)
 if printf '%s' "$_out" | grep -q 'shift'; then
-	ko "cli: --delete-session without id does not crash on shift"
+	ko "cli: --rm without id does not crash on shift"
 else
-	ok "cli: --delete-session without id does not crash on shift"
+	ok "cli: --rm without id does not crash on shift"
+fi
+_cli_legacy_bad=0
+for _old in --max-tokens --delete-session --rm-session --delete; do
+	_out=$(PONY_HOME="$T/confhome" $PN_SH "$_cli_bin" "$_old" 2>&1)
+	_rc=$?
+	if [ "$_rc" -ne 2 ] || ! printf '%s' "$_out" | grep -q "unknown option: $_old"; then
+		_cli_legacy_bad=1
+		ko "cli: legacy option removed: $_old (rc=$_rc, out=$_out)"
+	fi
+done
+[ "$_cli_legacy_bad" = 0 ] && ok "cli: legacy aliases rejected"
+if PONY_HOME="$T/confhome" $PN_SH "$_cli_bin" --help 2>&1 | grep -qE -- '--max-tokens |--delete-session|/delete'; then
+	ko "cli: help removes legacy aliases"
+else
+	ok "cli: help removes legacy aliases"
 fi
 for _targs in "" "abc123"; do
 		_out=$(PONY_HOME="$T/confhome" $PN_SH "$_cli_bin" --title $_targs 2>&1)
@@ -4412,7 +4430,6 @@ PONY_COLOR="never"
 PONY_SKILLS="off"
 PONY_MAX_ITER="off"
 PONY_MAX_TOOL_CALLS="off"
-PONY_MAX_TOKENS="off"
 EOF
 cat > "$T/toklim/mock/001.sse" <<'SSE'
 data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"CAP"},"finish_reason":null}]}

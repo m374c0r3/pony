@@ -190,7 +190,7 @@ limit_set_field() {
 		max-iter | max_iter | iter | iterations) _lf_kind=max_iter ;;
 		max-tool-calls | max_tool_calls | tool-calls | tools | calls) _lf_kind=max_tool_calls ;;
 		max-tokens-in | max_tokens_in | tokens-in) _lf_kind=max_tokens_in ;;
-		max-tokens-out | max_tokens_out | tokens-out | max-tokens) _lf_kind=max_tokens_out ;;
+		max-tokens-out | max_tokens_out | tokens-out) _lf_kind=max_tokens_out ;;
 		*) pn_warn "limit: unknown field: $_lf_field (expected max-tokens-in, max-tokens-out, max-tool-calls or max-iter)"; return 1 ;;
 	esac
 	case "$_lf_val" in

@@ -7,7 +7,6 @@ COMPACT_SUMMARY_PREFIX='The conversation history before this point was compacted
 COMPACT_SUMMARY_SUFFIX='
 </summary>'
 
-# compact_output_allowed — true unless quiet/raw mode suppresses UI notes.
 compact_output_allowed() {
 	if command -v pn_is_quiet >/dev/null 2>&1 && pn_is_quiet; then return 1; fi
 	if command -v pn_is_raw >/dev/null 2>&1 && pn_is_raw; then return 1; fi
@@ -34,7 +33,6 @@ compact_record_usage() {
 	printf '%s\n' "$PN_CONTEXT_TOKENS" > "$PN_TMP/context_tokens"
 }
 
-# compact_estimate_file FILE — chars/4 token estimate for a messages JSONL.
 compact_estimate_file() {
 	LC_ALL=C awk '{ s += length($0) + 1 } END { printf "%d", int((s + 3) / 4) }' "$1" 2>/dev/null || printf '0'
 }

@@ -29,10 +29,7 @@ json_compact() { _pn_awk -v MODE=compact; }
 
 json_get()     { _pn_json_field str "$1" "${2:-}" "${3:-}"; }
 json_get_num() { _pn_json_field num "$1" "" "${2:-}"; }
-json_get_bool() { _pn_json_field bool "$1" "" "${2:-}"; }
 json_get_sub() { _pn_json_field sub "$1" "" "${2:-}"; }
-json_get_arr() { _pn_json_field arr "$1" "" "${2:-}"; }
-json_has()     { _pn_json_field has "$1" "" "${2:-}"; }
 
 # json_bind FILE VAR KEY MODE [VAR KEY MODE ...] — extract several fields from
 # one JSON file/value with a single awk process and assign them in the current
@@ -58,12 +55,8 @@ _pn_json_bind() {
 
 json_bind() { _pn_json_bind 0 "$@"; }
 
-# json_bind_first FILE VAR KEY MODE ... — like json_bind but parses only the
-# first line of FILE (session meta header).
 json_bind_first() { _pn_json_bind 1 "$@"; }
 
-# json_esc_str STR — set PN_JSON_ESC to the JSON-escaped body of STR. Plain
-# strings avoid spawning awk; characters requiring escaping use json_esc.
 json_esc_str() {
 	case "$1" in
 		*\\* | *\"* | *"$PN_NL"* | *"$PN_TAB"* | *"$PN_CR"* | *"$PN_BS"* | *"$PN_FF"* | *[!\ -~]*)
@@ -73,7 +66,6 @@ json_esc_str() {
 	esac
 }
 
-# json_flag KEY [FILE] — boolean-ish flag: JSON true/1 or string true/1/yes/on.
 json_flag() {
 	[ "$(_pn_json_field flag "$1" "" "${2:-}")" = 1 ]
 }

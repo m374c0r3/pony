@@ -261,8 +261,6 @@ tui_submit_line() {
 	fi
 }
 
-# tui_history_add LINE — append a non-empty single-line input to the TUI
-# history file (consecutive duplicates skipped, size capped).
 tui_history_add() {
 	_tha_line=$1
 	[ -n "$_tha_line" ] || return 0
@@ -323,9 +321,6 @@ tui_editor_cmd() {
 	fi
 }
 
-# tui_edit_message [INITIAL] — edit INITIAL (or an empty buffer) in the
-# external editor; prints the saved non-empty text on stdout. Status 1 when
-# no editor is configured, the editor fails, or the buffer stays empty.
 tui_edit_message() {
 	_tem_init=${1:-}
 	_tem_ed=$(tui_editor_cmd)
@@ -414,8 +409,6 @@ tui_btw() {
 	return 0
 }
 
-# tui_export [FILE] — export the current session JSON to FILE, or by default
-# to ${PONY_DATA_DIR:-$PONY_HOME}/exports/<session>.json (~/.pony/exports).
 tui_export() {
 	_te_arg=${1:-}
 	if [ -z "$_te_arg" ]; then
@@ -453,7 +446,6 @@ tui_import() {
 	return 1
 }
 
-# tui_cmd_shell LINE — run a !cmd or /!cmd shell escape.
 tui_cmd_shell() {
 	_tcs_cmd=$1
 	case "$_tcs_cmd" in
@@ -726,7 +718,6 @@ tui_cmd_attach() {
 	fi
 }
 
-# tui_cmd_send LINE — /send <id> <event_json>: append to session input.
 tui_cmd_send() {
 	_tcs_line=$1
 	case "$_tcs_line" in
@@ -758,7 +749,6 @@ tui_cmd_send() {
 	fi
 }
 
-# tui_cmd_ps — list current pony process and its subprocesses.
 tui_cmd_ps() {
 	pn_ps_report
 }

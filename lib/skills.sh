@@ -115,8 +115,6 @@ _skill_lookup() {
 	return 0
 }
 
-# _skill_root PATH — skill base directory for directory skills (SKILL.md), or
-# empty for legacy flat <id>.md files.
 _skill_root() {
 	case "${1##*/}" in
 		SKILL.md)

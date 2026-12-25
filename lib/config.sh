@@ -1,7 +1,5 @@
 # config.sh — configuration via source/include.
 
-# _conf_canon_path PATH — canonicalize PATH into _conf_canon (dir + basename)
-# using shell parameter expansion and cd/PWD builtins; no dirname/basename forks.
 _conf_canon_path() {
 	_ccp_path=$1
 	case "$_ccp_path" in
@@ -62,7 +60,6 @@ include() {
 	return 0
 }
 
-source_conf() { include "$1"; }
 
 _conf_source() { # FILE
 	[ -f "$1" ] || return 0
@@ -131,12 +128,10 @@ config_defaults() {
 	: "${PONY_COMPACT_KEEP_TOKENS:=20000}" # recent tail kept verbatim
 	: "${PONY_COMPACT_MAX_TOKENS:=8192}"  # summary output cap
 	: "${PONY_COMPACT_TOOL_MAX:=16384}"   # per-tool-result cap in transcript
-	# fallback limits for models not in the registry:
 	: "${PONY_MODEL_CONTEXT:=0}"
 	: "${PONY_MODEL_OUTPUT:=0}"
 	: "${PONY_MODEL_INPUT_MODALITIES:=text,image}"
 	: "${PONY_MODEL_OUTPUT_MODALITIES:=text}"
-	# request/stream timeouts and media attachment limits
 	: "${PONY_CONNECT_TIMEOUT:=30}"
 	: "${PONY_STREAM_IDLE_TIMEOUT:=300}"
 	: "${PONY_MEDIA_MAX_BYTES:=20971520}"
@@ -433,7 +428,6 @@ config_load() {
 
 	_PN_CONF_VISITED="$PN_NL"
 
-	# builtin schemas first; configs/extensions may override them by name
 	tools_register_builtins
 
 	_conf_source "$PONY_HOME/pony.conf"
@@ -481,7 +475,6 @@ config_load() {
 	config_resolve
 	pn_export_pony_env
 
-	# 7. tools selection + schemas; hook_init may register more tools
 	tools_finalize
 	if command -v hook_init >/dev/null 2>&1; then
 		_cfg_rev=${PN_TOOLS_REV:-0}

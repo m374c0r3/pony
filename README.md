@@ -17,9 +17,9 @@ runtime.
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.63.7, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.63.8, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.63.7 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.63.8 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
 | CLI startup median | **2.8 ms** | 128.7 ms | 52.5 ms |
 | CLI startup RSS | **1.4 MB** | 101.6 MB | 91.4 MB |
@@ -186,7 +186,7 @@ the working directory, and the nearest nested file for paths touched by tools.
 
 See [`config/pony.conf`](config/pony.conf) for the complete annotated reference.
 `include` resolves paths relative to the including file, supports directories,
-and guards against cycles. `source_conf` is an alias for `include`.
+and guards against cycles.
 
 ### Providers, models, variants
 
@@ -214,8 +214,9 @@ restored session metadata.
 - **Agent state:** `todowrite`, `skill`, `request_secret`, `message` (send to
   self or other sessions), `globals` (get/set/unset internal `PONY_*` vars),
   and `pony` runtime control (`command`, `reload`, `compact`, `model`,
-  `variant`, `provider`, `mode`, `limit`, `title`, `status`, `stats`,
-  `params`, `tools`, `system`, `vars`, `revert`, `send`, `ps`).
+  `variant`, `provider`, `mode`, `limit`, `title`, `status`, `state`,
+  `params`, `tools`, `system`, `vars`, `revert`, `send`, `ps`). `/state`
+  prints the same runtime snapshot that is written to `<id>.state`.
 
 Multiple tool calls in one assistant message run in parallel with isolated
 `${PN_TOOL_TMP:-$PN_TMP}` scratch directories; results are stored in original
@@ -248,6 +249,7 @@ pony -s latest -p "continue"    # continue with a prompt
 pony --list-sessions            # current directory
 pony --list-sessions-all        # all sessions
 pony --send <id> '{"event":"signal.int"}'
+pony --rm <id>                  # delete session
 pony --export latest > session.json
 pony --import session.json
 ```
@@ -284,6 +286,7 @@ pony --mode plan -p "..."        read-only analysis
 pony --max-iter 10 --max-tokens-out 4096 -p "..."
 pony --no-session-output -q ...  ephemeral run
 pony -g <objective> [--goal-max-rounds N]  autonomous goal rounds
+pony --rm <id>                   delete a session
 pony -l / -la                    list current-directory / all sessions
 ```
 

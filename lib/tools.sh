@@ -84,9 +84,6 @@ tool_enabled() {
 
 tool_names() { printf '%s' "$PN_TOOLS_ENABLED"; }
 
-# tools_schemas_file — regenerate $PN_TMP/tools.schemas.jsonl from the registry.
-# Registry fields are stored JSON-escaped (name raw, desc/params escaped), so
-# rebuild the schema with proper JSON escaping and a compact parameters object.
 tools_schemas_file() {
 	: > "$PN_TMP/tools.schemas.jsonl"
 	[ -s "$PN_TMP/toolreg" ] || return 0
@@ -95,8 +92,6 @@ tools_schemas_file() {
 		"$PN_TMP/toolreg" >> "$PN_TMP/tools.schemas.jsonl"
 }
 
-# tool_invoke NAME ARGS_FILE — run a tool; the args file is passed as $1 and
-# also connected to stdin (pick whichever your tool prefers).
 tool_invoke() {
 	# An empty-but-set PN_TOOLS_ENABLED (e.g. btw/no enabled tools) means no
 	# tool is allowed; only an unset variable (standalone/test helper) means
@@ -198,9 +193,6 @@ tools_register_builtins() {
 		"Read/update PONY_* variables." \
 		'{"type":"object","properties":{"action":{"type":"string","enum":["list","get","set","unset"]},"name":{"type":"string","description":"PONY_* name"},"value":{"type":"string","description":"set value"}},"required":["action"]}'
 }
-# tools_finalize — apply enable/disable selection and regenerate schemas.
-# Called after extensions/config and again after hook_init (which may register
-# additional tools).
 tools_finalize() {
 	if [ "${PONY_MODE:-build}" = btw ]; then
 		PN_TOOLS_ENABLED=""
@@ -234,10 +226,6 @@ tools_finalize() {
 	pn_debug "tools: $PN_TOOLS_ENABLED"
 }
 
-tools_init() {
-	tools_register_builtins
-	tools_finalize
-}
 
 tool_read() {
 	_a=$1
@@ -302,7 +290,6 @@ tool_write() {
 	printf 'wrote %s (%s bytes, %s lines)\n' "$_p" "$_wsz" "$_wln"
 }
 
-# tool_edit — literal span replace, uniqueness check, trailing-newline safe.
 tool_edit() {
 	_a=$1
 	json_bind "$_a" _p path s _ra replace_all f
@@ -451,13 +438,8 @@ tool_exec() {
 	return "$_rc"
 }
 
-# local secret store (request_secret) and background/deferred jobs
 
-secrets_dir() {
-	printf '%s' "${PONY_SECRETS_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-${PN_TMP:-/tmp}}}/secrets}"
-}
 
-# _secrets_paths — set _sp_global/_sp_project without subshells.
 _secrets_paths() {
 	_sp_dir=${PONY_SECRETS_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-${PN_TMP:-/tmp}}}/secrets}
 	pn_slug_set "$PWD"
@@ -466,7 +448,6 @@ _secrets_paths() {
 }
 
 secrets_global_file() { _secrets_paths; printf '%s' "$_sp_global"; }
-secrets_project_file() { _secrets_paths; printf '%s' "$_sp_project"; }
 
 secrets_file_for_scope() {
 	_secrets_paths
@@ -489,10 +470,6 @@ secrets_get_from_file_set() {
 	return 1
 }
 
-secrets_get_from_file() {
-	secrets_get_from_file_set "$1" "$2" || return 1
-	printf '%s' "$_sgv_val"
-}
 
 # secrets_find NAME — prints "scope<TAB>value" when the secret is set in the
 # environment, global file or project file (project wins; env counts as env).
@@ -567,7 +544,6 @@ secrets_export_all() {
 	return 0
 }
 
-# secrets_scrub_file FILE — best-effort replace secret values with ***.
 secrets_scrub_file() {
 	_ssf_file=$1
 	[ -f "$_ssf_file" ] || return 0
@@ -614,10 +590,6 @@ bg_dir_set() {
 	PN_BG_DIR_PATH=${PONY_BG_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-${PN_TMP:-/tmp}}}/bg}
 }
 
-pn_bg_dir() {
-	bg_dir_set
-	printf '%s' "$PN_BG_DIR_PATH"
-}
 
 bg_prune() {
 	bg_dir_set
@@ -802,7 +774,6 @@ bg_cancel_id() {
 	return 0
 }
 
-# tool_request_secret — store a named secret in the local secret store.
 tool_request_secret() {
 	_a=$1
 	json_bind "$_a" _rs_name name s _rs_reason reason s _rs_scope scope s
@@ -964,7 +935,6 @@ todos_load() {
 	return 0
 }
 
-# todos_prompt — inject the todo list into the system prompt.
 todos_prompt() {
 	[ -s "$PN_TMP/todos.json" ] || return 0
 	_tp_lines=$(LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/todos.awk" \
@@ -1010,7 +980,6 @@ pn_http_download() {
 	return "$_hd_rc"
 }
 
-# tool_webfetch — fetch HTTP(S) URL with curl/wget, convert HTML to text.
 tool_webfetch() {
 	_a=$1
 	json_bind "$_a" _wf_url url s _wf_fmt format s _wf_t timeout n
@@ -1113,7 +1082,6 @@ tool_websearch() {
 	return 0
 }
 
-# tool_cancel — cancel running background jobs by ids (array or single id).
 tool_cancel() {
 	_a=$1
 	_tmp="${PN_TOOL_TMP:-$PN_TMP}"
@@ -1134,7 +1102,6 @@ tool_cancel() {
 	return 0
 }
 
-# tool_session_interrupt — send SIGINT to another running pony session.
 tool_session_interrupt() {
 	_a=$1
 	_si_sid=$(json_get sessionID "" "$_a")
@@ -1169,7 +1136,6 @@ tool_session_interrupt() {
 	return 0
 }
 
-# tool_session_search — search session titles/messages (bounded).
 tool_session_search() {
 	_a=$1
 	json_bind "$_a" _ss_q query s _ss_scope scope s _ss_dir directory s \
@@ -1261,7 +1227,6 @@ tool_session_search() {
 	return 0
 }
 
-# tool_session_read — read a bounded message window from a session file.
 tool_session_read() {
 	_a=$1
 	json_bind "$_a" _sr_sid sessionID s _sr_anchor messageID n \
@@ -1341,7 +1306,6 @@ _globals_name_norm() {
 	return 0
 }
 
-# tool_globals — read/update internal PONY_* runtime variables.
 tool_globals() {
 	_a=$1
 	json_bind "$_a" _pg_act action s _pg_nm name s _pg_val value s
@@ -1675,11 +1639,6 @@ tool_ls() {
 	ls -la "$_p" | LC_ALL=C awk -v max="${PONY_TOOL_RESULT_MAX:-262144}" "$PN_CAP_AWK"
 }
 
-# tool_grep — rc 1 (no matches) is a success with a note.
-# PONY_IGNORE entries: "dir/**" excludes that directory, anything else is
-# a file glob to skip (mapped onto grep --exclude-dir / --exclude when grep
-# supports them — GNU grep and busybox grep do). Output is capped while grep
-# runs so a huge match set cannot fill the temp filesystem.
 tool_grep() {
 	_a=$1
 	json_bind "$_a" _pat pattern s _p path s

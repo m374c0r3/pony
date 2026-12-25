@@ -81,7 +81,6 @@ agent_turn() {
 	_ms=0
 	PN_IN_AGENT_TURN=1
 
-	# deferred background completions from earlier work
 	bg_collect || :
 
 	compact_maybe || :
@@ -106,7 +105,6 @@ agent_turn() {
 		PN_ITER=$((PN_ITER + 1))
 		pn_debug "iter $PN_ITER"
 
-		# deliver any background results that completed while we were working
 		bg_collect || :
 
 		pn_limit_num_set "${PONY_MAX_TOKENS_OUT:-off}"
@@ -120,8 +118,6 @@ agent_turn() {
 		# PN_REQ_MAX_TOKENS is a one-shot build override; never leak it into
 		# later requests (btw/compact/goal) in the same process.
 		unset PN_REQ_MAX_TOKENS 2>/dev/null || :
-		# chars/4 estimate: used for max-tokens-in and shown as the counter
-		# fallback when the provider omits usage from its stream.
 		pn_file_size "$PN_TMP/req.json"
 		_in_est=$(((PN_SIZE + 3) / 4))
 		PN_LAST_IN_TOKENS=$_in_est
@@ -225,7 +221,6 @@ agent_turn() {
 		if [ -n "$_ct" ]; then
 			PN_LAST_OUT_TOKENS=$_ct
 		else
-			# output counter fallback estimate: content + tool-call payloads / 4
 			pn_file_size "$PN_TMP/content.txt"; _out_sz=$PN_SIZE
 			pn_file_size "$PN_TMP/toolcalls.jsonl"; _tc_sz=$PN_SIZE
 			PN_LAST_OUT_TOKENS=$(((_out_sz + _tc_sz + 3) / 4))
@@ -314,7 +309,6 @@ agent_turn() {
 			return 130
 		fi
 
-		# batch finished cleanly -> new rollback point
 		agent_msg_count; _snap_m=$PN_MSG_COUNT
 		_snap_s=$((_snap_m + 1))
 
@@ -384,12 +378,6 @@ agent_turn() {
 	return 0
 }
 
-# agent_run_tools NT — execute the tool calls in $PN_TMP/toolcalls.jsonl in
-# parallel. Each call gets its own work dir (args/result/stderr/rc/ms), exposed
-# to tool functions as $PN_TOOL_TMP. Results are appended to the conversation
-# in the original tool_calls order. The built-in runtime tool `pony` runs in
-# the main shell so model/variant/provider/mode/title/reload changes persist
-# and do not interrupt the turn; `compact` is queued until the batch finishes.
 agent_run_tools() {
 	_ard_root="$PN_TMP/agent_calls"
 	rm -rf "$_ard_root"
@@ -412,7 +400,6 @@ agent_run_tools() {
 		printf '%s\t%s\t%s\n' "$_ard_n" "$_ard_name" "$_ard_dir" >> "$_ard_plan"
 	done < "$PN_TMP/toolcalls.jsonl"
 
-	# 2. run tools: ordinary tools in background subshells, `pony` inline
 	_ard_pids=""
 	: > "$_ard_root/pids"
 	while IFS="$PN_TAB" read -r _ard_i _ard_name _ard_dir; do
@@ -497,7 +484,6 @@ agent_run_tools() {
 		done
 	fi
 
-	# 3. append results in call order (tool_calls and tool results must pair)
 	while IFS="$PN_TAB" read -r _ard_i _ard_name _ard_dir; do
 		[ -n "$_ard_i" ] || continue
 		_ard_rc=1
@@ -534,7 +520,6 @@ agent_run_tools() {
 	done < "$_ard_plan"
 }
 
-# agent_rollback MSGS SESSMSGS — truncate state + session after interrupt/error.
 agent_rollback() {
 	head -n "$1" "$PN_TMP/messages.jsonl" > "$PN_TMP/messages.rb" \
 		&& mv "$PN_TMP/messages.rb" "$PN_TMP/messages.jsonl"

@@ -1,7 +1,5 @@
 # session.sh — JSONL session persistence (pi-style).
 
-# session_pid_unregister / session_pid_register — track the running pony
-# process for a session so session_interrupt can signal it.
 session_pid_unregister() {
 	if [ -n "${PN_PID_FILE:-}" ] && [ -f "$PN_PID_FILE" ]; then
 		_pu_pid=""
@@ -98,7 +96,6 @@ session_alloc_name() {
 	done
 }
 
-# _session_write_header TITLE — write a fresh session header privately.
 _session_write_header() {
 	json_esc_str "$PONY_MODEL"; _m=$PN_JSON_ESC
 	json_esc_str "$PONY_PROVIDER"; _p=$PN_JSON_ESC
@@ -114,8 +111,6 @@ _session_write_header() {
 	return "$_swh_rc"
 }
 
-# session_ensure_file — create the session header when the file is missing
-# (new sessions call it immediately; other callers repair a missing file).
 session_ensure_file() {
 	[ -n "${PN_SESSION_FILE:-}" ] || return 0
 	[ -f "$PN_SESSION_FILE" ] && return 0
@@ -201,7 +196,6 @@ _session_meta_set() {
 	return "$_msm_rc"
 }
 
-# _session_meta_set_file FILE KEY VALUE — single-field wrapper.
 _session_meta_set_file() {
 	_session_meta_set "$1" "$2" "$3"
 }
@@ -220,10 +214,6 @@ session_sync_runtime_meta() {
 		model "$PONY_MODEL" provider "$PONY_PROVIDER" variant "$_ssm_wantv" 2>/dev/null || :
 }
 
-# session_render_file FILE [MAXCHAR] [MAXTOOL] [CUT] — render a messages JSONL
-# file via transcript.awk (shared by resume view, refresh/follow, goal
-# reviewer and compaction). MAXCHAR=0 means full message text; CUT limits to
-# the first CUT messages.
 session_render_file() {
 	_srf_file=$1
 	_srf_mc=${2:-${PONY_RESUME_MSG_MAX:-400}}
@@ -256,10 +246,6 @@ _session_title_refresh() {
 	pn_export_pony_env
 }
 
-# session_set_title TEXT — save a short title into meta of a NEW session
-# (only when it was created by this process and still has no title). Old
-# session files without a title field are never rewritten; their preview is
-# derived from the first user message at list time.
 session_set_title() {
 	[ "${PN_SESSION_TITLE_SET:-1}" = 0 ] || return 0
 	[ -n "${PN_SESSION_FILE:-}" ] || return 0
@@ -283,9 +269,6 @@ session_set_title() {
 	pn_state_save_session
 }
 
-# session_rename [TITLE] — change the current session title (even for old
-# sessions and after compaction). Empty/missing TITLE resets the title to the
-# automatic one derived from the first user message.
 session_rename() {
 	if [ -z "${PN_SESSION_FILE:-}" ]; then
 		pn_warn "rename: no active session"
@@ -311,9 +294,6 @@ session_rename() {
 	return 0
 }
 
-# session_print_recent [N] — print the last N messages of the active session
-# in readable form (resume context). Uses PONY_RESUME_TAIL by default;
-# 0 disables. Suppressed in quiet mode.
 session_print_recent() {
 	pn_is_quiet && return 0
 	_spr_n=${1:-${PONY_RESUME_TAIL:-6}}
@@ -331,8 +311,6 @@ session_print_recent() {
 	return 0
 }
 
-# _session_refresh_note MSG — emit a refresh marker without extra blank lines
-# or indentation (uses tui_marker when the TUI is loaded).
 _session_refresh_note() {
 	if command -v tui_marker >/dev/null 2>&1; then
 		tui_marker "$1"
@@ -402,8 +380,6 @@ session_follow() {
 	return 0
 }
 
-# session_preview FILE [WIDTH] — one-line preview (meta.title for new
-# sessions, otherwise first user message for old sessions). UTF-8-safe.
 session_preview() {
 	session_preview_file=$1
 	session_preview_width=${2:-${PONY_SESSION_PREVIEW:-60}}
@@ -423,9 +399,6 @@ session_by_index() {
 	printf '%s' "$_bi_name"
 }
 
-# session_resolve_path ID — print the session file path for an exact id,
-# a 1-based index from the full session list, or "latest" (newest). Never
-# exits; prints a warning and returns 1 on error.
 session_resolve_path() {
 	_srp_id=$1
 	if [ -z "$_srp_id" ]; then
@@ -467,10 +440,6 @@ session_resolve_path() {
 	return 1
 }
 
-# session_resume ID — ID is an exact id, a 1-based index from the full
-# session list, or "latest" (newest). Resuming switches to the session's
-# launch directory (meta.cwd) when it exists. Validates the ID and never exits
-# the process: prints a warning and returns 1 on failure.
 session_resume() {
 	_rs_id=$1
 	if ! _rs_file=$(session_resolve_path "$_rs_id"); then
@@ -797,8 +766,6 @@ session_clear() {
 	pn_state_save_session
 }
 
-# session_export [FILE] — export the current session as one JSON object to
-# stdout, or to FILE (atomically) when given. SANITIZE=1 redacts title/cwd.
 session_export() {
 	_es_out=${1:-}
 	if [ -z "${PN_SESSION_FILE:-}" ]; then
@@ -834,9 +801,6 @@ session_export() {
 	return 0
 }
 
-# session_import FILE [CWD] — import an exported session (JSON object) or a
-# JSONL session file into a fresh session in PONY_SESSIONS_DIR. CWD, when
-# given, becomes meta.cwd. Sets PN_IMPORTED_NAME on success.
 session_import() {
 	_si_file=$1
 	_si_cwd=${2:-}
@@ -880,7 +844,6 @@ session_title_by_id() {
 	return 0
 }
 
-# session_send_event ID EVENT — append one JSONL event to a session's input log.
 session_send_event() {
 	_sse_id=$1
 	_sse_event=$2
@@ -938,7 +901,6 @@ session_send_event() {
 	return 0
 }
 
-# msg_append LINE — append one JSON message line to state + session.
 msg_append() {
 	printf '%s\n' "$1" >> "$PN_TMP/messages.jsonl"
 	if [ -n "${PN_SESSION_FILE:-}" ] && [ -f "${PN_SESSION_FILE:-/nonexistent}" ]; then

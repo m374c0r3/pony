@@ -137,8 +137,6 @@ model_supports_media() {
 	}'
 }
 
-# config_apply_provider NAME — resolve a provider name (profile or protocol)
-# and set PONY_PROVIDER / PONY_API_BASE / PONY_API_KEY / timeout.
 config_apply_provider() {
 	_cp_name=$1
 	_cp_kind=""
@@ -533,8 +531,6 @@ model_has_variant() {
 	return 1
 }
 
-# model_params_write OUTFILE — write merged wire-ready params JSON for the
-# active model/variant to OUTFILE ("{}" when none).
 model_params_write() {
 	_mpw_out=$1
 	if [ ! -s "$PN_TMP/modeltune.tsv" ]; then

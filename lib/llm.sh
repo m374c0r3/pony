@@ -5,7 +5,6 @@ fi
 
 # llm.sh — provider layer: request building + streaming over curl/wget.
 
-# llm_kind — wire protocol for the current provider profile (openai|anthropic|mock).
 llm_kind() {
 	printf '%s' "${PN_PROVIDER_KIND:-${PONY_PROVIDER:-openai}}"
 }
@@ -38,9 +37,6 @@ llm_has_tool() {
 	esac
 }
 
-# llm_system_dynamic_sections — structured default prompt sections. Only
-# active tools are listed and only rules for active tools are emitted; details
-# and parameter contracts stay in the tool schemas (pi-style prompt layout).
 llm_system_dynamic_sections() {
 	printf '<rules>\n'
 	if llm_has_tool read && { llm_has_tool edit || llm_has_tool write || llm_has_tool patch; }; then
@@ -85,9 +81,6 @@ _agents_find_dir() {
 	return 1
 }
 
-# agents_register_path PATH — when a tool touches PATH under the current
-# project, remember the nearest nested AGENTS.md/AGENT.md between PATH's
-# directory and the project cwd; it is injected into the next system prompt.
 agents_register_path() {
 	case "${PONY_AGENTS:-auto}" in
 		off | no | 0 | false) return 0 ;;
@@ -333,7 +326,6 @@ llm_build_request() {
 	fi
 }
 
-# llm_parse — pipe a raw SSE stream into the provider parser.
 PN_HAVE_FFLUSH=""
 llm_have_fflush() {
 	[ -n "$PN_HAVE_FFLUSH" ] && return 0
@@ -358,7 +350,6 @@ llm_awk_cmd() {
 	IFS= read -r _lea_ver < "$_lea_tmp" 2>/dev/null || :
 	case "$_lea_ver" in
 		*'GNU Awk'*)
-			# gawk always supports fflush; avoid a separate probe process.
 			[ -n "$PN_HAVE_FFLUSH" ] || PN_HAVE_FFLUSH=1
 			if pn_have stdbuf; then
 				PN_AWK_CMD="stdbuf -i0 -o0 awk"
@@ -780,7 +771,6 @@ llm_stream() {
 
 	[ -f "$PN_TMP/toolcalls.jsonl" ] || : > "$PN_TMP/toolcalls.jsonl"
 
-	# HTTP error status?
 	if [ -s "$PN_TMP/headers.h" ]; then
 		_http=""
 		IFS=' ' read -r _proto _http _hrest < "$PN_TMP/headers.h" 2>/dev/null || :

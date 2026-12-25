@@ -15,7 +15,6 @@ mode_init() {
 	pn_export_pony_env
 }
 
-# mode_set NAME — runtime switch from the TUI; refreshes tool schemas.
 mode_set() {
 	if ! mode_validate "$1"; then
 		pn_warn "unknown mode: $1 (expected build|plan|btw)"

@@ -83,9 +83,7 @@ pn_now_ms_set() {
 		PN_NOW_MS="$(date +%s)000"
 	fi
 }
-pn_now_ms() { pn_now_ms_set; printf '%s' "$PN_NOW_MS"; }
 
-# pn_ends_nl FILE — does FILE end with a newline? (0 = yes)
 pn_ends_nl() {
 	[ -s "$1" ] || return 1
 	[ -z "$(tail -c 1 "$1" 2>/dev/null)" ]
@@ -128,10 +126,7 @@ pn_trunc() {
 	fi
 }
 
-pn_cap() { head -c "$2" "$1"; }
 
-# pn_reg_remove FILE KEY — drop the TSV row whose first field == KEY.
-# Used to upsert entries in tool/provider/model registries (last wins).
 pn_reg_remove() {
 	[ -f "$1" ] || return 0
 	_prr_present=0
@@ -145,9 +140,6 @@ pn_reg_remove() {
 	done < "$1" > "$1.tmp" 2>/dev/null && mv "$1.tmp" "$1"
 }
 
-# pn_reg_row FILE KEY — set PN_REG_ROW to the last TSV row whose first field
-# equals KEY (last registration wins). Returns 1 when no such row exists.
-# Pure shell (no awk fork), so registry lookups on hot paths stay cheap.
 pn_reg_row() {
 	PN_REG_ROW=""
 	[ -f "$1" ] || return 1
@@ -161,7 +153,6 @@ pn_reg_row() {
 	[ "$_prr_found" = 1 ]
 }
 
-# pn_tsv_col ROW COL — set PN_TSV_VAL to the COL-th TAB-separated field of ROW.
 pn_tsv_col() {
 	_ptc_rest=$1
 	_ptc_i=1
@@ -175,13 +166,6 @@ pn_tsv_col() {
 	PN_TSV_VAL=${_ptc_rest%%"$PN_TAB"*}
 }
 
-# pn_reg_get FILE KEY COL — last TSV row's COL where first field == KEY.
-# Returns 1 when no such row exists (an empty column still counts as found).
-pn_reg_get() {
-	pn_reg_row "$1" "$2" || return 1
-	pn_tsv_col "$PN_REG_ROW" "$3"
-	printf '%s' "$PN_TSV_VAL"
-}
 
 limit_set_field() {
 	_lf_field=$1
@@ -220,18 +204,11 @@ limit_set_field() {
 	return 0
 }
 
-# limit_set VALUE — compatibility wrapper: sets max-iter.
 limit_set() {
 	limit_set_field max-iter "$1"
 }
 
-limit_value_show() {
-	limit_value_show_set "$1"
-	printf '%s' "$PN_LIMIT_SHOW"
-}
 
-# pn_limit_num_set VALUE — set PN_LIMIT_NUM to the numeric limit (0 for
-# off/none/unlimited/invalid) without a subshell fork.
 pn_limit_num_set() {
 	case "${1:-off}" in
 		'' | off | none | unlimited | *[!0-9]*) PN_LIMIT_NUM=0 ;;
@@ -239,16 +216,7 @@ pn_limit_num_set() {
 	esac
 }
 
-# pn_limit_num VALUE — numeric per-turn limit (0 for off/none/unlimited/invalid).
-pn_limit_num() {
-	pn_limit_num_set "$1"
-	printf '%s' "$PN_LIMIT_NUM"
-}
 
-max_tokens_in_show() { limit_value_show "${PONY_MAX_TOKENS_IN:-off}"; }
-max_tokens_out_show() { limit_value_show "${PONY_MAX_TOKENS_OUT:-off}"; }
-tool_calls_show() { limit_value_show "${PONY_MAX_TOOL_CALLS:-off}"; }
-limit_show() { limit_value_show "${PONY_MAX_ITER:-off}"; }
 
 pn_vars_show() {
 	_pvs_arg=${1:-}
@@ -305,7 +273,6 @@ pn_fmt_utc() {
 	date -u -d "@$1" '+%Y-%m-%d %H:%M' 2>/dev/null || printf '%s' '-'
 }
 
-# pn_rand_id — random 6-character id from [a-z0-9], POSIX-safe.
 pn_rand_id() {
 	if [ -r /proc/sys/kernel/random/uuid ]; then
 		_rid=""
@@ -362,10 +329,6 @@ pn_slug_set() {
 	PN_SLUG=$_sl_out
 }
 
-pn_slug() {
-	pn_slug_set "$1"
-	printf '%s' "$PN_SLUG"
-}
 
 # pn_preview FILE BYTES — first BYTES characters of FILE on one line.
 # Reads only a small prefix (enough bytes for BYTES UTF-8 characters) so large
@@ -378,7 +341,6 @@ pn_preview() {
 			-v MAX="${2:-70}" 2>/dev/null
 }
 
-# pn_count_lines FILE — number of lines in FILE (0 when missing).
 pn_count_lines() {
 	if [ -s "$1" ]; then
 		LC_ALL=C awk 'END { print NR + 0 }' "$1" 2>/dev/null
@@ -387,7 +349,6 @@ pn_count_lines() {
 	fi
 }
 
-# pn_debug MSG — append to debug log when PONY_DEBUG is set.
 pn_debug() {
 	[ -n "${PONY_DEBUG:-}" ] || return 0
 	printf '[%s] %s\n' "$(date +%H:%M:%S)" "$1" >> "${PN_TMP:-/tmp}/debug.log"
@@ -421,7 +382,6 @@ pn_kill_tree() {
 	return 0
 }
 
-# pn_bg_stop_dir DIR — stop active job trees recorded in a background job dir.
 pn_bg_stop_dir() {
 	_pbsd_dir=$1
 	[ -d "$_pbsd_dir" ] || return 0
@@ -466,7 +426,6 @@ pn_children_signal() {
 	return 0
 }
 
-# pn_exit_kill — kill all subprocesses and self-terminate with SIGKILL (137).
 pn_exit_kill() {
 	pn_children_signal KILL
 	if [ -n "${PN_PID_FILE:-}" ] && [ -f "$PN_PID_FILE" ]; then
@@ -493,8 +452,6 @@ pn_umask_leave() {
 	return 0
 }
 
-# pn_state_path_for FILE — set PN_STATE_PATH to the session state file
-# (<id>.state) derived from an output/input session file.
 pn_state_path_for() {
 	case "${1:-}" in
 		*.output.jsonl) PN_STATE_PATH="${1%.output.jsonl}.state" ;;
@@ -521,8 +478,6 @@ pn_state_status() {
 	return 0
 }
 
-# pn_input_state_mirror — keep the small per-process cursor cache in PN_TMP
-# in sync with the canonical PN_INPUT_* variables (used by the TUI watcher).
 pn_input_state_mirror() {
 	[ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ] || return 0
 	printf '%s\n' "${PN_INPUT_OFFSET:-0}" > "$PN_TMP/input.offset" 2>/dev/null || :
@@ -531,8 +486,6 @@ pn_input_state_mirror() {
 	return 0
 }
 
-# pn_input_state_load FILE — reset the process cursor when the active input
-# path changes and mirror the current cursor for the TUI watcher.
 pn_input_state_load() {
 	_pisl_f=${1:-}
 	[ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ] || return 0
@@ -546,8 +499,6 @@ pn_input_state_load() {
 	return 0
 }
 
-# pn_input_state_save FILE OFFSET META SIG — update the input cursor and
-# persist it into the active session state file (<id>.state).
 pn_input_state_save() {
 	_piss_f=$1
 	PN_INPUT_OFFSET=${2:-0}
@@ -975,8 +926,6 @@ EOF
 	return 1
 }
 
-# Backwards-compatible name used by older callers.
-pn_input_poll() { pn_event_poll; }
 
 # pn_process_signals — handle asynchronous SIGUSR1 (reload config) and
 # SIGUSR2 (poll input events) at a safe point outside an LLM stream.
@@ -1058,7 +1007,6 @@ pn_var_line() {
 	return 0
 }
 
-# pn_file_size FILE — set PN_SIZE to the byte size of FILE (0 when missing).
 # Uses a scratch file instead of command substitution to avoid a subshell fork.
 pn_file_size() {
 	_wn_dir=${PN_TOOL_TMP:-${PN_TMP:-}}
@@ -1073,7 +1021,6 @@ pn_file_size() {
 	case "$PN_SIZE" in '' | *[!0-9]*) PN_SIZE=0 ;; esac
 }
 
-# pn_file_lines FILE — set PN_LINES to the line count of FILE (0 when missing).
 pn_file_lines() {
 	_wn_dir=${PN_TOOL_TMP:-${PN_TMP:-}}
 	if [ -n "$_wn_dir" ] && [ -d "$_wn_dir" ]; then
@@ -1261,8 +1208,6 @@ pn_ps_report() {
 		done
 		[ "$_psrep_scanned" = 1 ] && break
 		_psrep_scanned=1
-		# Descendants of background jobs keep PONY_BG_OWNER in their
-		# environment even after the wrapper exits and is reparented.
 		[ -d /proc ] || continue
 		_psrep_owner="PONY_BG_OWNER=$$"
 		_psrep_envfiles=""

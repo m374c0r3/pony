@@ -43,6 +43,14 @@ session_init() {
 		pn_die "cannot create sessions dir: $PONY_SESSIONS_DIR"
 }
 
+session_state_set_path() {
+	PN_STATE_FILE=""
+	[ -n "${PN_SESSION_FILE:-}" ] || return 0
+	pn_state_path_for "$PN_SESSION_FILE"
+	PN_STATE_FILE=$PN_STATE_PATH
+	return 0
+}
+
 session_alloc_name() {
 	_san_try=0
 	while :; do
@@ -96,13 +104,32 @@ session_new() {
 	[ -n "${PN_TMP:-}" ] && : > "$PN_TMP/agents.extra" 2>/dev/null || :
 	PONY_TITLE=""
 	session_ensure_file || pn_die "cannot create session file: $PN_SESSION_FILE"
+	session_state_set_path
 	: > "$PN_TMP/messages.jsonl"
 	compact_reset
+	PN_LAST_IN_TOKENS=0
+	PN_LAST_OUT_TOKENS=0
+	PN_ITER=0
+	PN_TOOL_CALLS_TOTAL=0
+	PN_MSG_COUNT=0
+	PN_GOAL=""
+	PN_GOAL_STATUS=""
+	PN_GOAL_ROUNDS=0
+	PN_GOAL_REASON=""
+	PN_GOAL_NEXT=""
+	pn_state_status idle
+	PN_INPUT_LAST_PATH="${PN_SESSION_FILE%.output.jsonl}.input.jsonl"
+	PN_INPUT_NEXT_POLL_MS=0
+	PN_INPUT_OFFSET=0
+	PN_INPUT_META=""
+	PN_INPUT_SIG=""
+	pn_input_state_mirror
 	command -v goal_load >/dev/null 2>&1 && goal_load
 	command -v todos_load >/dev/null 2>&1 && todos_load
 	session_pid_register
 	pn_export_pony_env
 	command -v pn_input_init >/dev/null 2>&1 && pn_input_init
+	pn_state_save_session
 	pn_debug "session new: $PN_SESSION_FILE"
 }
 
@@ -218,6 +245,7 @@ session_set_title() {
 	PN_SESSION_TITLE_SET=1
 	PONY_TITLE=$_st_title
 	pn_export_pony_env
+	command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
 }
 
 # session_rename [TITLE] — change the current session title (even for old
@@ -244,6 +272,7 @@ session_rename() {
 	session_meta_set title "$_rs_new" || return 1
 	PN_SESSION_TITLE_SET=1
 	_session_title_refresh
+	command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
 	return 0
 }
 
@@ -290,6 +319,7 @@ session_refresh() {
 	_sr_before=$(msg_count)
 	tail -n +2 "$PN_SESSION_FILE" > "$PN_TMP/messages.jsonl"
 	compact_reset
+	msg_count_set
 	command -v goal_load >/dev/null 2>&1 && goal_load
 	_sr_after=$(msg_count)
 	if ! pn_is_quiet; then
@@ -414,6 +444,7 @@ session_resume() {
 	PN_SESSION_FILE=$_rs_file
 	_rs_bn=${PN_SESSION_FILE##*/}
 	PN_SESSION_NAME=${_rs_bn%.output.jsonl}
+	session_state_set_path
 	PN_SESSION_TITLE_SET=1
 	PN_AGENTS_EXTRA_FILES=""
 	[ -n "${PN_TMP:-}" ] && : > "$PN_TMP/agents.extra" 2>/dev/null || :
@@ -422,6 +453,51 @@ session_resume() {
 		_rs_cwd cwd s _rs_title title s _rs_todos todos s \
 		_rs_goal goal s _rs_goal_status goal_status s \
 		_rs_goal_reason goal_reason s _rs_goal_rounds goal_rounds n
+	# resets so switching sessions never leaks counters/cursor from the old one
+	PN_LAST_IN_TOKENS=0
+	PN_LAST_OUT_TOKENS=0
+	PN_ITER=0
+	PN_TOOL_CALLS_TOTAL=0
+	PN_MSG_COUNT=0
+	PN_CONTEXT_TOKENS=0
+	PN_INPUT_OFFSET=0
+	PN_INPUT_META=""
+	PN_INPUT_SIG=""
+	pn_state_status idle
+	PN_GOAL=$_rs_goal
+	PN_GOAL_STATUS=$_rs_goal_status
+	PN_GOAL_REASON=$_rs_goal_reason
+	PN_GOAL_ROUNDS=${_rs_goal_rounds:-0}
+	case "$PN_GOAL_ROUNDS" in '' | -* | *[!0-9]*) PN_GOAL_ROUNDS=0 ;; esac
+	PN_GOAL_NEXT=""
+	_rs_state_loaded=0
+	_rs_st_base=""
+	_rs_st_ctx=""
+	_rs_st_out=""
+	_rs_st_has_variant=0
+	if [ -n "${PN_STATE_FILE:-}" ] && [ -f "$PN_STATE_FILE" ]; then
+		PN_STATE_LOADING=1
+		if . "$PN_STATE_FILE" 2>/dev/null; then
+			_rs_state_loaded=1
+		else
+			pn_warn "session: cannot load state: $PN_STATE_FILE"
+		fi
+	fi
+	_rs_loaded_ctx=0
+	if [ "$_rs_state_loaded" = 1 ]; then
+		_rs_st_base=${PONY_API_BASE-}
+		_rs_st_ctx=${PONY_MODEL_CONTEXT-}
+		_rs_st_out=${PONY_MODEL_OUTPUT-}
+		_rs_loaded_ctx=${PN_CONTEXT_TOKENS:-0}
+		case "$_rs_loaded_ctx" in '' | *[!0-9]*) _rs_loaded_ctx=0 ;; esac
+		[ -n "${PONY_MODEL:-}" ] && _rs_model=$PONY_MODEL
+		[ -n "${PONY_PROVIDER:-}" ] && _rs_provider=$PONY_PROVIDER
+		_rs_variant=${PONY_VARIANT-}
+		_rs_st_has_variant=1
+		[ -n "$_rs_title" ] || _rs_title=${PONY_TITLE:-}
+	else
+		PN_STATE_LOADING=1
+	fi
 	if [ -n "$_rs_model" ] && command -v config_apply_model >/dev/null 2>&1; then
 		config_apply_model "$_rs_model" 2>/dev/null || PONY_MODEL=$_rs_model
 		if [ -n "$_rs_provider" ] && command -v config_apply_provider >/dev/null 2>&1; then
@@ -436,22 +512,75 @@ session_resume() {
 	elif [ -z "$_rs_model" ] && command -v config_prepare_new_session >/dev/null 2>&1; then
 		config_prepare_new_session 2>/dev/null || :
 	fi
-	case "$_rs_variant" in
-		'' )
-			PONY_VARIANT=""
-			if command -v config_first_variant >/dev/null 2>&1; then
-				_rs_fv=$(config_first_variant "$PONY_MODEL" 2>/dev/null) || _rs_fv=""
-				[ -n "$_rs_fv" ] && PONY_VARIANT=$_rs_fv
-			fi
-			;;
-		"(none)" | none) PONY_VARIANT="" ;;
-		*) PONY_VARIANT=$_rs_variant ;;
-	esac
-	if [ -n "$_rs_variant" ]; then
+	if [ "$_rs_st_has_variant" = 1 ]; then
+		case "$_rs_variant" in
+			"(none)" | none) PONY_VARIANT="" ;;
+			*) PONY_VARIANT=$_rs_variant ;;
+		esac
 		PN_RT_VARIANT_SET=1
+	else
+		case "$_rs_variant" in
+			'' )
+				PONY_VARIANT=""
+				if command -v config_first_variant >/dev/null 2>&1; then
+					_rs_fv=$(config_first_variant "$PONY_MODEL" 2>/dev/null) || _rs_fv=""
+					[ -n "$_rs_fv" ] && PONY_VARIANT=$_rs_fv
+				fi
+				;;
+			"(none)" | none) PONY_VARIANT="" ;;
+			*) PONY_VARIANT=$_rs_variant ;;
+		esac
+		if [ -n "$_rs_variant" ]; then
+			PN_RT_VARIANT_SET=1
+		fi
 	fi
 	if command -v config_apply_cli_selection >/dev/null 2>&1; then
-		config_apply_cli_selection || return 1
+		config_apply_cli_selection || { PN_STATE_LOADING=0; return 1; }
+	fi
+	if [ "$_rs_state_loaded" = 1 ]; then
+		if [ -z "${PN_CLI_MODEL:-}" ]; then
+			if [ -n "$_rs_st_ctx" ]; then
+				PONY_MODEL_CONTEXT=$_rs_st_ctx
+				PN_MODEL_CTX=$_rs_st_ctx
+			fi
+			if [ -n "$_rs_st_out" ]; then
+				PONY_MODEL_OUTPUT=$_rs_st_out
+				PN_MODEL_OUT=$_rs_st_out
+			fi
+		fi
+		if [ -z "${PN_CLI_MODEL:-}" ] && [ -z "${PN_CLI_PROVIDER:-}" ] && [ -z "${PN_CLI_API_BASE:-}" ]; then
+			PONY_API_BASE=$_rs_st_base
+		fi
+	fi
+	# re-apply CLI flags on top of the sourced state file
+	if [ -n "${PN_CLI_MODE:-}" ]; then
+		PONY_MODE=$PN_CLI_MODE
+		PN_RT_MODE_SET=1
+	fi
+	if [ -n "${PN_CLI_MAX_ITER:-}" ]; then
+		PONY_MAX_ITER=$PN_CLI_MAX_ITER
+		PN_RT_LIMIT_SET=1
+	fi
+	if [ -n "${PN_CLI_MAX_TOOL_CALLS:-}" ]; then
+		PONY_MAX_TOOL_CALLS=$PN_CLI_MAX_TOOL_CALLS
+		PN_RT_TOOL_CALLS_SET=1
+	fi
+	if [ -n "${PN_CLI_MAX_TOKENS_IN:-}" ]; then
+		PONY_MAX_TOKENS_IN=$PN_CLI_MAX_TOKENS_IN
+		PN_RT_TOKENS_IN_SET=1
+	fi
+	if [ -n "${PN_CLI_MAX_TOKENS_OUT:-}" ]; then
+		PONY_MAX_TOKENS_OUT=$PN_CLI_MAX_TOKENS_OUT
+		PN_RT_TOKENS_OUT_SET=1
+	elif [ -n "${PN_CLI_MAX_TOKENS:-}" ]; then
+		PONY_MAX_TOKENS_OUT=$PN_CLI_MAX_TOKENS
+		PN_RT_TOKENS_OUT_SET=1
+	fi
+	if command -v mode_validate >/dev/null 2>&1 && ! mode_validate "${PONY_MODE:-build}"; then
+		PONY_MODE=build
+	fi
+	if command -v tools_finalize >/dev/null 2>&1 && [ -s "${PN_TMP:-}/toolreg" ]; then
+		tools_finalize
 	fi
 	if [ -n "$_rs_cwd" ]; then
 		if [ -d "$_rs_cwd" ]; then
@@ -463,20 +592,34 @@ session_resume() {
 	fi
 	tail -n +2 "$PN_SESSION_FILE" > "$PN_TMP/messages.jsonl"
 	compact_reset
+	if [ "$_rs_state_loaded" = 1 ]; then
+		PN_CONTEXT_TOKENS=$_rs_loaded_ctx
+		printf '%s\n' "$PN_CONTEXT_TOKENS" > "$PN_TMP/context_tokens" 2>/dev/null || :
+		msg_count_set
+		[ -z "$_rs_title" ] && _rs_title=${PONY_TITLE:-}
+	else
+		msg_count_set
+		PN_GOAL=$_rs_goal
+		PN_GOAL_STATUS=$_rs_goal_status
+		PN_GOAL_REASON=$_rs_goal_reason
+		PN_GOAL_ROUNDS=${_rs_goal_rounds:-0}
+		case "$PN_GOAL_ROUNDS" in '' | -* | *[!0-9]*) PN_GOAL_ROUNDS=0 ;; esac
+		PN_GOAL_NEXT=""
+	fi
 	_session_title_refresh "$_rs_title"
-	PN_GOAL=$_rs_goal
-	PN_GOAL_STATUS=$_rs_goal_status
-	PN_GOAL_REASON=$_rs_goal_reason
-	PN_GOAL_NEXT=""
-	case "$_rs_goal_rounds" in '' | -* | *[!0-9]*) _rs_goal_rounds=0 ;; esac
-	PN_GOAL_ROUNDS=$_rs_goal_rounds
 	if [ -n "$_rs_todos" ]; then
 		printf '%s' "$_rs_todos" > "$PN_TMP/todos.json" 2>/dev/null || :
 	else
 		: > "$PN_TMP/todos.json" 2>/dev/null || :
 	fi
+	_rs_input="${PN_SESSION_FILE%.output.jsonl}.input.jsonl"
+	PN_INPUT_LAST_PATH=$_rs_input
+	PN_INPUT_NEXT_POLL_MS=0
+	pn_input_state_load "$_rs_input"
 	pn_export_pony_env
 	command -v pn_input_init >/dev/null 2>&1 && pn_input_init
+	PN_STATE_LOADING=0
+	pn_state_save_session
 	if [ -n "${PONY_DEBUG:-}" ]; then
 		pn_file_lines "$PN_TMP/messages.jsonl"
 		pn_debug "session resume: $PN_SESSION_FILE ($PN_LINES msgs)"
@@ -491,7 +634,9 @@ session_delete() {
 	fi
 	_sd_bn=${_sd_file##*/}
 	_sd_name=${_sd_bn%.output.jsonl}
-	_sd_in="${_sd_file%.output.jsonl}.input.jsonl"
+	_sd_base=${_sd_file%.output.jsonl}
+	_sd_in="${_sd_base}.input.jsonl"
+	_sd_state="${_sd_base}.state"
 	_sd_bg="${PONY_BG_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-}}/bg}"
 	if [ -d "$_sd_bg" ]; then
 		for _sd_bgd in "$_sd_bg"/bg_*; do
@@ -504,11 +649,11 @@ session_delete() {
 		done
 	fi
 	_sd_exp="${PONY_DATA_DIR:-${PONY_HOME:-}}/exports/${_sd_name}.json"
-	rm -f "$_sd_file" "$_sd_file.pid" "$_sd_in" "${_sd_in}.state" "$_sd_exp" || {
+	rm -f "$_sd_file" "$_sd_file.pid" "$_sd_in" "$_sd_state" "${_sd_in}.state" "$_sd_exp" || {
 		pn_warn "delete: cannot remove session: $_sd_name"
 		return 1
 	}
-	for _sd_tmp in "$_sd_file".meta.* "$_sd_in".* "$_sd_file".*.tmp; do
+	for _sd_tmp in "$_sd_file".meta.* "$_sd_state".* "$_sd_in".* "$_sd_file".*.tmp; do
 		[ -e "$_sd_tmp" ] && rm -f -- "$_sd_tmp" 2>/dev/null || :
 	done
 	if [ -n "${PN_SESSION_FILE:-}" ] && [ "$_sd_file" = "$PN_SESSION_FILE" ]; then
@@ -581,6 +726,13 @@ session_revert() {
 			mv "$PN_TMP/session.rev" "$PN_SESSION_FILE" || return 1
 	fi
 	compact_reset
+	PN_LAST_IN_TOKENS=0
+	PN_LAST_OUT_TOKENS=0
+	PN_ITER=0
+	PN_TOOL_CALLS_TOTAL=0
+	msg_count_set
+	pn_state_status idle
+	command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
 	rm -f "${PN_TMP:-}/req.json" 2>/dev/null || :
 	printf 'reverted %s message(s), %s remaining\n' "$_rv_n" "$_rv_keep"
 	return 0
@@ -598,6 +750,13 @@ session_clear() {
 		session_meta_set todos "" 2>/dev/null || :
 	fi
 	compact_reset
+	PN_LAST_IN_TOKENS=0
+	PN_LAST_OUT_TOKENS=0
+	PN_ITER=0
+	PN_TOOL_CALLS_TOTAL=0
+	msg_count_set
+	pn_state_status idle
+	command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
 }
 
 # session_export [FILE] — export the current session as one JSON object to
@@ -740,6 +899,7 @@ msg_append() {
 	if [ -n "${PN_SESSION_FILE:-}" ] && [ -f "${PN_SESSION_FILE:-/nonexistent}" ]; then
 		printf '%s\n' "$1" >> "$PN_SESSION_FILE"
 	fi
+	PN_MSG_COUNT=$(( ${PN_MSG_COUNT:-0} + 1 ))
 }
 
 msg_count_set() {

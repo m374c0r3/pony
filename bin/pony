@@ -29,7 +29,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.62.2"
+PN_VERSION="0.63.0"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -150,7 +150,7 @@ examples:
 config (all sourced, in order):
   \$PONY_HOME/pony.conf   ~/.pony/pony.conf
   .pony/pony.conf         project config
-  sessions:               ${PONY_SESSIONS_DIR:-\$PONY_HOME/sessions}/<id>.output.jsonl (log), <id>.input.jsonl (events)
+  sessions:               ${PONY_SESSIONS_DIR:-\$PONY_HOME/sessions}/<id>.output.jsonl (log), <id>.input.jsonl (events), <id>.state (runtime state)
   -c <file>              extra
   \$PONY_HOME/extensions/*.sh, .pony/extensions/*.sh
   \$PONY_HOME/models.conf / providers.conf (created by --init and auto-loaded when present)
@@ -336,6 +336,11 @@ PN_TMP=$(mktemp -d "${TMPDIR:-/tmp}/pony.XXXXXX") || \
 : > "$PN_TMP/mock_turn"
 : > "$PN_TMP/agents.extra"
 printf '0\n' > "$PN_TMP/context_tokens"
+PN_STATE_FILE=""
+PN_STATE_LOADING=0
+PN_INPUT_LAST_PATH=""
+PN_INPUT_NEXT_POLL_MS=0
+PN_CONTEXT_TOKENS=0
 trap 'session_pid_unregister 2>/dev/null; pn_cleanup' EXIT
 PN_POLL_PID=""
 PN_POLL_WAKE=0

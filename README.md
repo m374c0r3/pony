@@ -11,25 +11,25 @@ runtime.
 
 [![License: GPLv3 ∧ FAIWL](https://img.shields.io/badge/license-GPLv3%20%E2%88%A7%20FAIWL-blue)](https://github.com/m374c0r3/faiwl)
 [![Runtime: POSIX sh + AWK](https://img.shields.io/badge/runtime-POSIX%20sh%20%2B%20AWK-brightgreen)](#requirements)
-[![Tests: 815](https://img.shields.io/badge/tests-815%20passing-brightgreen)](#tests)
+[![Tests: 837](https://img.shields.io/badge/tests-837%20passing-brightgreen)](#tests)
 
 ## Benchmark
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.62.2, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.63.0, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.62.2 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.63.0 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
-| CLI startup median | **2.5 ms** | 127.7 ms | 50.1 ms |
-| CLI startup RSS | **0.9 MB** | 101.2 MB | 88.8 MB |
-| One-shot turn median | **54.5 ms** | 186.6 ms | 589.7 ms |
-| One-shot turn RSS | **21.5 MB** | 116.1 MB | 406.8 MB |
+| CLI startup median | **2.6 ms** | 131.7 ms | 52.7 ms |
+| CLI startup RSS | **1.0 MB** | 101.4 MB | 91.4 MB |
+| One-shot turn median | **63.0 ms** | 200.9 ms | 622.4 ms |
+| One-shot turn RSS | **21.6 MB** | 117.0 MB | 415.8 MB |
 | HTTP requests / turn | 1 | 1 | 1 |
 | Request bytes | 8021 | 5477 | 20497 |
 
 Pony is ~51× faster to start than pi and ~20× faster than opencode, with
-~3.4× and ~10.8× faster mock turns respectively. Latency excludes real model
+~3.2× and ~9.9× faster mock turns respectively. Latency excludes real model
 time; pi runs offline without session/skills/context/MCP, opencode runs
 standalone with `--title bench`, and pony runs `--no-session-output -q`.
 
@@ -45,7 +45,7 @@ standalone with `--title bench`, and pony runs `--no-session-output -q`.
 - **Pure POSIX runtime** — `dash`, `busybox ash`, `bash`, `ksh`, `mawk`,
   `gawk`, `busybox awk`, plus `curl` or `wget`. No runtime dependencies.
 - **Small and fast** — ~12.7k lines of sh/AWK in under 1 MB; measured CLI
-  startup ~2.5 ms and a one-shot mock turn ~55 ms / 21 MB RSS.
+  startup ~2.6 ms and a one-shot mock turn ~63 ms / 22 MB RSS.
 - **Unified-memory friendly** — the harness stays tiny (under 1 MB on disk,
   a few MB at idle, ~21 MB RSS for an active turn), leaving more unified
   memory available for local models on laptops such as Apple Silicon, AMD
@@ -234,9 +234,13 @@ Switch with **Shift+Tab** (draft preserved), `/plan`, `/build`, `/btw`,
 ## Sessions
 
 Sessions live in `~/.pony/sessions/<id>.output.jsonl` with matching
-`<id>.input.jsonl` event logs. One JSON object per line; the first line is
-session metadata. New sessions are listed and can be resumed as `latest`
-immediately, even before the first message.
+`<id>.input.jsonl` event logs and `<id>.state` runtime state. One JSON object
+per line in output/input logs; the first output line is session metadata.
+`<id>.state` is sourced at startup (exported `PONY_*` globals, plain internal
+state: input cursor, runtime/model/variant, counters and idle/reasoning/tool/
+content phase) and saved only at key points (request/tool/turn boundaries,
+runtime switches, input cursor updates). New sessions are listed and can be
+resumed as `latest` immediately, even before the first message.
 
 ```sh
 pony -s latest                  # resume newest session
@@ -250,9 +254,9 @@ pony --import session.json
 
 `PONY_INPUT_FILE` accepts append-only JSONL events: `signal.term`,
 `signal.stop`, `signal.cont`, `signal.kill`, `signal.int`, and
-`message.created`. The processed cursor is stored in `<id>.input.jsonl.state`,
-so restarts skip already-processed events. `SIGUSR1` reloads configuration
-and resumes generation; `SIGUSR2` polls input events immediately.
+`message.created`. The processed cursor lives in `<id>.state`, so restarts
+skip already-processed events. `SIGUSR1` reloads configuration and resumes
+generation; `SIGUSR2` polls input events immediately.
 
 ## TUI and CLI
 
@@ -313,7 +317,7 @@ bash test/run.sh
 busybox sh test/run.sh
 ```
 
-The hermetic suite currently has **815 checks** (same result on all three
+The hermetic suite currently has **837 checks** (same result on all three
 shells) covering JSON/SSE parsing, UTF-8 including Cyrillic and emoji,
 read/write/edit/patch/exec flows, hooks/extensions, sessions, resume/follow,
 variants and model parameters, AGENTS.md, compaction, streaming labels,

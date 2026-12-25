@@ -20,6 +20,7 @@ compact_header() {
 }
 
 compact_reset() {
+	PN_CONTEXT_TOKENS=0
 	printf '0\n' > "$PN_TMP/context_tokens" 2>/dev/null || :
 }
 
@@ -29,7 +30,8 @@ compact_record_usage() {
 	[ "${PN_USAGE_IN:--1}" -ge 0 ] 2>/dev/null || return 0
 	_ct=${PN_USAGE_OUT:--1}
 	[ "$_ct" -ge 0 ] 2>/dev/null || _ct=0
-	printf '%s\n' "$((PN_USAGE_IN + _ct))" > "$PN_TMP/context_tokens"
+	PN_CONTEXT_TOKENS=$((PN_USAGE_IN + _ct))
+	printf '%s\n' "$PN_CONTEXT_TOKENS" > "$PN_TMP/context_tokens"
 }
 
 # compact_estimate_file FILE — chars/4 token estimate for a messages JSONL.
@@ -145,6 +147,9 @@ compact_run() {
 	fi
 
 	_c_new_est=$(compact_estimate_file "$PN_TMP/messages.jsonl")
-	printf '%s\n' "$_c_new_est" > "$PN_TMP/context_tokens"
+	PN_CONTEXT_TOKENS=$_c_new_est
+	printf '%s\n' "$PN_CONTEXT_TOKENS" > "$PN_TMP/context_tokens"
+	msg_count_set
+	command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
 	return 0
 }

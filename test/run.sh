@@ -1164,8 +1164,8 @@ assert_contains_fixed "events: idle signal.cont clears pause" "$T/ev/out.txt" "I
 assert_contains_fixed "events: idle signal.int stays in prompt" "$T/ev/out.txt" "IDLE_INT_RC=0"
 
 # ---------------------------------------------------------------------------
-section "unit: input cursor persists across restarts"
-mkdir -p "$T/evp/tmp1" "$T/evp/tmp2"
+section "unit: session .state persists input cursor across restarts"
+mkdir -p "$T/evp/tmp1" "$T/evp/tmp2" "$T/evp/sessions"
 cat > "$T/evp/unit.sh" <<'EOF'
 #!/bin/sh
 . "$PN_TEST_SRC/lib/util.sh"
@@ -1177,7 +1177,11 @@ ev_reset() {
 	PN_EVENT_CONT=0; PN_PAUSED=0; PN_INPUT_RECEIVED=0; PN_INPUT_TEXT=""
 	PN_INPUT_FROM=""; PN_INTERRUPTED=0
 }
-PONY_INPUT_FILE="$EV_FILE"
+PN_SESSION_NAME=sess1
+PN_SESSION_FILE="$EV_SESSIONS/sess1.output.jsonl"
+PN_STATE_FILE="$EV_SESSIONS/sess1.state"
+PONY_INPUT_FILE="$EV_SESSIONS/sess1.input.jsonl"
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z","title":"t"}' > "$PN_SESSION_FILE"
 if [ "$EV_PHASE" = 1 ]; then
 	PN_TMP="$EV_TMP1"
 	printf '%s\n' '{"event":"message.created","from":"a","data":"OLD"}' > "$PONY_INPUT_FILE"
@@ -1185,8 +1189,9 @@ if [ "$EV_PHASE" = 1 ]; then
 	printf 'A=[%s] OFF=[%s]\n' "$PN_INPUT_TEXT" "$(cat "$PN_TMP/input.offset")"
 else
 	PN_TMP="$EV_TMP2"
-	_PN_ENV_VARS="PONY_MODEL"
-	pn_export_pony_env
+	. "$PN_STATE_FILE" || exit 1
+	PN_INPUT_LAST_PATH="$PONY_INPUT_FILE"
+	pn_input_state_load "$PONY_INPUT_FILE"
 	printf 'LOADED_OFF=[%s]\n' "$(cat "$PN_TMP/input.offset")"
 	ev_reset
 	pn_event_poll; printf 'B_NONE=%s TEXT=[%s]\n' "$?" "$PN_INPUT_TEXT"
@@ -1197,14 +1202,24 @@ fi
 EOF
 (
 	cd "$T/evp" || exit 1
-	PN_TEST_SRC="$PN_TEST_SRC" EV_PHASE=1 \
-		EV_FILE="$T/evp/events.input.jsonl" EV_TMP1="$T/evp/tmp1" EV_TMP2="$T/evp/tmp2" \
+	PN_TEST_SRC="$PN_TEST_SRC" EV_PHASE=1 EV_SESSIONS="$T/evp/sessions" \
+		EV_TMP1="$T/evp/tmp1" EV_TMP2="$T/evp/tmp2" \
 		$PN_SH "$T/evp/unit.sh" > "$T/evp/out1.txt" 2>&1
-	PN_TEST_SRC="$PN_TEST_SRC" EV_PHASE=2 \
-		EV_FILE="$T/evp/events.input.jsonl" EV_TMP1="$T/evp/tmp1" EV_TMP2="$T/evp/tmp2" \
-		$PN_SH "$T/evp/unit.sh" > "$T/evp/out2.txt" 2>&1
 )
 assert_contains_fixed "input cursor: first process handles event" "$T/evp/out1.txt" "A=[OLD] OFF=[52]"
+assert_contains_fixed "input cursor: state file written for session" "$T/evp/sessions/sess1.state" "PN_INPUT_OFFSET='52'"
+assert_contains_fixed "input cursor: globals exported in state" "$T/evp/sessions/sess1.state" "export PONY_MODE='build'"
+if [ ! -e "$T/evp/sessions/sess1.input.jsonl.state" ]; then
+	ok "input cursor: legacy .input.jsonl.state not created"
+else
+	ko "input cursor: legacy .input.jsonl.state not created"
+fi
+(
+	cd "$T/evp" || exit 1
+	PN_TEST_SRC="$PN_TEST_SRC" EV_PHASE=2 EV_SESSIONS="$T/evp/sessions" \
+		EV_TMP1="$T/evp/tmp1" EV_TMP2="$T/evp/tmp2" \
+		$PN_SH "$T/evp/unit.sh" > "$T/evp/out2.txt" 2>&1
+)
 assert_contains_fixed "input cursor: restart loads saved offset" "$T/evp/out2.txt" "LOADED_OFF=[52]"
 assert_contains_fixed "input cursor: restart does not replay processed event" "$T/evp/out2.txt" "B_NONE=1 TEXT=[]"
 assert_contains_fixed "input cursor: only newly appended event is read" "$T/evp/out2.txt" "B_NEW=[b:NEW] RC=0"
@@ -3342,6 +3357,7 @@ printf '0\n' > "$T/del/data/bg/bg_keep/rc"
 : > "$T/del/data/sessions/bbb222.output.jsonl.pid"
 : > "$T/del/data/sessions/bbb222.output.jsonl.meta.abc123"
 : > "$T/del/data/sessions/bbb222.input.jsonl.tmp"
+: > "$T/del/data/sessions/bbb222.state"
 : > "$T/del/data/sessions/bbb222.input.jsonl.state"
 : > "$T/del/data/exports/bbb222.json"
 TZ=UTC touch -t 202601010000 "$T/del/data/sessions/aaa111.output.jsonl"
@@ -3367,6 +3383,7 @@ if [ ! -e "$T/del/data/sessions/bbb222.input.jsonl" ] && \
 	[ ! -e "$T/del/data/sessions/bbb222.output.jsonl.pid" ] && \
 	[ ! -e "$T/del/data/sessions/bbb222.output.jsonl.meta.abc123" ] && \
 	[ ! -e "$T/del/data/sessions/bbb222.input.jsonl.tmp" ] && \
+	[ ! -e "$T/del/data/sessions/bbb222.state" ] && \
 	[ ! -e "$T/del/data/sessions/bbb222.input.jsonl.state" ] && \
 	[ ! -e "$T/del/data/exports/bbb222.json" ]; then
 	ok "delete: session in/out/pid/temp/export files removed"
@@ -3934,6 +3951,21 @@ assert_contains_fixed "session meta: new session takes first model" "$_smeta_ses
 assert_contains_fixed "session meta: new session takes first variant" "$_smeta_sess" '"variant":"low"'
 assert_contains_fixed "session meta: first model wire id used" "$_smeta_req" '"model":"wire-a"'
 assert_contains_fixed "session meta: first variant params used" "$_smeta_req" '"reasoning_effort":"low"'
+_smeta_state="${_smeta_sess%.output.jsonl}.state"
+assert_contains_fixed "session state: file created next to session" "$_smeta_state" "export PONY_MODEL='a'"
+assert_contains_fixed "session state: variant exported" "$_smeta_state" "export PONY_VARIANT='low'"
+assert_contains_fixed "session state: mode exported" "$_smeta_state" "export PONY_MODE='build'"
+assert_contains_fixed "session state: idle status saved" "$_smeta_state" "PN_STATE_STATUS='idle'"
+if grep -q '^export PN_' "$_smeta_state"; then
+	ko "session state: internal variables are not exported"
+else
+	ok "session state: internal variables are not exported"
+fi
+if [ ! -e "${_smeta_sess%.output.jsonl}.input.jsonl.state" ]; then
+	ok "session state: no legacy input sidecar"
+else
+	ko "session state: no legacy input sidecar"
+fi
 printf '%s\n' '{"type":"meta","version":1,"model":"a","provider":"mp","cwd":"'"$T/smeta/proj"'","created":"2026-01-01T00:00:00Z","title":"restore","variant":"high"}' '{"role":"user","content":"old"}' > "$T/smeta/sessions/meta01.output.jsonl"
 rm -rf "$T/smeta/tmp"/*
 (
@@ -3945,6 +3977,8 @@ rm -rf "$T/smeta/tmp"/*
 _smeta_req2=$(ls -t "$T"/smeta/tmp/pony.*/req.json 2>/dev/null | head -1)
 assert_contains_fixed "session meta: resume restores model" "$_smeta_req2" '"model":"wire-a"'
 assert_contains_fixed "session meta: resume restores variant" "$_smeta_req2" '"reasoning_effort":"high"'
+assert_contains_fixed "session state: resume creates state file" "$T/smeta/sessions/meta01.state" "export PONY_MODEL='a'"
+assert_contains_fixed "session state: resume state keeps variant" "$T/smeta/sessions/meta01.state" "export PONY_VARIANT='high'"
 rm -rf "$T/smeta/tmp"/*
 (
 	cd "$T/smeta/proj" || exit 1
@@ -3955,6 +3989,18 @@ rm -rf "$T/smeta/tmp"/*
 _smeta_req4=$(ls -t "$T"/smeta/tmp/pony.*/req.json 2>/dev/null | head -1)
 assert_contains_fixed "session meta: CLI model overrides resumed model" "$_smeta_req4" '"model":"wire-b"'
 assert_contains_fixed "session meta: CLI model picks its first variant" "$_smeta_req4" '"reasoning_effort":"low"'
+assert_contains_fixed "session state: CLI override persisted in state" "$T/smeta/sessions/meta01.state" "export PONY_MODEL='b'"
+assert_contains_fixed "session state: CLI variant persisted in state" "$T/smeta/sessions/meta01.state" "export PONY_VARIANT='fast'"
+rm -rf "$T/smeta/tmp"/*
+(
+	cd "$T/smeta/proj" || exit 1
+	PONY_HOME="$T/smeta/conf" PONY_DATA_DIR="$T/smeta/data5" PONY_SESSIONS_DIR="$T/smeta/sessions" \
+		TMPDIR="$T/smeta/tmp" PONY_KEEP_TMP=1 \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -s meta01 --mock-dir "$T/smeta/mock" -p "state restore" > "$T/smeta/out5.txt" 2>&1
+)
+_smeta_req5=$(ls -t "$T"/smeta/tmp/pony.*/req.json 2>/dev/null | head -1)
+assert_contains_fixed "session state: resumed runtime restored from state" "$_smeta_req5" '"model":"wire-b"'
+assert_contains_fixed "session state: resumed variant restored from state" "$_smeta_req5" '"reasoning_effort":"low"'
 (
 	cd "$T/smeta/proj" || exit 1
 	PONY_HOME="$T/smeta/conf" PONY_DATA_DIR="$T/smeta/data3" PONY_SESSIONS_DIR="$T/smeta/sessions" \
@@ -3963,6 +4009,36 @@ assert_contains_fixed "session meta: CLI model picks its first variant" "$_smeta
 )
 _smeta_c=$(grep -l '"model":"c"' "$T"/smeta/sessions/*.output.jsonl 2>/dev/null | head -1)
 assert_contains_fixed "session meta: model without variants stores (none)" "$_smeta_c" '"variant":"(none)"'
+
+# ---------------------------------------------------------------------------
+section "e2e: session .state stores counters, limits and live status"
+mkdir -p "$T/stcount/conf" "$T/stcount/mock" "$T/stcount/proj" "$T/stcount/sessions" "$T/stcount/tmp"
+cat > "$T/stcount/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+EOF
+cat > "$T/stcount/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"STATE-OK"},"finish_reason":"stop"}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop","usage":{"prompt_tokens":42,"completion_tokens":7}}]}
+data: [DONE]
+SSE
+(
+	cd "$T/stcount/proj" || exit 1
+	PONY_HOME="$T/stcount/conf" PONY_DATA_DIR="$T/stcount/data" \
+		PONY_SESSIONS_DIR="$T/stcount/sessions" TMPDIR="$T/stcount/tmp" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/stcount/mock" --max-iter 5 -p "counter test" > "$T/stcount/out.txt" 2>&1
+)
+_stcsess=$(ls "$T/stcount/sessions"/*.output.jsonl 2>/dev/null | head -1)
+_stcstate="${_stcsess%.output.jsonl}.state"
+assert_contains_fixed "state counters: loop limit exported" "$_stcstate" "export PONY_MAX_ITER='5'"
+assert_contains_fixed "state counters: input tokens saved" "$_stcstate" "PN_LAST_IN_TOKENS='42'"
+assert_contains_fixed "state counters: output tokens saved" "$_stcstate" "PN_LAST_OUT_TOKENS='7'"
+assert_contains_fixed "state counters: steps saved" "$_stcstate" "PN_ITER='1'"
+assert_contains_fixed "state counters: message count saved" "$_stcstate" "PN_MSG_COUNT='2'"
+assert_contains_fixed "state counters: context tokens saved" "$_stcstate" "PN_CONTEXT_TOKENS='49'"
+assert_contains_fixed "state counters: idle phase saved" "$_stcstate" "PN_STATE_IDLE='1'"
 
 # ---------------------------------------------------------------------------
 section "e2e: stream completes on [DONE] without waiting for EOF"

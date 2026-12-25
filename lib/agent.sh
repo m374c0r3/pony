@@ -8,6 +8,33 @@ agent_msg_count() {
 	fi
 }
 
+agent_state_idle() {
+	command -v pn_state_status >/dev/null 2>&1 && pn_state_status idle
+	command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
+}
+
+agent_state_response() {
+	_sr_nt=${1:-0}
+	case "$_sr_nt" in '' | *[!0-9]*) _sr_nt=0 ;; esac
+	PN_STATE_IDLE=0
+	PN_STATE_REASONING=0
+	[ -s "$PN_TMP/thinking.txt" ] && PN_STATE_REASONING=1
+	PN_STATE_CONTENT=0
+	[ -s "$PN_TMP/content.txt" ] && PN_STATE_CONTENT=1
+	PN_STATE_TOOL=0
+	if [ "$_sr_nt" -gt 0 ]; then
+		PN_STATE_TOOL=1
+		PN_STATE_STATUS=tool
+	elif [ -s "$PN_TMP/content.txt" ]; then
+		PN_STATE_STATUS=content
+	elif [ -s "$PN_TMP/thinking.txt" ]; then
+		PN_STATE_STATUS=reasoning
+	else
+		PN_STATE_STATUS=content
+	fi
+	command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
+}
+
 agent_user_message() {
 	command -v session_ensure_file >/dev/null 2>&1 && session_ensure_file || :
 	if [ -n "${PN_SESSION_FILE:-}" ]; then
@@ -63,6 +90,7 @@ agent_turn() {
 		PN_IN_AGENT_TURN=0
 		tui_note "interrupted"
 		PN_INTERRUPTED=0
+		agent_state_idle
 		return 130
 	fi
 
@@ -105,6 +133,8 @@ agent_turn() {
 			PN_LIMIT_REACHED=1
 			break
 		fi
+		command -v pn_state_status >/dev/null 2>&1 && pn_state_status reasoning
+		command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
 		pn_now_ms_set
 		_t0=$PN_NOW_MS
 		llm_stream
@@ -129,6 +159,7 @@ agent_turn() {
 				agent_rollback "$_snap_m" "$_snap_s"
 				PN_IN_AGENT_TURN=0
 				PN_INTERRUPTED=0
+				agent_state_idle
 				command -v pn_exit_kill >/dev/null 2>&1 && pn_exit_kill
 				return 0
 			fi
@@ -136,6 +167,7 @@ agent_turn() {
 				agent_rollback "$_snap_m" "$_snap_s"
 				PN_IN_AGENT_TURN=0
 				PN_INTERRUPTED=0
+				agent_state_idle
 				return 0
 			fi
 			if [ "${PN_INPUT_RECEIVED:-0}" = 1 ]; then
@@ -163,6 +195,7 @@ agent_turn() {
 			tui_note "interrupted"
 			PN_EVENT_INT=0
 			PN_INTERRUPTED=0
+			agent_state_idle
 			return 130
 		fi
 
@@ -171,6 +204,7 @@ agent_turn() {
 			tui_note "stream error"
 			tui_stream_error
 			agent_rollback "$_snap_m" "$_snap_s"
+			agent_state_idle
 			return 1
 		fi
 
@@ -182,7 +216,8 @@ agent_turn() {
 		if [ "$_pt" -ge 0 ] 2>/dev/null; then
 			_ctu=$_ct
 			[ "$_ctu" -ge 0 ] 2>/dev/null || _ctu=0
-			printf '%s\n' "$((_pt + _ctu))" > "$PN_TMP/context_tokens"
+			PN_CONTEXT_TOKENS=$((_pt + _ctu))
+			printf '%s\n' "$PN_CONTEXT_TOKENS" > "$PN_TMP/context_tokens"
 		else
 			_pt=""
 		fi
@@ -221,6 +256,7 @@ agent_turn() {
 		else
 			msg_append "{\"role\":\"assistant\",\"content\":\"$_cesc\"}"
 		fi
+		agent_state_response "$_nt"
 
 		if [ "$_nt" -eq 0 ]; then
 			if [ "${PN_MAX_TOKENS_IN_REACHED:-0}" = 1 ]; then
@@ -235,12 +271,19 @@ agent_turn() {
 
 		agent_run_tools "$_nt"
 		PN_TOOL_CALLS_TOTAL=$((PN_TOOL_CALLS_TOTAL + _nt))
+		PN_STATE_IDLE=0
+		PN_STATE_STATUS=tool
+		PN_STATE_REASONING=0
+		PN_STATE_CONTENT=0
+		PN_STATE_TOOL=1
+		command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
 
 		if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
 			if [ "${PN_EVENT_KILL:-0}" = 1 ]; then
 				agent_rollback "$_snap_m" "$_snap_s"
 				PN_IN_AGENT_TURN=0
 				PN_INTERRUPTED=0
+				agent_state_idle
 				command -v pn_exit_kill >/dev/null 2>&1 && pn_exit_kill
 				return 0
 			fi
@@ -248,6 +291,7 @@ agent_turn() {
 				agent_rollback "$_snap_m" "$_snap_s"
 				PN_IN_AGENT_TURN=0
 				PN_INTERRUPTED=0
+				agent_state_idle
 				return 0
 			fi
 			if [ "${PN_INPUT_RECEIVED:-0}" = 1 ] && [ "${PN_EVENT_MESSAGE:-0}" = 1 ]; then
@@ -267,6 +311,7 @@ agent_turn() {
 			agent_rollback "$_snap_m" "$_snap_s"
 			PN_EVENT_INT=0
 			PN_INTERRUPTED=0
+			agent_state_idle
 			return 130
 		fi
 
@@ -281,6 +326,7 @@ agent_turn() {
 				PN_IN_AGENT_TURN=0
 				tui_note "interrupted"
 				PN_INTERRUPTED=0
+				agent_state_idle
 				return 130
 			fi
 			agent_msg_count; _snap_m=$PN_MSG_COUNT
@@ -292,6 +338,7 @@ agent_turn() {
 			PN_IN_AGENT_TURN=0
 			tui_note "interrupted"
 			PN_INTERRUPTED=0
+			agent_state_idle
 			return 130
 		fi
 		agent_msg_count; _snap_m=$PN_MSG_COUNT
@@ -324,6 +371,7 @@ agent_turn() {
 	done
 
 	PN_IN_AGENT_TURN=0
+	agent_state_idle
 	if pn_is_raw; then
 		: # raw provider stream was already printed by llm_sink
 	elif pn_is_quiet; then
@@ -496,4 +544,5 @@ agent_rollback() {
 			&& mv "$PN_TMP/session.rb" "$PN_SESSION_FILE"
 	fi
 	compact_reset
+	msg_count_set
 }

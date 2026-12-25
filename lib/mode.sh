@@ -25,6 +25,7 @@ mode_set() {
 	PN_RT_MODE_SET=1
 	tools_finalize
 	pn_export_pony_env
+	command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
 	return 0
 }
 

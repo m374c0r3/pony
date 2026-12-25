@@ -8,6 +8,27 @@ PN_US=$(printf '\037')
 PN_NL='
 '
 
+: "${PN_STATE_LOADING:=0}"
+: "${PN_STATE_STATUS:=idle}"
+: "${PN_STATE_IDLE:=1}"
+: "${PN_STATE_REASONING:=0}"
+: "${PN_STATE_TOOL:=0}"
+: "${PN_STATE_CONTENT:=0}"
+: "${PN_INPUT_OFFSET:=0}"
+: "${PN_INPUT_META:=}"
+: "${PN_INPUT_SIG:=}"
+: "${PN_LAST_IN_TOKENS:=0}"
+: "${PN_LAST_OUT_TOKENS:=0}"
+: "${PN_ITER:=0}"
+: "${PN_TOOL_CALLS_TOTAL:=0}"
+: "${PN_MSG_COUNT:=0}"
+: "${PN_CONTEXT_TOKENS:=0}"
+: "${PN_GOAL:=}"
+: "${PN_GOAL_STATUS:=}"
+: "${PN_GOAL_ROUNDS:=0}"
+: "${PN_GOAL_REASON:=}"
+: "${PN_GOAL_NEXT:=}"
+
 pn_have() { command -v -- "$1" >/dev/null 2>&1; }
 
 pn_warn() { printf 'pony: %s\n' "$1" >&2; }
@@ -195,6 +216,7 @@ limit_set_field() {
 			;;
 	esac
 	pn_export_pony_env
+	command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
 	return 0
 }
 
@@ -452,39 +474,174 @@ pn_exit_kill() {
 	exit 137
 }
 
-# pn_input_state_load FILE — load the persisted event cursor for FILE into
-# PN_TMP and process variables; initialize to the start when absent.
-pn_input_state_load() {
-	_pisl_f=${1:-}
-	[ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ] || return 0
-	_pisl_off=0
-	_pisl_meta=""
-	_pisl_sig=""
-	if [ -n "$_pisl_f" ] && [ -f "${_pisl_f}.state" ]; then
-		_pisl_off=$(sed -n '1p' "${_pisl_f}.state" 2>/dev/null)
-		_pisl_meta=$(sed -n '2p' "${_pisl_f}.state" 2>/dev/null)
-		_pisl_sig=$(sed -n '3p' "${_pisl_f}.state" 2>/dev/null)
-	fi
-	case "$_pisl_off" in '' | *[!0-9]*) _pisl_off=0 ;; esac
-	printf '%s\n' "$_pisl_off" > "$PN_TMP/input.offset" 2>/dev/null || :
-	printf '%s' "$_pisl_meta" > "$PN_TMP/input.meta" 2>/dev/null || :
-	printf '%s' "$_pisl_sig" > "$PN_TMP/input.sig" 2>/dev/null || :
-	PN_INPUT_OFFSET=$_pisl_off
-	PN_INPUT_META=$_pisl_meta
-	PN_INPUT_LAST_PATH=$_pisl_f
+# pn_state_path_for FILE — set PN_STATE_PATH to the session state file
+# (<id>.state) derived from an output/input session file.
+pn_state_path_for() {
+	case "${1:-}" in
+		*.output.jsonl) PN_STATE_PATH="${1%.output.jsonl}.state" ;;
+		*.input.jsonl)  PN_STATE_PATH="${1%.input.jsonl}.state" ;;
+		'')             PN_STATE_PATH="" ;;
+		*)              PN_STATE_PATH="${1}.state" ;;
+	esac
+}
+
+# pn_state_status NAME — set the live phase marker (idle|reasoning|tool|content).
+pn_state_status() {
+	case "$1" in
+		idle | reasoning | tool | content) ;;
+		*) return 1 ;;
+	esac
+	PN_STATE_STATUS=$1
+	PN_STATE_IDLE=0; PN_STATE_REASONING=0; PN_STATE_TOOL=0; PN_STATE_CONTENT=0
+	case "$1" in
+		idle)      PN_STATE_IDLE=1 ;;
+		reasoning) PN_STATE_REASONING=1 ;;
+		tool)      PN_STATE_TOOL=1 ;;
+		content)   PN_STATE_CONTENT=1 ;;
+	esac
 	return 0
 }
 
-# pn_input_state_save FILE OFFSET META SIG — persist the event cursor next to
-# FILE so a restarted pony resumes where the previous process stopped.
+# pn_input_state_mirror — keep the small per-process cursor cache in PN_TMP
+# in sync with the canonical PN_INPUT_* variables (used by the TUI watcher).
+pn_input_state_mirror() {
+	[ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ] || return 0
+	printf '%s\n' "${PN_INPUT_OFFSET:-0}" > "$PN_TMP/input.offset" 2>/dev/null || :
+	printf '%s' "${PN_INPUT_META:-}" > "$PN_TMP/input.meta" 2>/dev/null || :
+	printf '%s' "${PN_INPUT_SIG:-}" > "$PN_TMP/input.sig" 2>/dev/null || :
+	return 0
+}
+
+# pn_input_state_load FILE — reset the process cursor when the active input
+# path changes and mirror the current cursor for the TUI watcher.
+pn_input_state_load() {
+	_pisl_f=${1:-}
+	[ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ] || return 0
+	if [ "${PN_INPUT_LAST_PATH:-}" != "$_pisl_f" ]; then
+		PN_INPUT_LAST_PATH=$_pisl_f
+		PN_INPUT_OFFSET=0
+		PN_INPUT_META=""
+		PN_INPUT_SIG=""
+	fi
+	pn_input_state_mirror
+	return 0
+}
+
+# pn_input_state_save FILE OFFSET META SIG — update the input cursor and
+# persist it into the active session state file (<id>.state).
 pn_input_state_save() {
 	_piss_f=$1
-	[ -n "$_piss_f" ] || return 0
-	_piss_state="${_piss_f}.state"
-	_piss_tmp="${_piss_state}.tmp.$$"
-	( umask 077; printf '%s\n%s\n%s\n' "$2" "$3" "$4" > "$_piss_tmp" && \
-		mv -f "$_piss_tmp" "$_piss_state" ) 2>/dev/null || \
-		rm -f "$_piss_tmp" 2>/dev/null || :
+	PN_INPUT_OFFSET=${2:-0}
+	case "$PN_INPUT_OFFSET" in '' | *[!0-9]*) PN_INPUT_OFFSET=0 ;; esac
+	PN_INPUT_META=${3:-}
+	PN_INPUT_SIG=${4:-}
+	pn_input_state_mirror
+	if [ -e "${_piss_f}.state" ]; then
+		rm -f "${_piss_f}.state" 2>/dev/null || :
+	fi
+	if [ -n "${PN_SESSION_FILE:-}" ]; then
+		pn_state_save_session
+	fi
+	return 0
+}
+
+# pn_state_save_session — write runtime/model/counter/input state
+# to <id>.state as shell assignments (PONY_* exported, PN_* plain). Called
+# only at key points (request/tool/turn boundaries, runtime switches, input
+# cursor updates) so streaming itself stays zero-write.
+pn_state_save_session() {
+	[ "${PN_STATE_LOADING:-0}" = 1 ] && return 0
+	[ -z "${PN_NO_SESSION_OUTPUT:-}" ] || return 0
+	[ -n "${PN_SESSION_FILE:-}" ] || return 0
+	pn_state_path_for "$PN_SESSION_FILE"
+	_pss_file=$PN_STATE_PATH
+	[ -n "$_pss_file" ] || return 0
+	if [ -n "${PN_TMP:-}" ] && [ -f "$PN_TMP/context_tokens" ]; then
+		IFS= read -r _pss_ctx < "$PN_TMP/context_tokens" 2>/dev/null || :
+		case "$_pss_ctx" in '' | *[!0-9]*) _pss_ctx=${PN_CONTEXT_TOKENS:-0} ;; esac
+		case "$_pss_ctx" in '' | *[!0-9]*) _pss_ctx=0 ;; esac
+		PN_CONTEXT_TOKENS=$_pss_ctx
+	fi
+	case "${PN_INPUT_OFFSET:-0}" in '' | *[!0-9]*) PN_INPUT_OFFSET=0 ;; esac
+	case "${PN_LAST_IN_TOKENS:-0}" in '' | *[!0-9]*) PN_LAST_IN_TOKENS=0 ;; esac
+	case "${PN_LAST_OUT_TOKENS:-0}" in '' | *[!0-9]*) PN_LAST_OUT_TOKENS=0 ;; esac
+	case "${PN_ITER:-0}" in '' | *[!0-9]*) PN_ITER=0 ;; esac
+	case "${PN_TOOL_CALLS_TOTAL:-0}" in '' | *[!0-9]*) PN_TOOL_CALLS_TOTAL=0 ;; esac
+	case "${PN_MSG_COUNT:-0}" in '' | *[!0-9]*) PN_MSG_COUNT=0 ;; esac
+	_pss_old="${PN_SESSION_FILE%.output.jsonl}.input.jsonl.state"
+	[ -e "$_pss_old" ] && rm -f "$_pss_old" 2>/dev/null || :
+	_pss_umask=""
+	if [ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ]; then
+		umask > "$PN_TMP/.state.umask" 2>/dev/null || :
+		IFS= read -r _pss_umask < "$PN_TMP/.state.umask" 2>/dev/null || :
+	fi
+	umask 077
+	{
+			printf '# pony session state v1\n'
+			pn_export_line PONY_SESSION "${PN_SESSION_NAME:-}"
+			pn_var_line PN_SESSION_NAME "${PN_SESSION_NAME:-}"
+			pn_export_line PONY_MODE "${PONY_MODE:-build}"
+			pn_export_line PONY_MODEL "${PONY_MODEL:-}"
+			pn_export_line PONY_MODEL_WIRE "${PN_MODEL_WIRE:-${PONY_MODEL:-}}"
+			pn_export_line PONY_MODEL_CONTEXT "${PN_MODEL_CTX:-${PONY_MODEL_CONTEXT:-0}}"
+			pn_export_line PONY_MODEL_OUTPUT "${PN_MODEL_OUT:-${PONY_MODEL_OUTPUT:-0}}"
+			pn_export_line PONY_PROVIDER "${PONY_PROVIDER:-}"
+			pn_export_line PONY_API_BASE "${PONY_API_BASE:-}"
+			pn_export_line PONY_VARIANT "${PONY_VARIANT:-}"
+			pn_export_line PONY_TITLE "${PONY_TITLE:-}"
+			pn_export_line PONY_COMPACT "${PONY_COMPACT:-auto}"
+			pn_export_line PONY_COMPACT_RESERVE "${PONY_COMPACT_RESERVE:-16384}"
+			pn_export_line PONY_COMPACT_KEEP_TOKENS "${PONY_COMPACT_KEEP_TOKENS:-20000}"
+			pn_export_line PONY_MAX_TOKENS_IN "${PONY_MAX_TOKENS_IN:-off}"
+			pn_export_line PONY_MAX_TOKENS_OUT "${PONY_MAX_TOKENS_OUT:-off}"
+			pn_export_line PONY_MAX_TOOL_CALLS "${PONY_MAX_TOOL_CALLS:-off}"
+			pn_export_line PONY_MAX_ITER "${PONY_MAX_ITER:-off}"
+			pn_export_line PONY_TOOLS_ENABLE "${PONY_TOOLS_ENABLE:-}"
+			pn_export_line PONY_TOOLS_DISABLE "${PONY_TOOLS_DISABLE:-}"
+			pn_var_line PN_STATE_STATUS "${PN_STATE_STATUS:-idle}"
+			pn_var_line PN_STATE_IDLE "${PN_STATE_IDLE:-1}"
+			pn_var_line PN_STATE_REASONING "${PN_STATE_REASONING:-0}"
+			pn_var_line PN_STATE_TOOL "${PN_STATE_TOOL:-0}"
+			pn_var_line PN_STATE_CONTENT "${PN_STATE_CONTENT:-0}"
+			pn_var_line PN_INPUT_OFFSET "${PN_INPUT_OFFSET:-0}"
+			pn_var_line PN_INPUT_META "${PN_INPUT_META:-}"
+			pn_var_line PN_INPUT_SIG "${PN_INPUT_SIG:-}"
+			pn_var_line PN_LAST_IN_TOKENS "${PN_LAST_IN_TOKENS:-0}"
+			pn_var_line PN_LAST_OUT_TOKENS "${PN_LAST_OUT_TOKENS:-0}"
+			pn_var_line PN_ITER "${PN_ITER:-0}"
+			pn_var_line PN_TOOL_CALLS_TOTAL "${PN_TOOL_CALLS_TOTAL:-0}"
+			pn_var_line PN_MSG_COUNT "${PN_MSG_COUNT:-0}"
+			pn_var_line PN_CONTEXT_TOKENS "${PN_CONTEXT_TOKENS:-0}"
+			pn_var_line PN_GOAL "${PN_GOAL:-}"
+			pn_var_line PN_GOAL_STATUS "${PN_GOAL_STATUS:-}"
+			pn_var_line PN_GOAL_ROUNDS "${PN_GOAL_ROUNDS:-0}"
+			pn_var_line PN_GOAL_REASON "${PN_GOAL_REASON:-}"
+			pn_var_line PN_GOAL_NEXT "${PN_GOAL_NEXT:-}"
+			pn_var_line PN_TOOLS_ENABLED "${PN_TOOLS_ENABLED:-}"
+			pn_var_line PN_MODEL_WIRE "${PN_MODEL_WIRE:-}"
+			pn_var_line PN_MODEL_CTX "${PN_MODEL_CTX:-0}"
+			pn_var_line PN_MODEL_OUT "${PN_MODEL_OUT:-0}"
+			pn_var_line PN_MODEL_PROVIDER "${PN_MODEL_PROVIDER:-}"
+			pn_var_line PN_PROVIDER_KIND "${PN_PROVIDER_KIND:-}"
+			pn_var_line PN_RT_MODE_SET "${PN_RT_MODE_SET:-}"
+			pn_var_line PN_RT_MODEL_SET "${PN_RT_MODEL_SET:-}"
+			pn_var_line PN_RT_PROVIDER_SET "${PN_RT_PROVIDER_SET:-}"
+			pn_var_line PN_RT_VARIANT_SET "${PN_RT_VARIANT_SET:-}"
+			pn_var_line PN_RT_LIMIT_SET "${PN_RT_LIMIT_SET:-}"
+			pn_var_line PN_RT_TOOL_CALLS_SET "${PN_RT_TOOL_CALLS_SET:-}"
+			pn_var_line PN_RT_TOKENS_IN_SET "${PN_RT_TOKENS_IN_SET:-}"
+			pn_var_line PN_RT_TOKENS_OUT_SET "${PN_RT_TOKENS_OUT_SET:-}"
+			if [ -n "${PN_TMP:-}" ] && [ -f "$PN_TMP/global_names" ]; then
+				while IFS= read -r _pss_gn; do
+					case "$_pss_gn" in '' | PONY_API_KEY) continue ;; PONY_*) ;; *) continue ;; esac
+					eval "_pss_gset=\${$_pss_gn+x}"
+					[ "$_pss_gset" = x ] || continue
+					eval "_pss_gval=\${$_pss_gn-}"
+					pn_export_line "$_pss_gn" "$_pss_gval"
+				done < "$PN_TMP/global_names"
+			fi
+	} > "$_pss_file" 2>/dev/null || :
+	umask "${_pss_umask:-022}"
 	return 0
 }
 
@@ -532,9 +689,7 @@ pn_input_init() {
 	if [ ! -f "$_pii_f" ]; then
 		( umask 077 && : > "$_pii_f" ) 2>/dev/null || :
 	fi
-	if [ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ] && [ ! -f "$PN_TMP/input.offset" ]; then
-		pn_input_state_load "$_pii_f"
-	fi
+	pn_input_state_load "$_pii_f"
 	return 0
 }
 
@@ -656,16 +811,11 @@ pn_event_poll() {
 		PN_INPUT_NEXT_POLL_MS=0
 		pn_input_state_load "$_evp_f"
 	fi
-	_evp_state_off="$PN_TMP/input.offset"
-	_evp_state_meta="$PN_TMP/input.meta"
-	_evp_state_sig="$PN_TMP/input.sig"
-	_evp_off=0
-	[ -f "$_evp_state_off" ] && { IFS= read -r _evp_off < "$_evp_state_off" 2>/dev/null || :; }
+	_evp_off=${PN_INPUT_OFFSET:-0}
 	case "$_evp_off" in '' | *[!0-9]*) _evp_off=0 ;; esac
 	_evp_prev_off=$_evp_off
 	_evp_prev_meta=${PN_INPUT_META:-}
-	_evp_old_sig=""
-	[ -f "$_evp_state_sig" ] && { IFS= read -r _evp_old_sig < "$_evp_state_sig" 2>/dev/null || :; }
+	_evp_old_sig=${PN_INPUT_SIG:-}
 	if [ "$_evp_force" = 1 ] || [ "${PN_INPUT_LAST_PATH:-}" != "$_evp_f" ] || [ -z "${PN_INPUT_META:-}" ]; then
 		_evp_meta_check=1
 	else
@@ -707,7 +857,6 @@ EOF
 		fi
 		PN_INPUT_META=$_evp_meta
 		PN_INPUT_LAST_PATH=$_evp_f
-		printf '%s' "$_evp_meta" > "$_evp_state_meta" 2>/dev/null || :
 	else
 		_evp_size=${PN_INPUT_META%%:*}
 		case "$_evp_size" in '' | *[!0-9]*) _evp_size=0 ;; esac
@@ -715,13 +864,10 @@ EOF
 	if [ "$_evp_size" -le "$_evp_off" ]; then
 		PN_INPUT_OFFSET=$_evp_off
 		if [ "$_evp_off" != "$_evp_prev_off" ] || [ "${PN_INPUT_META:-}" != "$_evp_prev_meta" ]; then
-			printf '%s\n' "$_evp_off" > "$_evp_state_off" 2>/dev/null || :
 			if [ "$_evp_off" -eq 0 ]; then
-				: > "$_evp_state_sig" 2>/dev/null || :
 				_evp_new_sig=""
 			else
-				_evp_new_sig=""
-				[ -f "$_evp_state_sig" ] && { IFS= read -r _evp_new_sig < "$_evp_state_sig" 2>/dev/null || :; }
+				_evp_new_sig=$_evp_old_sig
 			fi
 			pn_input_state_save "$_evp_f" "$_evp_off" "$PN_INPUT_META" "$_evp_new_sig"
 		fi
@@ -807,9 +953,6 @@ EOF
 	done < "$_evp_table"
 	[ "$_evp_consumed" -gt "$_evp_chunk_size" ] && _evp_consumed=$_evp_chunk_size
 	_evp_off=$((_evp_off + _evp_consumed))
-	PN_INPUT_OFFSET=$_evp_off
-	printf '%s\n' "$_evp_off" > "$_evp_state_off" 2>/dev/null || :
-	printf '%s' "$PN_INPUT_META" > "$_evp_state_meta" 2>/dev/null || :
 	_evp_new_sig=""
 	if [ "$_evp_off" -gt 0 ]; then
 		_evp_sl=128
@@ -818,7 +961,6 @@ EOF
 		_evp_ss=$(tail -c +"$((_evp_off - _evp_sl + 1))" "$_evp_f" 2>/dev/null | head -c "$_evp_sl" | cksum | { read -r _a _b; printf '%s' "$_a"; })
 		_evp_new_sig="${_evp_sl}:${_evp_sf}:${_evp_ss}"
 	fi
-	printf '%s' "$_evp_new_sig" > "$_evp_state_sig" 2>/dev/null || :
 	pn_input_state_save "$_evp_f" "$_evp_off" "$PN_INPUT_META" "$_evp_new_sig"
 	rm -f "$_evp_table" 2>/dev/null || :
 	[ "$_evp_handled" = 1 ] && return 0
@@ -873,27 +1015,38 @@ pn_print_exported_pony_env() {
 	return 0
 }
 
-pn_export_line() {
-	_pel_v=$2
-	case "$_pel_v" in
+pn_shell_quote_set() {
+	_psq_v=$1
+	case "$_psq_v" in
 		*"'"*)
-			_pel_out=""
+			_psq_out=""
 			while :; do
-				case "$_pel_v" in
+				case "$_psq_v" in
 					*"'"*)
-						_pel_out="$_pel_out${_pel_v%%"'"*}'\\''"
-						_pel_v=${_pel_v#*"'"}
+						_psq_out="$_psq_out${_psq_v%%"'"*}'\\''"
+						_psq_v=${_psq_v#*"'"}
 						;;
 					*)
-						_pel_out="$_pel_out$_pel_v"
+						_psq_out="$_psq_out$_psq_v"
 						break
 						;;
 				esac
 			done
-			_pel_v=$_pel_out
+			_psq_v=$_psq_out
 			;;
 	esac
-	printf "export %s='%s'\n" "$1" "$_pel_v"
+	PN_QUOTED=$_psq_v
+}
+
+pn_export_line() {
+	pn_shell_quote_set "$2"
+	printf "export %s='%s'\n" "$1" "$PN_QUOTED"
+	return 0
+}
+
+pn_var_line() {
+	pn_shell_quote_set "$2"
+	printf "%s='%s'\n" "$1" "$PN_QUOTED"
 	return 0
 }
 

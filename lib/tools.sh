@@ -1396,6 +1396,7 @@ tool_globals() {
 					printf '%s\n' "$_pg_name" >> "$PN_TMP/global_names" 2>/dev/null || :
 			fi
 			eval "_pg_out=\${$_pg_name-}"
+			command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
 			pn_export_line "$_pg_name" "$_pg_out"
 			;;
 		unset)
@@ -1407,6 +1408,7 @@ tool_globals() {
 					mv "$PN_TMP/global_names.tmp" "$PN_TMP/global_names" 2>/dev/null || \
 					rm -f "$PN_TMP/global_names.tmp" 2>/dev/null
 			fi
+			command -v pn_state_save_session >/dev/null 2>&1 && pn_state_save_session
 			printf 'unset %s\n' "$_pg_name"
 			;;
 		*)

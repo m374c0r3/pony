@@ -38,6 +38,15 @@ PN_NL='
 
 pn_have() { command -v -- "$1" >/dev/null 2>&1; }
 
+# pn_hook NAME [ARGS...] — invoke an optional extension hook safely.
+pn_hook() {
+	_ph_name=$1
+	shift
+	command -v "$_ph_name" >/dev/null 2>&1 || return 0
+	"$_ph_name" "$@" || :
+	return 0
+}
+
 pn_warn() { printf 'pony: %s\n' "$1" >&2; }
 pn_die()  { printf 'pony: %s\n' "$1" >&2; exit 1; }
 
@@ -459,6 +468,7 @@ pn_children_signal() {
 
 pn_exit_kill() {
 	pn_children_signal KILL
+	pn_hook hook_shutdown
 	command -v session_pid_unregister >/dev/null 2>&1 && session_pid_unregister 2>/dev/null || :
 	kill -s 9 "$$"
 	exit 137

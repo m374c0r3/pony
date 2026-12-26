@@ -1,7 +1,18 @@
 # sse-anthropic.awk — parse an Anthropic Messages API SSE stream.
 
+function mark_phase(p) {
+	if (PHASE_SEEN[p]++) return
+	if (OUT_PHASE != "") {
+		print p >> OUT_PHASE
+		close(OUT_PHASE)
+	}
+	if (SIGNAL_PID != "" && SIGNAL_PID != "0")
+		system("kill -USR2 " SIGNAL_PID " 2>/dev/null")
+}
+
 function live_text(c) {
 	if (c == "") return
+	mark_phase("content")
 	end_thinking()
 	printf "%s", c >> OUT_CONTENT
 	if (LIVE != 0) {
@@ -13,6 +24,7 @@ function live_text(c) {
 
 function thinking_delta(c) {
 	if (c == "") return
+	mark_phase("reasoning")
 	if (OUT_THINK != "") printf "%s", c >> OUT_THINK
 	if (LIVE != 0) {
 		if (!TH_ACTIVE) {

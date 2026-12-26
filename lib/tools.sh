@@ -663,6 +663,7 @@ bg_start() {
 		fi
 	) >/dev/null 2>&1 &
 	printf '%s\n' "$!" > "$_bg_dir/pid"
+	pn_hook hook_background start "$_bg_id" 0
 	bg_prune
 	printf '%s' "$_bg_id"
 	return 0
@@ -780,6 +781,7 @@ bg_collect() {
 		_bc_cmd=$(tr '\n\r' '  ' < "$_bc_dir/command" 2>/dev/null) || _bc_cmd=""
 		_bc_ev="$_bc_id exit=$_bc_rc${_bc_cmd:+ $_bc_cmd}"
 		PN_BG_EVENTS="${PN_BG_EVENTS}${PN_BG_EVENTS:+$PN_NL}$_bc_ev"
+		pn_hook hook_background finish "$_bc_id" "$_bc_rc"
 		PN_BG_COLLECTED=$((PN_BG_COLLECTED + 1))
 	done
 	return 0
@@ -800,6 +802,10 @@ bg_cancel_id() {
 	if [ -f "$_bci_dir/rc" ]; then
 		: > "$_bci_dir/notified"
 		[ -f "$_bci_dir/out" ] && secrets_scrub_file "$_bci_dir/out"
+		_bci_rc=""
+		IFS= read -r _bci_rc < "$_bci_dir/rc" 2>/dev/null || :
+		case "$_bci_rc" in '' | *[!0-9]*) _bci_rc=0 ;; esac
+		pn_hook hook_background finish "$_bci_id" "$_bci_rc"
 		printf '%s had already finished.\n' "$_bci_id"
 		return 0
 	fi
@@ -824,6 +830,7 @@ bg_cancel_id() {
 		fi
 	fi
 	: > "$_bci_dir/notified"
+	pn_hook hook_background cancel "$_bci_id" 143
 	printf 'Cancelled %s.\n' "$_bci_id"
 	return 0
 }

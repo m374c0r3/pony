@@ -147,6 +147,7 @@ session_new() {
 	session_pid_register
 	pn_export_pony_env
 	command -v pn_input_init >/dev/null 2>&1 && pn_input_init
+	pn_hook hook_session new "$PN_SESSION_NAME"
 	pn_debug "session new: $PN_SESSION_FILE"
 }
 
@@ -452,6 +453,7 @@ session_resume() {
 	if ! _rs_file=$(session_resolve_path "$_rs_id"); then
 		return 1
 	fi
+	_rs_old_name=${PN_SESSION_NAME:-}
 	session_pid_unregister
 	PN_SESSION_FILE=$_rs_file
 	_rs_bn=${PN_SESSION_FILE##*/}
@@ -652,6 +654,11 @@ session_resume() {
 	command -v pn_input_init >/dev/null 2>&1 && pn_input_init
 	PN_STATE_LOADING=0
 	pn_state_save_session
+	if [ -n "$_rs_old_name" ] && [ "$_rs_old_name" != "$PN_SESSION_NAME" ]; then
+		pn_hook hook_session switch "$PN_SESSION_NAME"
+	else
+		pn_hook hook_session resume "$PN_SESSION_NAME"
+	fi
 	if [ -n "${PONY_DEBUG:-}" ]; then
 		pn_file_lines "$PN_TMP/messages.jsonl"
 		pn_debug "session resume: $PN_SESSION_FILE ($PN_LINES msgs)"
@@ -688,6 +695,7 @@ session_delete() {
 	for _sd_tmp in "$_sd_file".meta.* "$_sd_state".* "$_sd_in".* "$_sd_file".*.tmp; do
 		[ -e "$_sd_tmp" ] && rm -f -- "$_sd_tmp" 2>/dev/null || :
 	done
+	pn_hook hook_session delete "$_sd_name"
 	if [ -n "${PN_SESSION_FILE:-}" ] && [ "$_sd_file" = "$PN_SESSION_FILE" ]; then
 		PN_SESSION_FILE=""
 		PN_SESSION_NAME=""
@@ -773,6 +781,7 @@ session_revert() {
 	pn_state_status idle
 	pn_state_save_session
 	rm -f "${PN_TMP:-}/req.json" 2>/dev/null || :
+	pn_hook hook_session revert "${PN_SESSION_NAME:-}"
 	printf 'reverted %s message(s), %s remaining\n' "$_rv_n" "$_rv_keep"
 	return 0
 }
@@ -800,6 +809,7 @@ session_clear() {
 	msg_count_set
 	pn_state_status idle
 	pn_state_save_session
+	pn_hook hook_session clear "${PN_SESSION_NAME:-}"
 }
 
 session_export() {
@@ -819,7 +829,9 @@ session_export() {
 			-v NAME="$PN_SESSION_NAME" -v SANITIZE="${PONY_SANITIZE:-0}" \
 			-v STATE_FILE="$_es_state" \
 			"$PN_SESSION_FILE"
-		return $?
+		_es_rc=$?
+		[ "$_es_rc" -eq 0 ] && pn_hook hook_session export "$PN_SESSION_NAME"
+		return "$_es_rc"
 	fi
 	_es_tmp=$(mktemp "${_es_out}.XXXXXX" 2>/dev/null) || {
 		pn_warn "export: cannot write $_es_out"
@@ -838,6 +850,7 @@ session_export() {
 		pn_warn "export: cannot write $_es_out"
 		return 1
 	}
+	pn_hook hook_session export "$PN_SESSION_NAME"
 	return 0
 }
 
@@ -878,6 +891,7 @@ session_import() {
 	fi
 	PN_IMPORTED_NAME=$_si_name
 	PN_IMPORTED_FILE="$PONY_SESSIONS_DIR/$_si_name.output.jsonl"
+	pn_hook hook_session import "$_si_name"
 	return 0
 }
 

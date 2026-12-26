@@ -11,15 +11,15 @@ runtime.
 
 [![License: GPLv3 ∧ FAIWL](https://img.shields.io/badge/license-GPLv3%20%E2%88%A7%20FAIWL-blue)](https://github.com/m374c0r3/faiwl)
 [![Runtime: POSIX sh + AWK](https://img.shields.io/badge/runtime-POSIX%20sh%20%2B%20AWK-brightgreen)](#requirements)
-[![Tests: 951](https://img.shields.io/badge/tests-951%20passing-brightgreen)](#tests)
+[![Tests: 966](https://img.shields.io/badge/tests-966%20passing-brightgreen)](#tests)
 
 ## Benchmark
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.66.5, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.67.0, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.66.5 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.67.0 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
 | CLI startup median | **2.8 ms** | 128.7 ms | 52.5 ms |
 | CLI startup RSS | **1.4 MB** | 101.6 MB | 91.4 MB |
@@ -328,8 +328,12 @@ The selection is stored in `<id>.state` (`PONY_SYSTEM_PROMPT`).
   processes (API keys stay private); `/vars` shows runtime variables and the
   `globals` tool can list/get/set/unset them.
 - **Extensions** — drop `*.sh` files into `~/.pony/extensions/` or
-  `.pony/extensions/`; register custom tools, hooks (`hook_init`,
-  `hook_tool_pre`, `hook_tool_post`), or override built-ins.
+  `.pony/extensions/`; register custom tools (`tool_register` + `tool_NAME`),
+  providers/models (`provider_register`, `model_register`), or use hooks:
+  `hook_init`, `hook_tool_pre`, `hook_tool_post`, `hook_model_request`,
+  `hook_model_response`, `hook_model_error`, `hook_stream_phase`,
+  `hook_stream_end`, `hook_session`, `hook_background`, `hook_shutdown`.
+  Signatures and core APIs are documented in `config/pony.conf`.
 - **Skills** — progressive-disclosure `SKILL.md` packages with bounded
   `references/`, `assets/`, and `scripts/` access.
 
@@ -341,7 +345,7 @@ bash test/run.sh
 busybox sh test/run.sh
 ```
 
-The hermetic suite currently has **951 checks** (same result on all three
+The hermetic suite currently has **966 checks** (same result on all three
 shells) covering JSON/SSE parsing, UTF-8 including Cyrillic and emoji,
 read/write/edit/patch/exec flows, hooks/extensions, sessions, resume/follow,
 variants and model parameters, AGENTS.md, compaction, streaming labels,
@@ -353,7 +357,7 @@ handling.
 
 ```text
 bin/pony            CLI entry point, state dir, traps, mode dispatch
-lib/                shell modules: config, registry, tools, llm, session,
+lib/                shell modules: config, systems, registry, tools, llm, session,
                     compact, goal, tui, agent, skills, media, util, json
 lib/awk/            JSON/SSE/request builders, parsers, patches, UTF-8 helpers
 prompts/            system, plan, btw, goal, goal-judge, compact prompts

@@ -29,7 +29,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.66.5"
+PN_VERSION="0.67.0"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -484,7 +484,7 @@ PN_STATE_LOADING=0
 PN_INPUT_LAST_PATH=""
 PN_INPUT_NEXT_POLL_MS=0
 PN_CONTEXT_TOKENS=0
-trap 'session_pid_unregister 2>/dev/null; pn_cleanup' EXIT
+trap 'pn_hook hook_shutdown; session_pid_unregister 2>/dev/null; pn_cleanup' EXIT
 PN_POLL_PID=""
 PN_POLL_WAKE=0
 trap 'PN_INTERRUPTED=1; PN_POLL_WAKE=1; [ -n "${PN_POLL_PID:-}" ] && kill "$PN_POLL_PID" 2>/dev/null' INT

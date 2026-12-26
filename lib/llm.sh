@@ -405,6 +405,7 @@ llm_parse() {
 			-v FLUSH="$PN_HAVE_FFLUSH" \
 			-v THINK_OPEN="$_th_open" \
 			-v THINK_CLOSE="$_th_close" \
+			-v OUT_PHASE="$PN_TMP/stream.phases" \
 			-v OUT_DONE="$PN_TMP/sse.done" \
 			-v OUT_RC="$PN_TMP/sse.rc" \
 			-v SIGNAL_PID="$$" \
@@ -422,7 +423,8 @@ llm_parse() {
 		-v RAWOUT="$_rawout" \
 		-v FLUSH="$PN_HAVE_FFLUSH" \
 		-v THINK_OPEN="$_th_open" \
-		-v THINK_CLOSE="$_th_close"
+		-v THINK_CLOSE="$_th_close" \
+		-v OUT_PHASE="$PN_TMP/stream.phases"
 }
 
 # llm_write_curl_cfg FILE MODE KEY — write curl -K config with auth headers.
@@ -442,6 +444,20 @@ llm_write_curl_cfg() {
 			printf 'header = "content-type: application/json"\nheader = "authorization: Bearer %s"\n' "$_ck"
 		fi > "$_cfgf"
 	)
+}
+
+# llm_drain_phase_hooks — invoke hook_stream_phase once per observed phase.
+llm_drain_phase_hooks() {
+	[ -s "$PN_TMP/stream.phases" ] || return 0
+	while IFS= read -r _ldp_phase || [ -n "$_ldp_phase" ]; do
+		[ -n "$_ldp_phase" ] || continue
+		case " ${_LS_PHASE_HOOKED:-} " in
+			*" $_ldp_phase "*) continue ;;
+		esac
+		_LS_PHASE_HOOKED="${_LS_PHASE_HOOKED:+$_LS_PHASE_HOOKED }$_ldp_phase"
+		pn_hook hook_stream_phase "$_ldp_phase"
+	done < "$PN_TMP/stream.phases"
+	return 0
 }
 
 # _llm_wait_done — wait for a background parser wrapper to signal completion
@@ -465,6 +481,7 @@ _llm_wait_done() {
 		if [ "${PN_SIGNAL_USR2:-0}" = 1 ] || [ -f "$PN_TMP/sig.usr2" ]; then
 			rm -f "$PN_TMP/sig.usr2" 2>/dev/null || :
 			PN_SIGNAL_USR2=0
+			command -v llm_drain_phase_hooks >/dev/null 2>&1 && llm_drain_phase_hooks || :
 			pn_event_poll force || :
 		fi
 		if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
@@ -531,6 +548,7 @@ _llm_wait_done() {
 		fi
 	done
 	rm -f "$PN_TMP/llm.spin" 2>/dev/null || :
+	command -v llm_drain_phase_hooks >/dev/null 2>&1 && llm_drain_phase_hooks || :
 	if [ "${PN_EVENT_USR1:-0}" = 1 ]; then
 		return 131
 	fi
@@ -729,8 +747,13 @@ llm_stream() {
 			pn_state_status reasoning
 			pn_state_save_session
 		fi
+		_LS_PHASE_HOOKED=""
+		pn_hook hook_model_request "$PONY_MODEL" "$PONY_PROVIDER" "$_ls_attempt"
 		_llm_stream_once
 		_ls_rc=$?
+		llm_drain_phase_hooks || :
+		pn_hook hook_stream_end "$_ls_rc"
+		pn_hook hook_model_response "$_ls_rc" "$PONY_MODEL" "$PONY_PROVIDER"
 		case "$_ls_rc" in
 			0) return 0 ;;
 			130 | 131) return "$_ls_rc" ;;
@@ -745,10 +768,23 @@ llm_stream() {
 		if [ "${PN_INTERRUPTED:-0}" = 1 ] || [ "${PN_INPUT_RECEIVED:-0}" = 1 ]; then
 			return 130
 		fi
+		if [ -z "${PN_MODEL_ERROR_CODE:-}" ]; then
+			PN_MODEL_ERROR_CODE=request_error
+			PN_MODEL_ERROR_DETAIL=""
+			if [ -s "$PN_TMP/stream.error" ]; then
+				IFS= read -r PN_MODEL_ERROR_DETAIL < "$PN_TMP/stream.error" 2>/dev/null || :
+			fi
+			if [ -z "$PN_MODEL_ERROR_DETAIL" ] && [ -s "$PN_TMP/sse.err" ]; then
+				IFS= read -r PN_MODEL_ERROR_DETAIL < "$PN_TMP/sse.err" 2>/dev/null || :
+			fi
+			[ -n "$PN_MODEL_ERROR_DETAIL" ] || PN_MODEL_ERROR_DETAIL="stream error"
+			PN_MODEL_ERROR_HTTP=${PN_MODEL_ERROR_HTTP:-0}
+		fi
 		if [ -n "${PN_SESSION_FILE:-}" ]; then
 			pn_state_status error
 			pn_state_save_session
 		fi
+		pn_hook hook_model_error request "$PN_MODEL_ERROR_CODE" "${PN_MODEL_ERROR_HTTP:-0}" "$PN_MODEL_ERROR_DETAIL"
 		if command -v tui_note >/dev/null 2>&1; then
 			tui_note "model error: retrying in ${_ls_delay}s"
 		fi
@@ -793,6 +829,10 @@ _llm_stream_once() {
 	: > "$PN_TMP/headers.h"
 	: > "$PN_TMP/stream.error"
 	: > "$PN_TMP/tool_content"
+	: > "$PN_TMP/stream.phases"
+	PN_MODEL_ERROR_CODE=""
+	PN_MODEL_ERROR_HTTP=""
+	PN_MODEL_ERROR_DETAIL=""
 
 	_provider=${PN_PROVIDER_KIND:-${PONY_PROVIDER:-openai}}
 	pn_limit_num_set "${PONY_REQUEST_TIMEOUT:-0}"
@@ -875,6 +915,9 @@ _llm_stream_once() {
 		IFS=' ' read -r _proto _http _hrest < "$PN_TMP/headers.h" 2>/dev/null || :
 		case "$_http" in
 			4[0-9][0-9] | 5[0-9][0-9])
+				PN_MODEL_ERROR_CODE="http_${_http}"
+				PN_MODEL_ERROR_HTTP=$_http
+				PN_MODEL_ERROR_DETAIL="HTTP $_http"
 				printf 'HTTP %s\n' "$_http" > "$PN_TMP/stream.error"
 				return 1
 				;;
@@ -883,6 +926,9 @@ _llm_stream_once() {
 
 	if [ ! -s "$PN_TMP/finish.txt" ] && [ ! -s "$PN_TMP/content.txt" ] \
 		&& [ ! -s "$PN_TMP/toolcalls.jsonl" ]; then
+		PN_MODEL_ERROR_CODE="empty_stream"
+		PN_MODEL_ERROR_HTTP=0
+		PN_MODEL_ERROR_DETAIL="empty stream (no finish/content)"
 		printf 'empty stream (no finish/content)\n' > "$PN_TMP/stream.error"
 		return 1
 	fi
@@ -891,6 +937,9 @@ _llm_stream_once() {
 	# mid-answer leaves partial content without finish_reason; treating that
 	# as success would persist a truncated assistant message.
 	if [ ! -s "$PN_TMP/finish.txt" ]; then
+		PN_MODEL_ERROR_CODE="missing_finish"
+		PN_MODEL_ERROR_HTTP=0
+		PN_MODEL_ERROR_DETAIL="stream ended without finish_reason"
 		printf 'stream ended without finish_reason\n' > "$PN_TMP/stream.error"
 		return 1
 	fi
@@ -898,6 +947,9 @@ _llm_stream_once() {
 	IFS= read -r _finish_val < "$PN_TMP/finish.txt" 2>/dev/null || :
 	case "$_finish_val" in
 		error)
+			PN_MODEL_ERROR_CODE="finish_error"
+			PN_MODEL_ERROR_HTTP=0
+			PN_MODEL_ERROR_DETAIL="stream error (finish_reason=error)"
 			printf 'stream error (finish_reason=error)\n' > "$PN_TMP/stream.error"
 			return 1
 			;;

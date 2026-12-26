@@ -1736,6 +1736,100 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+section "e2e: extension hooks (model, stream, session, background, shutdown)"
+
+mkdir -p "$T/hooks/conf/extensions" "$T/hooks/data/sessions" "$T/hooks/proj" "$T/hooks/tmp" "$T/hooks/mock"
+cat > "$T/hooks/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+EOF
+cat > "$T/hooks/conf/extensions/hooks.sh" <<'EOF'
+_log() { printf '%s\n' "$*" >> "${PONY_DATA_DIR:-${PONY_HOME:-$HOME/.pony}}/hooks.log"; }
+hook_init() { _log "init"; }
+hook_session() { _log "session $1 $2"; }
+hook_model_request() { _log "request $1 $2 $3"; }
+hook_model_response() { _log "response $1 $2 $3"; }
+hook_model_error() { _log "model_error $1 $2 $3"; }
+hook_stream_phase() { _log "phase $1"; }
+hook_stream_end() { _log "stream_end $1"; }
+hook_background() { _log "background $1 $2"; }
+hook_shutdown() { _log "shutdown"; }
+hook_tool_pre() { _log "tool_pre $1"; }
+hook_tool_post() { _log "tool_post $1 $2"; }
+EOF
+cat > "$T/hooks/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"HOOK-THINK"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{"content":"HOOK-OK"},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+(
+	cd "$T/hooks/proj" || exit 1
+	PONY_HOME="$T/hooks/conf" PONY_DATA_DIR="$T/hooks/data" \
+		PONY_SESSIONS_DIR="$T/hooks/data/sessions" TMPDIR="$T/hooks/tmp" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/hooks/mock" -p "hook test" > "$T/hooks/out.txt" 2>&1
+)
+assert_eq "hooks: e2e exits 0" "0" "$?"
+_hooklog="$T/hooks/data/hooks.log"
+assert_contains_fixed "hooks: hook_init fired" "$_hooklog" "init"
+_sysh=$(ls "$T"/hooks/data/sessions/*.output.jsonl 2>/dev/null | head -1)
+_syshid=${_sysh##*/}; _syshid=${_syshid%.output.jsonl}
+assert_contains_fixed "hooks: hook_session new fired" "$_hooklog" "session new $_syshid"
+assert_contains_fixed "hooks: hook_model_request fired" "$_hooklog" "request m mock 1"
+assert_contains_fixed "hooks: hook_stream_phase reasoning fired" "$_hooklog" "phase reasoning"
+assert_contains_fixed "hooks: hook_stream_phase content fired" "$_hooklog" "phase content"
+assert_contains_fixed "hooks: hook_stream_end fired" "$_hooklog" "stream_end 0"
+assert_contains_fixed "hooks: hook_model_response fired" "$_hooklog" "response 0 m mock"
+assert_contains_fixed "hooks: hook_shutdown fired" "$_hooklog" "shutdown"
+(
+	cd "$T/hooks/proj" || exit 1
+	PONY_HOME="$T/hooks/conf" PONY_DATA_DIR="$T/hooks/data" \
+		PONY_SESSIONS_DIR="$T/hooks/data/sessions" TMPDIR="$T/hooks/tmp" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --export "$_syshid" > /dev/null 2>&1
+)
+assert_contains_fixed "hooks: hook_session resume fired" "$_hooklog" "session resume $_syshid"
+printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z","title":"old"}' > "$T/hooks/data/sessions/oldsess.output.jsonl"
+(
+	cd "$T/hooks/proj" || exit 1
+	PONY_HOME="$T/hooks/conf" PONY_DATA_DIR="$T/hooks/data" \
+		PONY_SESSIONS_DIR="$T/hooks/data/sessions" TMPDIR="$T/hooks/tmp" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --rm oldsess > /dev/null 2>&1
+)
+assert_contains_fixed "hooks: hook_session delete fired" "$_hooklog" "session delete oldsess"
+
+# hook_model_error is called before retry/backoff with structured code
+mkdir -p "$T/retrierr/conf/extensions"
+cat > "$T/retrierr/conf/extensions/errhook.sh" <<'EOF'
+hook_model_error() {
+	printf 'model_error %s %s %s\n' "$1" "$2" "$3" >> "${PONY_DATA_DIR:-${PONY_HOME:-$HOME/.pony}}/hooks.log"
+}
+EOF
+(
+	cd "$T/retrierr/proj" || exit 1
+	exec env PONY_HOME="$T/retrierr/conf" PONY_DATA_DIR="$T/retrierr/data" \
+		PONY_SESSIONS_DIR="$T/retrierr/data/sessions" TMPDIR="$T/retrierr/tmp" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/retrierr/mock" -p "retry error hook"
+) > "$T/retrierr/out2.txt" 2>&1 &
+_rpid2=$!
+_i=0; _saw_hook=0
+while [ "$_i" -lt 100 ]; do
+	if grep -qF "model_error request missing_finish" "$T/retrierr/data/hooks.log" 2>/dev/null; then
+		_saw_hook=1
+		break
+	fi
+	sleep 0.05
+	_i=$((_i + 1))
+done
+kill -INT "$_rpid2" 2>/dev/null || :
+wait "$_rpid2" 2>/dev/null || :
+if [ "$_saw_hook" = 1 ]; then
+	ok "hooks: hook_model_error receives structured code"
+else
+	ko "hooks: hook_model_error receives structured code"
+fi
+
+# ---------------------------------------------------------------------------
 section "e2e: custom tool + edit + hook"
 
 run_pony -p "check clock and edit readme" --mock-dir "$T/mock2" \
@@ -4620,6 +4714,7 @@ export PN_AWK PN_TMP PONY_DATA_DIR PONY_SESSIONS_DIR PONY_HOME
 . "$PN_TEST_SRC/lib/tools.sh"
 . "$PN_TEST_SRC/lib/session.sh"
 . "$PN_TEST_SRC/lib/compact.sh"
+hook_background() { printf 'BGHOOK=%s\n' "$1" >> "$PONY_DATA_DIR/hooks.log"; }
 PN_SESSION_NAME=bgtest
 PN_SESSION_FILE="$PONY_SESSIONS_DIR/bgtest.output.jsonl"
 printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z"}' > "$PN_SESSION_FILE"
@@ -4705,6 +4800,9 @@ assert_contains "bg: missing job reported" "$T/bg/unit.out" "No running backgrou
 assert_contains "bg: finished job reported" "$T/bg/unit.out" "had already finished"
 assert_contains "bg: background output capped while writing" "$T/bg/unit.out" "bgcap-size=5"
 assert_contains "bg: timeout moves foreground command to background" "$T/bg/unit.out" "moved to the background: id=bg_"
+assert_contains_fixed "hooks: hook_background start fired" "$T/bg/data/hooks.log" "BGHOOK=start"
+assert_contains_fixed "hooks: hook_background finish fired" "$T/bg/data/hooks.log" "BGHOOK=finish"
+assert_contains_fixed "hooks: hook_background cancel fired" "$T/bg/data/hooks.log" "BGHOOK=cancel"
 assert_contains "bg: timeout result delivered later" "$T/bg/unit.out" "timeout-collected=1"
 assert_contains "bg: timeout keeps output after secret scrub" "$T/bg/unit.out" "LATE ***"
 assert_contains "bg: /ps lists orphaned background child process" "$T/bg/unit.out" "PSBG-SLEEP=yes"

@@ -360,7 +360,9 @@ config_reload() {
 	_config_reset_vars
 
 	. "$PN_LIB/tools.sh"
-	unset -f hook_init hook_tool_pre hook_tool_post 2>/dev/null || :
+	unset -f hook_init hook_tool_pre hook_tool_post hook_model_request hook_model_error \
+		hook_model_response hook_stream_end hook_stream_phase hook_session hook_background \
+		hook_shutdown 2>/dev/null || :
 	: > "$PN_TMP/toolreg"
 	: > "$PN_TMP/provreg"
 	: > "$PN_TMP/modelreg"

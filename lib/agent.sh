@@ -252,7 +252,8 @@ agent_turn() {
 			tui_note "stream error"
 			tui_stream_error
 			agent_rollback "$_snap_m" "$_snap_s"
-			agent_state_idle
+			pn_state_status error
+			pn_state_save_session
 			return 1
 		fi
 

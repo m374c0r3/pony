@@ -668,10 +668,117 @@ llm_stream_exec() {
 	return "$_lse_rc"
 }
 
-# llm_stream — one LLM call. Live-prints deltas; fills the output files.
+# _llm_retry_wait DELAY — sleep between model retries while remaining
+# interruptible by the same signals/input events as a live stream.
+_llm_retry_wait() {
+	_lrw_delay=$1
+	pn_now_ms_set
+	_lrw_deadline=$((PN_NOW_MS + _lrw_delay * 1000))
+	while :; do
+		if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "${PN_TMP:-}/sig.usr1" ]; then
+			rm -f "${PN_TMP:-}/sig.usr1" 2>/dev/null || :
+			PN_SIGNAL_USR1=0
+			PN_EVENT_USR1=1
+			PN_INTERRUPTED=1
+			return 131
+		fi
+		if [ "${PN_SIGNAL_USR2:-0}" = 1 ] || [ -f "${PN_TMP:-}/sig.usr2" ]; then
+			rm -f "${PN_TMP:-}/sig.usr2" 2>/dev/null || :
+			PN_SIGNAL_USR2=0
+			pn_event_poll force || :
+		fi
+		if [ "${PN_INTERRUPTED:-0}" = 1 ] || [ "${PN_INPUT_RECEIVED:-0}" = 1 ]; then
+			return 130
+		fi
+		if [ "${PN_PAUSED:-0}" = 1 ]; then
+			pn_wait_until_cont
+			continue
+		fi
+		pn_now_ms_set
+		_lrw_rem=$((_lrw_deadline - PN_NOW_MS))
+		if [ "$_lrw_rem" -le 0 ]; then
+			pn_event_poll || :
+			if [ "${PN_INTERRUPTED:-0}" = 1 ] || [ "${PN_INPUT_RECEIVED:-0}" = 1 ]; then
+				return 130
+			fi
+			return 0
+		fi
+		_lrw_sec=$(((_lrw_rem + 999) / 1000))
+		sleep "$_lrw_sec" 2>/dev/null &
+		_lrw_pid=$!
+		PN_POLL_PID=$_lrw_pid
+		if [ "${PN_POLL_WAKE:-0}" != 1 ]; then
+			wait "$_lrw_pid" 2>/dev/null || :
+		fi
+		PN_POLL_PID=""
+		PN_POLL_WAKE=0
+		kill "$_lrw_pid" 2>/dev/null || :
+		wait "$_lrw_pid" 2>/dev/null || :
+	done
+}
+
+# llm_stream — call the model; retry model/stream errors indefinitely with
+# progressive delays (1,2,4,8,10,10... seconds) until success or interruption.
+# Returns 0 on success, 130 on interrupt/input event, 131 on SIGUSR1 reload.
+llm_stream() {
+	_ls_delay=1
+	_ls_attempt=0
+	while :; do
+		_ls_attempt=$((_ls_attempt + 1))
+		if [ "$_ls_attempt" -gt 1 ]; then
+			pn_state_status reasoning
+			pn_state_save_session
+		fi
+		_llm_stream_once
+		_ls_rc=$?
+		case "$_ls_rc" in
+			0) return 0 ;;
+			130 | 131) return "$_ls_rc" ;;
+		esac
+		if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "${PN_TMP:-}/sig.usr1" ]; then
+			rm -f "${PN_TMP:-}/sig.usr1" 2>/dev/null || :
+			PN_SIGNAL_USR1=0
+			PN_EVENT_USR1=1
+			PN_INTERRUPTED=1
+			return 131
+		fi
+		if [ "${PN_INTERRUPTED:-0}" = 1 ] || [ "${PN_INPUT_RECEIVED:-0}" = 1 ]; then
+			return 130
+		fi
+		if [ -n "${PN_SESSION_FILE:-}" ]; then
+			pn_state_status error
+			pn_state_save_session
+		fi
+		if command -v tui_note >/dev/null 2>&1; then
+			tui_note "model error: retrying in ${_ls_delay}s"
+		fi
+		if command -v tui_stream_error >/dev/null 2>&1; then
+			tui_stream_error
+		fi
+		: > "$PN_TMP/content.txt"
+		: > "$PN_TMP/thinking.txt"
+		: > "$PN_TMP/toolcalls.jsonl"
+		: > "$PN_TMP/finish.txt"
+		: > "$PN_TMP/usage.txt"
+		_llm_retry_wait "$_ls_delay"
+		_ls_wrc=$?
+		case "$_ls_wrc" in
+			0) ;;
+			*) return "$_ls_wrc" ;;
+		esac
+		case "$_ls_delay" in
+			1) _ls_delay=2 ;;
+			2) _ls_delay=4 ;;
+			4) _ls_delay=8 ;;
+			*) _ls_delay=10 ;;
+		esac
+	done
+}
+
+# _llm_stream_once — one LLM attempt. Live-prints deltas; fills output files.
 # Returns non-zero on empty stream, HTTP error, or a stream that ended
 # without a finish/stop marker.
-llm_stream() {
+_llm_stream_once() {
 	# Probe streaming support in the parent shell so background parser
 	# subshells inherit the cached command/flush flags instead of re-probing.
 	llm_awk_cmd

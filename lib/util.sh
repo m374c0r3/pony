@@ -15,6 +15,7 @@ PN_NL='
 : "${PN_STATE_REASONING:=0}"
 : "${PN_STATE_TOOL:=0}"
 : "${PN_STATE_CONTENT:=0}"
+: "${PN_STATE_ERROR:=0}"
 : "${PN_INPUT_OFFSET:=0}"
 : "${PN_INPUT_META:=}"
 : "${PN_INPUT_SIG:=}"
@@ -489,19 +490,20 @@ pn_state_path_for() {
 	esac
 }
 
-# pn_state_status NAME — set the live phase marker (idle|reasoning|tool|content).
+# pn_state_status NAME — set the live phase marker (idle|reasoning|tool|content|error).
 pn_state_status() {
 	case "$1" in
-		idle | reasoning | tool | content) ;;
+		idle | reasoning | tool | content | error) ;;
 		*) return 1 ;;
 	esac
 	PN_STATE_STATUS=$1
-	PN_STATE_IDLE=0; PN_STATE_REASONING=0; PN_STATE_TOOL=0; PN_STATE_CONTENT=0
+	PN_STATE_IDLE=0; PN_STATE_REASONING=0; PN_STATE_TOOL=0; PN_STATE_CONTENT=0; PN_STATE_ERROR=0
 	case "$1" in
 		idle)      PN_STATE_IDLE=1 ;;
 		reasoning) PN_STATE_REASONING=1 ;;
 		tool)      PN_STATE_TOOL=1 ;;
 		content)   PN_STATE_CONTENT=1 ;;
+		error)     PN_STATE_ERROR=1 ;;
 	esac
 	return 0
 }
@@ -576,7 +578,7 @@ pn_state_emit() {
 		pn_export_line "$_pss_n" "$_pss_v"
 	done
 	for _pss_n in PN_SESSION_NAME PN_SESSION_PID PN_STATE_STATUS PN_STATE_IDLE PN_STATE_REASONING \
-		PN_STATE_TOOL PN_STATE_CONTENT PN_INPUT_OFFSET PN_INPUT_META PN_INPUT_SIG \
+		PN_STATE_TOOL PN_STATE_CONTENT PN_STATE_ERROR PN_INPUT_OFFSET PN_INPUT_META PN_INPUT_SIG \
 		PN_LAST_IN_TOKENS PN_LAST_OUT_TOKENS PN_ITER PN_TOOL_CALLS_TOTAL PN_MSG_COUNT \
 		PN_TOTAL_ITER PN_TOTAL_IN_TOKENS PN_TOTAL_OUT_TOKENS PN_TOTAL_TOOL_CALLS PN_TOTAL_MS \
 		PN_CONTEXT_TOKENS PN_GOAL PN_GOAL_STATUS PN_GOAL_ROUNDS PN_GOAL_REASON \
@@ -591,7 +593,7 @@ pn_state_emit() {
 			PN_SESSION_NAME) _pss_v=${PN_SESSION_NAME:-} ;;
 			PN_STATE_STATUS) _pss_v=${PN_STATE_STATUS:-idle} ;;
 			PN_STATE_IDLE) _pss_v=${PN_STATE_IDLE:-1} ;;
-			PN_STATE_REASONING | PN_STATE_TOOL | PN_STATE_CONTENT) _pss_v=${_pss_v:-0} ;;
+			PN_STATE_REASONING | PN_STATE_TOOL | PN_STATE_CONTENT | PN_STATE_ERROR) _pss_v=${_pss_v:-0} ;;
 			PN_CONTEXT_TOKENS) _pss_v=${_pse_ctx:-${_pss_v:-0}} ;;
 			PN_INPUT_OFFSET | PN_LAST_IN_TOKENS | PN_LAST_OUT_TOKENS | PN_ITER | \
 			PN_TOOL_CALLS_TOTAL | PN_TOTAL_ITER | PN_TOTAL_IN_TOKENS | PN_TOTAL_OUT_TOKENS | \

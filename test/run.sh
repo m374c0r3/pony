@@ -1662,26 +1662,77 @@ done
 assert_contains_fixed "utf8 tools: exec cap keeps whole characters" "$T/u8/out.txt" "EXEC_BYTES=6 EXEC_OK=yes"
 
 # ---------------------------------------------------------------------------
-section "e2e: truncated stream is an error + rollback"
+section "e2e: model retry after truncated stream + error status"
 
 mkdir -p "$T/mocktrunc"
 cat > "$T/mocktrunc/001.sse" <<'SSE'
 data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"PARTIAL-ANSWER"},"finish_reason":null}]}
 SSE
+cat > "$T/mocktrunc/002.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"RETRY-OK"},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
 run_pony --mock-dir "$T/mocktrunc" -p "trunc test" \
 	> "$T/out-trunc.txt" 2> "$T/err-trunc.txt"
 _trunc_rc=$?
-if [ "$_trunc_rc" -ne 0 ]; then
-	ok "truncated stream: non-zero exit"
-else
-	ko "truncated stream: non-zero exit"
-fi
-assert_contains "truncated stream: reason reported" "$T/err-trunc.txt" "without finish_reason"
+assert_eq "retry: truncated stream then success exits 0" "0" "$_trunc_rc"
+assert_contains "retry: second attempt answer delivered" "$T/out-trunc.txt" "RETRY-OK"
+assert_contains "retry: error reason reported" "$T/err-trunc.txt" "without finish_reason"
+assert_contains "retry: backoff note shown" "$T/out-trunc.txt" "model error: retrying in 1s"
 _tsess=$(grep -l 'trunc test' "$T"/data/sessions/*.output.jsonl | head -1)
+_tsstate="${_tsess%.output.jsonl}.state"
 if grep -q 'PARTIAL-ANSWER' "$_tsess" 2>/dev/null; then
-	ko "truncated stream: partial assistant rolled back"
+	ko "retry: failed partial answer rolled back"
 else
-	ok "truncated stream: partial assistant rolled back"
+	ok "retry: failed partial answer rolled back"
+fi
+assert_contains_fixed "retry: error cleared in this state after success" "$_tsstate" "PN_STATE_STATUS='idle'"
+assert_contains_fixed "retry: error flag cleared after success" "$_tsstate" "PN_STATE_ERROR='0'"
+
+# error status is visible while retrying and SIGINT interrupts the retry loop
+mkdir -p "$T/retrierr/conf" "$T/retrierr/data/sessions" "$T/retrierr/proj" "$T/retrierr/tmp" "$T/retrierr/mock"
+cat > "$T/retrierr/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+EOF
+cat > "$T/retrierr/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"FAIL-1"},"finish_reason":null}]}
+SSE
+cp "$T/retrierr/mock/001.sse" "$T/retrierr/mock/002.sse"
+(
+	cd "$T/retrierr/proj" || exit 1
+	exec env PONY_HOME="$T/retrierr/conf" PONY_DATA_DIR="$T/retrierr/data" \
+		PONY_SESSIONS_DIR="$T/retrierr/data/sessions" TMPDIR="$T/retrierr/tmp" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/retrierr/mock" -p "retry error"
+) > "$T/retrierr/out.txt" 2>&1 &
+_rpid=$!
+_i=0; _saw_error=0
+while [ "$_i" -lt 100 ]; do
+	_rsess=$(ls "$T"/retrierr/data/sessions/*.output.jsonl 2>/dev/null | head -1)
+	_rstate="${_rsess:-/nonexistent}"
+	_rstate="${_rstate%.output.jsonl}.state"
+	if [ -f "$_rstate" ] && grep -q "^PN_STATE_STATUS='error'$" "$_rstate" 2>/dev/null && \
+		grep -q "^PN_STATE_ERROR='1'$" "$_rstate" 2>/dev/null; then
+		_saw_error=1
+		break
+	fi
+	sleep 0.05
+	_i=$((_i + 1))
+done
+kill -INT "$_rpid" 2>/dev/null || :
+wait "$_rpid"; _rrc=$?
+if [ "$_saw_error" = 1 ]; then
+	ok "retry: error status/flag persisted during backoff"
+else
+	ko "retry: error status/flag persisted during backoff"
+fi
+assert_eq "retry: SIGINT interrupts backoff with 130" "130" "$_rrc"
+if [ -f "$_rstate" ] && grep -q "^PN_STATE_STATUS='idle'$" "$_rstate" 2>/dev/null; then
+	ok "retry: interrupt leaves idle status"
+else
+	ko "retry: interrupt leaves idle status"
 fi
 
 # ---------------------------------------------------------------------------
@@ -1792,6 +1843,7 @@ mkdir -p "$T/ktmp"
 		PONY_HOME="$T/confhome" PONY_DATA_DIR="$T/data" \
 		PONY_SESSIONS_DIR="$T/data/sessions" \
 		$PN_SH "$PN_TEST_SRC/bin/pony" --provider mock -m m_alias \
+		--mock-dir "$T/mock" \
 		-p "read the readme" > "$T/out-reg.txt" 2>&1
 )
 _req=$(ls -t "$T"/ktmp/pony.*/req.json 2>/dev/null | head -1)

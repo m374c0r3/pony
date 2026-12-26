@@ -659,7 +659,7 @@ tui_cmd_delete() {
 				PN_SESSION_FILE=""
 				PN_SESSION_NAME=""
 				PN_STATE_FILE=""
-				PN_PID_FILE=""
+				PN_SESSION_PID=""
 				return 9
 			fi
 		fi

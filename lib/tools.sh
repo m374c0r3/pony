@@ -1116,15 +1116,13 @@ tool_session_interrupt() {
 		printf 'session_interrupt: cannot interrupt the current session\n'
 		return 1
 	fi
-	_si_pidf="$_si_file.pid"
-	if [ ! -f "$_si_pidf" ]; then
+	_si_state="${_si_file%.output.jsonl}.state"
+	if ! pn_state_pid_read "$_si_state"; then
 		printf 'session_interrupt: no running pony process for session %s\n' "$_si_id"
 		return 1
 	fi
-	_si_pid=$(cat "$_si_pidf" 2>/dev/null)
-	case "$_si_pid" in '' | *[!0-9]*) printf 'session_interrupt: invalid pid file for %s\n' "$_si_id"; return 1 ;; esac
+	_si_pid=$PN_STATE_PID
 	if ! kill -0 "$_si_pid" 2>/dev/null || ! session_pid_is_pony "$_si_pid" 2>/dev/null; then
-		rm -f "$_si_pidf" 2>/dev/null
 		printf 'session_interrupt: no running pony process for session %s\n' "$_si_id"
 		return 1
 	fi

@@ -1,34 +1,27 @@
 # session.sh — JSONL session persistence (pi-style).
 
 session_pid_unregister() {
-	if [ -n "${PN_PID_FILE:-}" ] && [ -f "$PN_PID_FILE" ]; then
-		_pu_pid=""
-		IFS= read -r _pu_pid < "$PN_PID_FILE" 2>/dev/null || :
-		[ "$_pu_pid" = "$$" ] && rm -f "$PN_PID_FILE" 2>/dev/null || :
+	if [ "${PN_SESSION_PID:-}" = "$$" ] && [ -n "${PN_SESSION_FILE:-}" ] && \
+		[ -n "${PN_STATE_FILE:-}" ] && [ -f "$PN_STATE_FILE" ]; then
+		if pn_state_pid_read "$PN_STATE_FILE" && [ "$PN_STATE_PID" = "$$" ]; then
+			PN_SESSION_PID=""
+			pn_state_save_session
+		fi
 	fi
-	PN_PID_FILE=""
+	PN_SESSION_PID=""
+	return 0
 }
 
 session_pid_register() {
 	[ -n "${PN_SESSION_FILE:-}" ] || { session_pid_unregister; return 0; }
-	_preg_file="$PN_SESSION_FILE.pid"
-	if [ "${PN_PID_FILE:-}" = "$_preg_file" ] && [ -f "$_preg_file" ]; then
-		_preg_pid=""
-		IFS= read -r _preg_pid < "$_preg_file" 2>/dev/null || :
-		[ "$_preg_pid" = "$$" ] && return 0
-	fi
-	session_pid_unregister
-	PN_PID_FILE=$_preg_file
-	pn_umask_enter
-	if ! printf '%s\n' "$$" > "$PN_PID_FILE" 2>/dev/null; then
-		PN_PID_FILE=""
-	fi
-	pn_umask_leave
+	[ "${PN_SESSION_PID:-}" = "$$" ] && return 0
+	PN_SESSION_PID=$$
+	pn_state_save_session
 	return 0
 }
 
 # session_pid_is_pony PID — true when PID still looks like a pony process.
-# Prevents a stale .pid file (reused PID) from signaling an unrelated process.
+# Prevents a stale PID in state (reused PID) from signaling an unrelated process.
 session_pid_is_pony() {
 	_spip_pid=$1
 	case "$_spip_pid" in '' | *[!0-9]*) return 1 ;; esac
@@ -154,7 +147,6 @@ session_new() {
 	session_pid_register
 	pn_export_pony_env
 	command -v pn_input_init >/dev/null 2>&1 && pn_input_init
-	pn_state_save_session
 	pn_debug "session new: $PN_SESSION_FILE"
 }
 
@@ -449,6 +441,7 @@ session_resume() {
 	if ! _rs_file=$(session_resolve_path "$_rs_id"); then
 		return 1
 	fi
+	session_pid_unregister
 	PN_SESSION_FILE=$_rs_file
 	_rs_bn=${PN_SESSION_FILE##*/}
 	PN_SESSION_NAME=${_rs_bn%.output.jsonl}
@@ -677,7 +670,7 @@ session_delete() {
 		done
 	fi
 	_sd_exp="${PONY_DATA_DIR:-${PONY_HOME:-}}/exports/${_sd_name}.json"
-	rm -f "$_sd_file" "$_sd_file.pid" "$_sd_in" "$_sd_state" "$_sd_exp" || {
+	rm -f "$_sd_file" "$_sd_in" "$_sd_state" "$_sd_exp" || {
 		pn_warn "delete: cannot remove session: $_sd_name"
 		return 1
 	}
@@ -688,7 +681,7 @@ session_delete() {
 		PN_SESSION_FILE=""
 		PN_SESSION_NAME=""
 		PN_STATE_FILE=""
-		PN_PID_FILE=""
+		PN_SESSION_PID=""
 	fi
 	printf '%s' "$_sd_name"
 	return 0

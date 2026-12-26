@@ -9,6 +9,7 @@ PN_NL='
 '
 
 : "${PN_STATE_LOADING:=0}"
+: "${PN_SESSION_PID:=}"
 : "${PN_STATE_STATUS:=idle}"
 : "${PN_STATE_IDLE:=1}"
 : "${PN_STATE_REASONING:=0}"
@@ -457,9 +458,7 @@ pn_children_signal() {
 
 pn_exit_kill() {
 	pn_children_signal KILL
-	if [ -n "${PN_PID_FILE:-}" ] && [ -f "$PN_PID_FILE" ]; then
-		rm -f "$PN_PID_FILE" 2>/dev/null || :
-	fi
+	command -v session_pid_unregister >/dev/null 2>&1 && session_pid_unregister 2>/dev/null || :
 	kill -s 9 "$$"
 	exit 137
 }
@@ -575,7 +574,7 @@ pn_state_emit() {
 		esac
 		pn_export_line "$_pss_n" "$_pss_v"
 	done
-	for _pss_n in PN_SESSION_NAME PN_STATE_STATUS PN_STATE_IDLE PN_STATE_REASONING \
+	for _pss_n in PN_SESSION_NAME PN_SESSION_PID PN_STATE_STATUS PN_STATE_IDLE PN_STATE_REASONING \
 		PN_STATE_TOOL PN_STATE_CONTENT PN_INPUT_OFFSET PN_INPUT_META PN_INPUT_SIG \
 		PN_LAST_IN_TOKENS PN_LAST_OUT_TOKENS PN_ITER PN_TOOL_CALLS_TOTAL PN_MSG_COUNT \
 		PN_TOTAL_ITER PN_TOTAL_IN_TOKENS PN_TOTAL_OUT_TOKENS PN_TOTAL_TOOL_CALLS PN_TOTAL_MS \
@@ -599,6 +598,8 @@ pn_state_emit() {
 			PN_MODEL_CTX | PN_MODEL_OUT) _pss_v=${_pss_v:-0} ;;
 		esac
 		case "$_pss_n" in
+			PN_SESSION_PID)
+				case "$_pss_v" in '' | *[!0-9]*) _pss_v="" ;; esac ;;
 			PN_INPUT_OFFSET | PN_LAST_IN_TOKENS | PN_LAST_OUT_TOKENS | PN_ITER | \
 			PN_TOOL_CALLS_TOTAL | PN_TOTAL_ITER | PN_TOTAL_IN_TOKENS | PN_TOTAL_OUT_TOKENS | \
 			PN_TOTAL_TOOL_CALLS | PN_TOTAL_MS | PN_MSG_COUNT | PN_CONTEXT_TOKENS | \
@@ -617,6 +618,28 @@ pn_state_emit() {
 		done < "$PN_TMP/global_names"
 	fi
 	return 0
+}
+
+# pn_state_pid_read FILE — read PN_SESSION_PID from a state file without
+# sourcing it. Sets PN_STATE_PID; returns non-zero when absent/invalid.
+pn_state_pid_read() {
+	PN_STATE_PID=""
+	[ -f "$1" ] || return 1
+	while IFS= read -r _psp_line || [ -n "$_psp_line" ]; do
+		case "$_psp_line" in
+			PN_SESSION_PID=*)
+				_psp_v=${_psp_line#PN_SESSION_PID=}
+				case "$_psp_v" in
+					\'*\') _psp_v=${_psp_v#\'}; _psp_v=${_psp_v%\'} ;;
+				esac
+				case "$_psp_v" in
+					'' | *[!0-9]*) PN_STATE_PID="" ;;
+					*) PN_STATE_PID=$_psp_v ;;
+				esac
+				;;
+		esac
+	done < "$1"
+	[ -n "$PN_STATE_PID" ]
 }
 
 # pn_state_save_session — write runtime/model/counter/input state

@@ -975,10 +975,11 @@ if [ -n "$_killcpid" ] && ! kill -0 "$_killcpid" 2>/dev/null; then
 else
 	ko "signal.kill: child subprocess terminated"
 fi
-if [ ! -e "${_killsess}.pid" ]; then
-	ok "signal.kill: session pid file removed"
+_killstate="${_killsess%.output.jsonl}.state"
+if grep -q "^PN_SESSION_PID=''$" "$_killstate" 2>/dev/null; then
+	ok "signal.kill: session state pid cleared"
 else
-	ko "signal.kill: session pid file removed"
+	ko "signal.kill: session state pid cleared"
 fi
 if grep -qF 'KILL-AFTER' "$T/kill/out"; then
 	ko "signal.kill: later output suppressed"
@@ -3514,7 +3515,6 @@ printf '0\n' > "$T/del/data/bg/bg_del1/rc"
 printf '%s' "$T/del/data/sessions/aaa111.output.jsonl" > "$T/del/data/bg/bg_keep/session_file"
 printf '0\n' > "$T/del/data/bg/bg_keep/rc"
 : > "$T/del/data/sessions/bbb222.input.jsonl"
-: > "$T/del/data/sessions/bbb222.output.jsonl.pid"
 : > "$T/del/data/sessions/bbb222.output.jsonl.meta.abc123"
 : > "$T/del/data/sessions/bbb222.input.jsonl.tmp"
 : > "$T/del/data/sessions/bbb222.state"
@@ -3540,13 +3540,12 @@ else
 	ko "delete: exact id file removed"
 fi
 if [ ! -e "$T/del/data/sessions/bbb222.input.jsonl" ] && \
-	[ ! -e "$T/del/data/sessions/bbb222.output.jsonl.pid" ] && \
 	[ ! -e "$T/del/data/sessions/bbb222.output.jsonl.meta.abc123" ] && \
 	[ ! -e "$T/del/data/sessions/bbb222.input.jsonl.tmp" ] && \
 	[ ! -e "$T/del/data/sessions/bbb222.state" ] && \
 	[ ! -e "$T/del/data/sessions/bbb222.input.jsonl.state" ] && \
 	[ ! -e "$T/del/data/exports/bbb222.json" ]; then
-	ok "delete: session in/out/pid/temp/export files removed"
+	ok "delete: session in/out/state/temp/export files removed"
 else
 	ko "delete: session in/out/pid/temp/export files removed"
 fi
@@ -3805,7 +3804,7 @@ FAKEPONY
 chmod +x "$PN_TMP/fake-pony"
 env --default-signal=INT "$PN_TMP/fake-pony" &
 _spid=$!
-printf '%s\n' "$_spid" > "$PONY_SESSIONS_DIR/other.output.jsonl.pid"
+printf "PN_SESSION_PID='%s'\n" "$_spid" > "$PONY_SESSIONS_DIR/other.state"
 run tool_session_interrupt '{"sessionID":"other"}'
 _i=0
 while kill -0 "$_spid" 2>/dev/null && [ "$_i" -lt 50 ]; do sleep 0.05; _i=$((_i + 1)); done
@@ -3816,12 +3815,16 @@ else
 	echo 'FAKE_PONY_INTERRUPTED=yes'
 fi
 wait "$_spid" 2>/dev/null || :
-# stale PID file pointing at a non-pony process must be rejected and cleaned
+# stale PID in state pointing at a non-pony process must be rejected
 sleep 5 &
 _spid2=$!
-printf '%s\n' "$_spid2" > "$PONY_SESSIONS_DIR/other.output.jsonl.pid"
-run tool_session_interrupt '{"sessionID":"other"}'
-[ -f "$PONY_SESSIONS_DIR/other.output.jsonl.pid" ] && echo 'STALE_PID_KEPT=yes' || echo 'STALE_PID_REMOVED=yes'
+printf "PN_SESSION_PID='%s'\n" "$_spid2" > "$PONY_SESSIONS_DIR/other.state"
+_staleout=$(run tool_session_interrupt '{"sessionID":"other"}' 2>&1)
+printf '%s\n' "$_staleout"
+case "$_staleout" in
+	*"no running pony process"*) echo 'STALE_PID_REJECTED=yes' ;;
+	*) echo 'STALE_PID_REJECTED=no' ;;
+esac
 kill "$_spid2" 2>/dev/null || :
 wait "$_spid2" 2>/dev/null || :
 run tool_session_interrupt '{"sessionID":"cur"}'; echo "rc=$?"
@@ -3835,15 +3838,32 @@ printf '%s\n' '{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'
 printf 'PREVIEW=[%s]\n' "$(session_preview "$PONY_SESSIONS_DIR/s4.output.jsonl" 60 0)"
 echo '=== resume-keep'
 printf 'RESUME_KEEP=[%s]\n' "$(PN_SESSION_FILE="$PN_SESSION_FILE"; session_resume no-such-id 2>/dev/null; printf '%s' "$PN_SESSION_FILE")"
-echo '=== pid-foreign'
-printf '999999\n' > "$PN_SESSION_FILE.pid"
-PN_PID_FILE="$PN_SESSION_FILE.pid"
+echo '=== pid-state'
+_ps_file="${PN_SESSION_FILE%.output.jsonl}.state"
+PN_STATE_FILE=$_ps_file
+PN_SESSION_PID=""
+session_pid_register
+if grep -q "^PN_SESSION_PID='$$'$" "$_ps_file"; then
+	echo 'PID_REGISTERED=yes'
+else
+	echo 'PID_REGISTERED=no'
+fi
+printf "PN_SESSION_PID='999999'\n" > "$_ps_file"
+PN_SESSION_PID=$$
 session_pid_unregister
-[ -f "$PN_SESSION_FILE.pid" ] && echo 'PID_FOREIGN_KEPT=yes' || echo 'PID_FOREIGN_KEPT=no'
-printf '%s\n' "$$" > "$PN_SESSION_FILE.pid"
-PN_PID_FILE="$PN_SESSION_FILE.pid"
+if grep -q "^PN_SESSION_PID='999999'$" "$_ps_file"; then
+	echo 'PID_FOREIGN_KEPT=yes'
+else
+	echo 'PID_FOREIGN_KEPT=no'
+fi
+printf "PN_SESSION_PID='%s'\n" "$$" > "$_ps_file"
+PN_SESSION_PID=$$
 session_pid_unregister
-[ -f "$PN_SESSION_FILE.pid" ] && echo 'PID_OWN_REMOVED=no' || echo 'PID_OWN_REMOVED=yes'
+if grep -q "^PN_SESSION_PID=''$" "$_ps_file"; then
+	echo 'PID_OWN_CLEARED=yes'
+else
+	echo 'PID_OWN_CLEARED=no'
+fi
 echo '=== tool-invoke-empty'
 PN_TOOLS_ENABLED=""; PONY_MODE=plan
 printf '%s' '{"path":"visible.txt"}' > "$PN_TMP/args.json"
@@ -3915,13 +3935,14 @@ assert_contains_fixed "session read: before direction" "$T/newt/out.txt" "[1] us
 assert_contains "session read: invalid anchor rejected" "$T/newt/out.txt" "invalid messageID"
 assert_contains "session interrupt: signals other session" "$T/newt/out.txt" "Interrupted session other"
 assert_contains_fixed "session interrupt: fake pony process stops" "$T/newt/out.txt" "FAKE_PONY_INTERRUPTED=yes"
-assert_contains_fixed "session interrupt: stale non-pony pid removed" "$T/newt/out.txt" "STALE_PID_REMOVED=yes"
+assert_contains_fixed "session interrupt: stale non-pony pid rejected" "$T/newt/out.txt" "STALE_PID_REJECTED=yes"
 assert_contains "session interrupt: rejects current session" "$T/newt/out.txt" "cannot interrupt the current session"
 assert_contains_fixed "session search: matches session title" "$T/newt/out.txt" "session s3 | TITLE-ONLY-TOKEN"
 assert_contains_fixed "session preview: skips compaction summary" "$T/newt/out.txt" "PREVIEW=[REAL-NEXT-QUESTION"
 assert_contains_fixed "session resume: failed resume keeps active file" "$T/newt/out.txt" "RESUME_KEEP=[$T/newt/data/sessions/cur.output.jsonl]"
-assert_contains_fixed "session pid: unregister leaves foreign pid file" "$T/newt/out.txt" "PID_FOREIGN_KEPT=yes"
-assert_contains_fixed "session pid: unregister removes own pid file" "$T/newt/out.txt" "PID_OWN_REMOVED=yes"
+assert_contains_fixed "session pid: register writes state pid" "$T/newt/out.txt" "PID_REGISTERED=yes"
+assert_contains_fixed "session pid: unregister leaves foreign pid in state" "$T/newt/out.txt" "PID_FOREIGN_KEPT=yes"
+assert_contains_fixed "session pid: unregister clears own pid in state" "$T/newt/out.txt" "PID_OWN_CLEARED=yes"
 assert_contains "tool_invoke: empty enabled list disables tools" "$T/newt/out.txt" "tool disabled in plan mode: read"
 
 # ---------------------------------------------------------------------------
@@ -4254,6 +4275,7 @@ assert_contains_fixed "state counters: steps saved" "$_stcstate" "PN_ITER='1'"
 assert_contains_fixed "state counters: message count saved" "$_stcstate" "PN_MSG_COUNT='2'"
 assert_contains_fixed "state counters: context tokens saved" "$_stcstate" "PN_CONTEXT_TOKENS='49'"
 assert_contains_fixed "state counters: idle phase saved" "$_stcstate" "PN_STATE_IDLE='1'"
+assert_contains_fixed "state counters: session pid cleared after exit" "$_stcstate" "PN_SESSION_PID=''"
 _stcid=${_stcsess##*/}
 _stcid=${_stcid%.output.jsonl}
 (

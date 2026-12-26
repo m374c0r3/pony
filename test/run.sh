@@ -751,7 +751,7 @@ if grep -q '^  -ab, --api-base <url>' "$T/unit-tmp/cli-help.out" && \
 	grep -q '^  -st, --state <id/index/latest>' "$T/unit-tmp/cli-help.out" && \
 	grep -q '^  -lm, --list-models' "$T/unit-tmp/cli-help.out" && \
 	grep -q '^  -lsp, --list-system-prompts' "$T/unit-tmp/cli-help.out" && \
-	grep -q '^  -sp, --system-prompt <index|small|medium|full>' "$T/unit-tmp/cli-help.out"; then
+	grep -q '^  -sp, --system-prompt <...>' "$T/unit-tmp/cli-help.out"; then
 	ok "--help: new short aliases documented"
 else
 	ko "--help: new short aliases documented"

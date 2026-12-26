@@ -29,7 +29,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.66.1"
+PN_VERSION="0.66.2"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -686,7 +686,7 @@ if [ -n "${PN_DO_INIT:-}" ]; then
 		_init_cfg_report="${_init_cfg_report}$_init_dst ($_init_status)$PN_NL"
 	done
 	for _init_dir in "$PONY_HOME/extensions" "$PONY_HOME/skills" \
-		"$PONY_HOME/secrets" "$PONY_DATA_DIR/bg" "$PONY_DATA_DIR/exports" \
+		"$PONY_HOME/secrets" "$PONY_HOME/systems" "$PONY_DATA_DIR/bg" "$PONY_DATA_DIR/exports" \
 		"$PONY_DATA_DIR/cache" "$PONY_SESSIONS_DIR" "${PONY_SECRETS_DIR:-}"; do
 		[ -n "$_init_dir" ] || continue
 		case "$PN_NL$_init_reported_dirs$PN_NL" in

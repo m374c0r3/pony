@@ -11,15 +11,15 @@ runtime.
 
 [![License: GPLv3 ∧ FAIWL](https://img.shields.io/badge/license-GPLv3%20%E2%88%A7%20FAIWL-blue)](https://github.com/m374c0r3/faiwl)
 [![Runtime: POSIX sh + AWK](https://img.shields.io/badge/runtime-POSIX%20sh%20%2B%20AWK-brightgreen)](#requirements)
-[![Tests: 940](https://img.shields.io/badge/tests-940%20passing-brightgreen)](#tests)
+[![Tests: 943](https://img.shields.io/badge/tests-943%20passing-brightgreen)](#tests)
 
 ## Benchmark
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.66.1, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.66.2, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.66.1 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.66.2 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
 | CLI startup median | **2.8 ms** | 128.7 ms | 52.5 ms |
 | CLI startup RSS | **1.4 MB** | 101.6 MB | 91.4 MB |
@@ -129,12 +129,12 @@ best writable directory from `PATH`, preferring `~/.local/bin` or `~/bin`.
 
 `--init` creates `~/.pony` with private permissions (`700` directories,
 `600` config/history files): `pony.conf`, `providers.conf`, `models.conf`,
-`AGENTS.md`, `extensions/`, `skills/`, `secrets/`, `sessions/`, `bg/`,
+`AGENTS.md`, `extensions/`, `skills/`, `systems/`, `secrets/`, `sessions/`, `bg/`,
 `exports/`, `cache/`, and `history`. Existing files are preserved; permissions
 are repaired and every path is reported as `<path> (created|exist|fixed)`.
 `--clean` removes runtime data (`sessions/`, `bg/`, `exports/`, `cache/`,
 `history`) and stops running background jobs, while keeping configuration,
-extensions, skills, secrets and `AGENTS.md`. `--purge` removes the entire
+extensions, skills, systems, secrets and `AGENTS.md`. `--purge` removes the entire
 `$PONY_HOME` layout as well as configured data/secrets directories and any
 `pony` symlink in `PATH` pointing to this installation, returning to the
 state from before `--init`.
@@ -337,7 +337,7 @@ bash test/run.sh
 busybox sh test/run.sh
 ```
 
-The hermetic suite currently has **940 checks** (same result on all three
+The hermetic suite currently has **943 checks** (same result on all three
 shells) covering JSON/SSE parsing, UTF-8 including Cyrillic and emoji,
 read/write/edit/patch/exec flows, hooks/extensions, sessions, resume/follow,
 variants and model parameters, AGENTS.md, compaction, streaming labels,

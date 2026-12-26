@@ -5696,7 +5696,7 @@ assert_contains_fixed "unified: defaults resolve under ~/.pony" "$T/unified/out.
 		$PN_SH "$PN_TEST_SRC/bin/pony" --init > "$T/unified/init.txt" 2>&1
 )
 assert_eq "unified: --init exit 0" "0" "$?"
-for _ud in extensions skills secrets bg exports cache sessions; do
+for _ud in extensions skills secrets systems bg exports cache sessions; do
 	if [ -d "$T/unified/home/.pony/$_ud" ]; then
 		ok "unified: --init creates ~/.pony/$_ud"
 	else
@@ -5709,7 +5709,7 @@ else
 	ko "unified: --init creates pony.conf and history under ~/.pony"
 fi
 _ud_modes=""
-for _ud in . extensions skills secrets bg exports cache sessions; do
+for _ud in . extensions skills secrets systems bg exports cache sessions; do
 	_m=$(stat -c %a "$T/unified/home/.pony/$_ud" 2>/dev/null)
 	[ "$_m" = "700" ] || _ud_modes="$_ud_modes $_ud=$_m"
 done
@@ -5753,7 +5753,7 @@ else
 	ko "--init: micro AGENTS.md template copied"
 fi
 assert_eq "--init: AGENTS.md mode 600" "600" "$(stat -c %a "$T/init/home/AGENTS.md" 2>/dev/null)"
-for _init_dir in extensions skills secrets; do
+for _init_dir in extensions skills secrets systems; do
 	if [ -d "$T/init/home/$_init_dir" ]; then
 		ok "--init: creates $_init_dir directory"
 	else
@@ -5763,6 +5763,7 @@ done
 assert_contains_fixed "--init: reports extensions dir" "$T/init/out1.txt" "$T/init/home/extensions (created)"
 assert_contains_fixed "--init: reports skills dir" "$T/init/out1.txt" "$T/init/home/skills (created)"
 assert_contains_fixed "--init: reports secrets dir" "$T/init/out1.txt" "$T/init/home/secrets (created)"
+assert_contains_fixed "--init: reports systems dir" "$T/init/out1.txt" "$T/init/home/systems (created)"
 assert_contains_fixed "--init: reports history file" "$T/init/out1.txt" "$T/init/data/history (created)"
 if grep -qE '^(already exists:|created |extensions dir:|history file:)' "$T/init/out1.txt"; then
 	ko "--init: old status labels removed"
@@ -5795,7 +5796,7 @@ assert_eq "--init: rerun enforces history mode 600" "600" "$(stat -c %a "$T/init
 section "e2e: --clean removes runtime artifacts and preserves config"
 mkdir -p "$T/purge/home/sessions" "$T/purge/home/bg" "$T/purge/home/exports" \
 	"$T/purge/home/cache" "$T/purge/home/extensions" "$T/purge/home/skills" \
-	"$T/purge/home/secrets" "$T/purge/proj"
+	"$T/purge/home/secrets" "$T/purge/home/systems" "$T/purge/proj"
 printf 'CONFIG-KEEP\n' > "$T/purge/home/pony.conf"
 printf 'PROVIDERS-KEEP\n' > "$T/purge/home/providers.conf"
 printf 'MODELS-KEEP\n' > "$T/purge/home/models.conf"
@@ -5803,6 +5804,7 @@ printf 'AGENTS-KEEP\n' > "$T/purge/home/AGENTS.md"
 printf 'SECRET-KEEP\n' > "$T/purge/home/secrets/global.env"
 printf 'SKILL-KEEP\n' > "$T/purge/home/skills/keep.md"
 printf 'EXT-KEEP\n' > "$T/purge/home/extensions/keep.sh"
+printf 'SYS-KEEP\n' > "$T/purge/home/systems/keep.md"
 printf '%s\n' '{"type":"meta"}' > "$T/purge/home/sessions/abc123.output.jsonl"
 printf '%s\n' '{"event":"signal.int"}' > "$T/purge/home/sessions/abc123.input.jsonl"
 mkdir -p "$T/purge/home/bg/bg_test"
@@ -5827,10 +5829,11 @@ fi
 if [ -f "$T/purge/home/pony.conf" ] && [ -f "$T/purge/home/providers.conf" ] && \
 	[ -f "$T/purge/home/models.conf" ] && [ -f "$T/purge/home/AGENTS.md" ] && \
 	[ -f "$T/purge/home/secrets/global.env" ] && [ -f "$T/purge/home/skills/keep.md" ] && \
-	[ -f "$T/purge/home/extensions/keep.sh" ]; then
-	ok "--clean: preserves config, secrets, skills and extensions"
+	[ -f "$T/purge/home/extensions/keep.sh" ] && \
+	[ -f "$T/purge/home/systems/keep.md" ]; then
+	ok "--clean: preserves config, secrets, skills, systems and extensions"
 else
-	ko "--clean: preserves config, secrets, skills and extensions"
+	ko "--clean: preserves config, secrets, skills, systems and extensions"
 fi
 grep -qF 'purged:' "$T/purge/out.txt" && ok "--clean: reports removed paths" || ko "--clean: reports removed paths"
 

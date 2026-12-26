@@ -29,7 +29,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.64.8"
+PN_VERSION="0.64.9"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -169,6 +169,10 @@ EOF
 }
 
 usage() {
+	printf 'pony %s — POSIX shell general-purpose agent harness\n\n' "$PN_VERSION"
+	printf 'usage: pony [options]\n'
+	printf '       pony --send <id> [event_json]\n\n'
+	printf 'options:\n'
 	_pu_cols=0
 	while IFS="$PN_US" read -r _pu_sh _pu_longs _pu_arg _pu_kind _pu_desc; do
 		[ -n "$_pu_longs" ] || continue
@@ -187,31 +191,71 @@ usage() {
 	done <<EOF
 $PN_CLI_SPEC
 EOF
-	printf 'pony %s — POSIX shell general-purpose agent harness\n\n' "$PN_VERSION"
-	printf 'usage: pony [options]\n'
-	printf '       pony --send <id> [event_json]\n\n'
-	printf 'options with short aliases:\n'
-	_pu_section=1
+	_pu_indent=$((2 + _pu_cols + 2))
+	_pu_avail=$((100 - _pu_indent))
+	[ "$_pu_avail" -lt 16 ] && _pu_avail=16
+	_pu_section=0
 	while IFS="$PN_US" read -r _pu_sh _pu_longs _pu_arg _pu_kind _pu_desc; do
 		[ -n "$_pu_longs" ] || continue
-		if [ "$_pu_section" = 1 ] && [ -z "$_pu_sh" ]; then
-			printf '\noptions without short aliases:\n'
-			_pu_section=2
+		if [ -z "$_pu_sh" ] && [ "$_pu_section" = 0 ]; then
+			printf '\n'
+			_pu_section=1
 		fi
-		if { [ "$_pu_section" = 1 ] && [ -n "$_pu_sh" ]; } || \
-			{ [ "$_pu_section" = 2 ] && [ -z "$_pu_sh" ]; }; then
-			_pu_l=""
-			_pu_oldifs=$IFS
-			IFS=,
-			for _pu_n in $_pu_longs; do
-				_pu_l="${_pu_l:+$_pu_l, }--$_pu_n"
+		if [ -n "$_pu_sh" ] && [ "$_pu_section" = 1 ]; then
+			continue
+		fi
+		_pu_l=""
+		_pu_oldifs=$IFS
+		IFS=,
+		for _pu_n in $_pu_longs; do
+			_pu_l="${_pu_l:+$_pu_l, }--$_pu_n"
+		done
+		IFS=$_pu_oldifs
+		[ -n "$_pu_sh" ] && _pu_l="-$_pu_sh, $_pu_l"
+		[ -n "$_pu_arg" ] && _pu_l="$_pu_l $_pu_arg"
+		_pu_rest=$_pu_desc
+		_pu_first=1
+		_pu_line=""
+		while [ -n "$_pu_rest" ]; do
+			_pu_word=""
+			_pu_grp=0
+			while [ -n "$_pu_rest" ]; do
+				_pu_part=${_pu_rest%% *}
+				case "$_pu_rest" in
+					*' '*) _pu_rest=${_pu_rest#* } ;;
+					*) _pu_rest="" ;;
+				esac
+				_pu_word="${_pu_word:+$_pu_word }$_pu_part"
+				if [ "$_pu_grp" = 0 ]; then
+					case "$_pu_part" in
+						'('*) _pu_grp=1 ;;
+						*) break ;;
+					esac
+				fi
+				case "$_pu_part" in
+					*')' | *'),') _pu_grp=0; break ;;
+				esac
 			done
-			IFS=$_pu_oldifs
-			if [ -n "$_pu_sh" ]; then
-				_pu_l="-$_pu_sh, $_pu_l"
+			if [ -z "$_pu_line" ]; then
+				_pu_line=$_pu_word
+			elif [ $((${#_pu_line} + 1 + ${#_pu_word})) -le "$_pu_avail" ]; then
+				_pu_line="$_pu_line $_pu_word"
+			else
+				if [ "$_pu_first" = 1 ]; then
+					printf '  %-*s  %s\n' "$_pu_cols" "$_pu_l" "$_pu_line"
+					_pu_first=0
+				else
+					printf '%*s%s\n' "$_pu_indent" '' "$_pu_line"
+				fi
+				_pu_line=$_pu_word
 			fi
-			[ -n "$_pu_arg" ] && _pu_l="$_pu_l $_pu_arg"
-			printf '  %-*s  %s\n' "$_pu_cols" "$_pu_l" "$_pu_desc"
+		done
+		if [ -n "$_pu_line" ]; then
+			if [ "$_pu_first" = 1 ]; then
+				printf '  %-*s  %s\n' "$_pu_cols" "$_pu_l" "$_pu_line"
+			else
+				printf '%*s%s\n' "$_pu_indent" '' "$_pu_line"
+			fi
 		fi
 	done <<EOF
 $PN_CLI_SPEC
@@ -219,16 +263,20 @@ EOF
 	cat <<EOF
 
 examples:
-  pony -s latest -p "continue the task"   resume session and run a prompt in its context
-  pony -s latest -b "what changed?"       resume session and ask a one-off side question (no history output)
+  pony -s latest -p "continue the task"
+      resume session and run a prompt in its context
+  pony -s latest -b "what changed?"
+      resume session and ask a one-off side question (no history output)
 
 config (all sourced, in order):
   \$PONY_HOME/pony.conf   ~/.pony/pony.conf
-  .pony/pony.conf         project config
-  sessions:               ${PONY_SESSIONS_DIR:-\$PONY_HOME/sessions}/<id>.output.jsonl (log), <id>.input.jsonl (events), <id>.state (runtime state)
+  .pony/pony.conf        project config
+  sessions:              ${PONY_SESSIONS_DIR:-\$PONY_HOME/sessions}/<id>.output.jsonl (log),
+                         <id>.input.jsonl (events), <id>.state (runtime state)
   -c <file>              extra
   \$PONY_HOME/extensions/*.sh, .pony/extensions/*.sh
-  \$PONY_HOME/models.conf / providers.conf (created by --init and auto-loaded when present)
+  \$PONY_HOME/models.conf / providers.conf (created by --init and auto-loaded
+                         when present)
 
 config files may call provider_register / model_register (named profiles with
 context limits for auto-compaction), tool_register (custom tools), and define

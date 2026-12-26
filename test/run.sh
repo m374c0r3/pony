@@ -671,17 +671,17 @@ awk '
 PONY_HOME="$T/confhome" $PN_SH "$PN_TEST_SRC/bin/pony" --help > "$T/unit-tmp/cli-help.out" 2>&1
 grep -qF 'pony -s latest -p' "$T/unit-tmp/cli-help.out" && grep -qF 'pony -s latest -b' "$T/unit-tmp/cli-help.out" && \
 	ok "--help: -s with -p and -b examples shown" || ko "--help: -s with -p and -b examples shown"
-if grep -q '^options with short aliases:$' "$T/unit-tmp/cli-help.out" && \
-	grep -q '^options without short aliases:$' "$T/unit-tmp/cli-help.out"; then
-	ok "--help: short and long-only option sections present"
+if grep -q '^options:$' "$T/unit-tmp/cli-help.out" && \
+	! grep -qE '^options (with|without) short aliases:$' "$T/unit-tmp/cli-help.out"; then
+	ok "--help: single options heading without section headings"
 else
-	ko "--help: short and long-only option sections present"
+	ko "--help: single options heading without section headings"
 fi
 awk '
-	/^options with short aliases:/ { sec = 1; next }
-	/^options without short aliases:/ { sec = 2; next }
+	/^options:/ { sec = 1; next }
+	sec == 1 && /^$/ { sec = 2; next }
 	/^examples:/ { sec = 0 }
-	sec == 1 && /^ {2,}/ {
+	sec == 1 && /^  / {
 		s = $0
 		sub(/^ +/, "", s)
 		if (match(s, /--[a-z0-9-]+/))
@@ -689,39 +689,51 @@ awk '
 	}
 ' "$T/unit-tmp/cli-help.out" | LC_ALL=C sort -c -f && \
 awk '
-	/^options without short aliases:/ { sec = 1; next }
-	/^examples:/ { sec = 0 }
-	sec == 1 && /^ {2,}/ {
+	/^options:/ { sec = 0; next }
+	/^examples:/ { on = 0; next }
+	/^options:/ { on = 1 }
+	on && /^$/ { sec = 1; next }
+	sec == 1 && /^  / {
 		s = $0
 		sub(/^ +/, "", s)
 		if (match(s, /--[a-z0-9-]+/))
 			print substr(s, RSTART + 2, RLENGTH - 2)
 	}
 ' "$T/unit-tmp/cli-help.out" | LC_ALL=C sort -c -f && \
-	ok "--help: both option sections sorted alphabetically" || \
-	ko "--help: both option sections sorted alphabetically"
+	ok "--help: both option blocks sorted alphabetically" || \
+	ko "--help: both option blocks sorted alphabetically"
 awk '
-	/^options with short aliases:/ { on = 1; next }
-	/^options without short aliases:/ { on = 1; next }
+	/^options:/ { on = 1; sec = 1; next }
 	/^examples:/ { on = 0 }
-	on && /^ {2,}/ {
-		s = $0
-		sub(/^ +/, "", s)
+	on && /^  -/ {
+		s = substr($0, 3)
 		if (!match(s, /  +/)) { bad = 1; next }
-		col = RSTART + RLENGTH
+		col = 2 + RSTART + RLENGTH
 		if (!seen) { want = col; seen = 1 }
 		else if (col != want) bad = 1
+		next
+	}
+	on && /^ / {
+		match($0, /^ */)
+		if (!seen || RLENGTH != want - 1) bad = 1
 	}
 	END { exit !(seen && !bad) }
-' "$T/unit-tmp/cli-help.out" && ok "--help: option descriptions aligned" || ko "--help: option descriptions aligned"
+' "$T/unit-tmp/cli-help.out" && ok "--help: wrapped descriptions aligned" || ko "--help: wrapped descriptions aligned"
 awk '
-	/^options with short aliases:/ { sec = 1; next }
-	/^options without short aliases:/ { sec = 2; next }
+	/^options:/ { sec = 1; next }
+	sec == 1 && /^$/ { sec = 2; next }
 	/^examples:/ { sec = 0 }
-	sec == 1 && /^ {2,}/ && $0 !~ /^  -[a-z]+, --/ { bad = 1 }
-	sec == 2 && /^ {2,}/ && $0 !~ /^  --/ { bad = 1 }
+	sec == 1 && /^  -/ && $0 !~ /^  -[a-z]+, --/ { bad = 1 }
+	sec == 2 && /^  -/ && $0 !~ /^  --/ { bad = 1 }
 	END { exit bad }
-' "$T/unit-tmp/cli-help.out" && ok "--help: short aliases only in first section" || ko "--help: short aliases only in first section"
+' "$T/unit-tmp/cli-help.out" && ok "--help: short aliases only in first block" || ko "--help: short aliases only in first block"
+awk 'length($0) > 100 { bad = 1 } END { exit bad }' "$T/unit-tmp/cli-help.out" && \
+	ok "--help: all lines fit within 100 columns" || ko "--help: all lines fit within 100 columns"
+if grep -qF '(sessions, bg, exports, cache, history), then exit' "$T/unit-tmp/cli-help.out"; then
+	ok "--help: parenthetical text is not split across lines"
+else
+	ko "--help: parenthetical text is not split across lines"
+fi
 if grep -qF 'remove runtime files in $PONY_HOME' "$T/unit-tmp/cli-help.out" && \
 	grep -qF 'remove $PONY_HOME completely' "$T/unit-tmp/cli-help.out"; then
 	ok "--help: PONY_HOME rendered literally in clean/purge"

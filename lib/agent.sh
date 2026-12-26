@@ -525,9 +525,7 @@ agent_run_tools() {
 	: > "$_ard_root/pids"
 	while IFS="$PN_TAB" read -r _ard_i _ard_name _ard_dir; do
 		[ -n "$_ard_i" ] || continue
-		if command -v hook_tool_pre >/dev/null 2>&1; then
-			hook_tool_pre "$_ard_name"
-		fi
+		pn_hook hook_tool_pre "$_ard_name"
 		tui_tool_call "$_ard_name" "$_ard_dir/args.json"
 		if [ "$_ard_name" = pony ] || [ "$_ard_name" = globals ]; then
 			PN_TOOL_TMP="$_ard_dir"
@@ -622,9 +620,7 @@ agent_run_tools() {
 		fi
 		pn_trunc "$_ard_dir/result.txt" "${PONY_TOOL_RESULT_MAX:-262144}"
 
-		if command -v hook_tool_post >/dev/null 2>&1; then
-			hook_tool_post "$_ard_name" "$_ard_rc"
-		fi
+		pn_hook hook_tool_post "$_ard_name" "$_ard_rc"
 
 		_ard_id=$(cat "$_ard_dir/id.txt" 2>/dev/null)
 		_renc=$(json_esc < "$_ard_dir/result.txt")

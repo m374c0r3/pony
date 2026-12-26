@@ -532,16 +532,14 @@ config_load() {
 	pn_export_pony_env
 
 	tools_finalize
-	if command -v hook_init >/dev/null 2>&1; then
-		_cfg_rev=${PN_TOOLS_REV:-0}
-		_cfg_mode=${PONY_MODE:-}
-		_cfg_en=${PONY_TOOLS_ENABLE:-}
-		_cfg_dis=${PONY_TOOLS_DISABLE:-}
-		hook_init
-		if [ "${PN_TOOLS_REV:-0}" != "$_cfg_rev" ] || [ "${PONY_MODE:-}" != "$_cfg_mode" ] || \
-			[ "${PONY_TOOLS_ENABLE:-}" != "$_cfg_en" ] || [ "${PONY_TOOLS_DISABLE:-}" != "$_cfg_dis" ]; then
-			tools_finalize
-		fi
+	_cfg_rev=${PN_TOOLS_REV:-0}
+	_cfg_mode=${PONY_MODE:-}
+	_cfg_en=${PONY_TOOLS_ENABLE:-}
+	_cfg_dis=${PONY_TOOLS_DISABLE:-}
+	pn_hook hook_init
+	if [ "${PN_TOOLS_REV:-0}" != "$_cfg_rev" ] || [ "${PONY_MODE:-}" != "$_cfg_mode" ] || \
+		[ "${PONY_TOOLS_ENABLE:-}" != "$_cfg_en" ] || [ "${PONY_TOOLS_DISABLE:-}" != "$_cfg_dis" ]; then
+		tools_finalize
 	fi
 	command -v skills_scan >/dev/null 2>&1 && skills_scan
 	pn_export_pony_env

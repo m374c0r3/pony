@@ -6208,6 +6208,26 @@ else
 fi
 _bundle_id=$(awk '{ for (i = 1; i <= NF; i++) if ($i == "id") { print $(i + 1); exit } }' "$T/bundle/build.out" 2>/dev/null)
 _bundle_id=${_bundle_id%)}
+
+(
+	cd "$T/bundle/proj" || exit 1
+	PONY_HOME="../src" PONY_DATA_DIR="../src" \
+		PONY_SESSIONS_DIR="../src/sessions" TMPDIR="$T/bundle/tmp" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --bundle "$T/bundle/relative" \
+		> "$T/bundle/relative.out" 2> "$T/bundle/relative.err"
+)
+assert_eq "bundle: relative PONY_HOME build exits 0" "0" "$?"
+if [ -x "$T/bundle/relative" ]; then
+	PONY_HOME="$T/bundle/relative-target" TMPDIR="$T/bundle/tmp" \
+		$PN_SH "$T/bundle/relative" --version > "$T/bundle/relative-run.out" 2> "$T/bundle/relative-run.err"
+fi
+if [ -f "$T/bundle/relative-target/pony.conf" ] && \
+	[ -f "$T/bundle/relative-target/extensions/custom.sh" ] && \
+	[ -f "$T/bundle/relative-target/bin/pony" ]; then
+	ok "bundle: relative PONY_HOME payload is included"
+else
+	ko "bundle: relative PONY_HOME payload is included"
+fi
 if [ -n "$_bundle_id" ] && grep -qF "i='$_bundle_id'" "$T/bundle/archive"; then
 	ok "bundle: embeds unique bundle id"
 else

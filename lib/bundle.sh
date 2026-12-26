@@ -50,9 +50,9 @@ bundle_create() (
 		exit 1
 	fi
 	if command -v gzip >/dev/null 2>&1; then
-		_b_gzip() { gzip -9c; }
+		_b_gzip() { gzip -9nc; }
 	elif command -v busybox >/dev/null 2>&1 && busybox --list 2>/dev/null | grep -qx gzip; then
-		_b_gzip() { busybox gzip -9c; }
+		_b_gzip() { busybox gzip -9nc; }
 	else
 		pn_warn "bundle: gzip not found"
 		exit 1
@@ -100,76 +100,7 @@ bundle_create() (
 	_b_stub_tpl="$_b_tmp/stub.tpl"
 	cat > "$_b_stub_tpl" <<'PONY_BUNDLE_STUB'
 #!/bin/sh
-# pony self-extracting bundle
-PN_BUNDLE_ID='__PN_BUNDLE_ID__'
-PN_BUNDLE_OFFSET=000000000000
-PONY_HOME=${PONY_HOME:-$HOME/.pony}
-_b_self=$0
-case "$_b_self" in
-	*/*) ;;
-	*) _b_self=$(command -v -- "$_b_self" 2>/dev/null) || _b_self=$0 ;;
-esac
-_b_lock="$PONY_HOME/.bundle-id"
-_b_have=""
-if [ -f "$_b_lock" ]; then
-	IFS= read -r _b_have < "$_b_lock" 2>/dev/null || :
-fi
-if [ "$_b_have" = "$PN_BUNDLE_ID" ] && [ -x "$PONY_HOME/bin/pony" ]; then
-	exec "$PONY_HOME/bin/pony" "$@"
-fi
-umask 077
-mkdir -p "$PONY_HOME" || {
-	printf 'pony: bundle: cannot create %s\n' "$PONY_HOME" >&2
-	exit 1
-}
-if command -v tail >/dev/null 2>&1; then
-	_b_tail() { tail "$@"; }
-elif command -v busybox >/dev/null 2>&1 && busybox --list 2>/dev/null | grep -qx tail; then
-	_b_tail() { busybox tail "$@"; }
-else
-	printf 'pony: bundle: tail not found\n' >&2
-	exit 1
-fi
-if command -v gzip >/dev/null 2>&1; then
-	_b_decomp() { gzip -dc; }
-elif command -v gunzip >/dev/null 2>&1; then
-	_b_decomp() { gunzip -c; }
-elif command -v busybox >/dev/null 2>&1 && busybox --list 2>/dev/null | grep -qx gzip; then
-	_b_decomp() { busybox gzip -dc; }
-else
-	printf 'pony: bundle: gzip/gunzip not found\n' >&2
-	exit 1
-fi
-if command -v tar >/dev/null 2>&1; then
-	_b_tar() { tar "$@"; }
-elif command -v busybox >/dev/null 2>&1 && busybox --list 2>/dev/null | grep -qx tar; then
-	_b_tar() { busybox tar "$@"; }
-else
-	printf 'pony: bundle: tar not found\n' >&2
-	exit 1
-fi
-_b_off=$PN_BUNDLE_OFFSET
-while :; do
-	case "$_b_off" in
-		0?*) _b_off=${_b_off#0} ;;
-		*) break ;;
-	esac
-done
-printf 'pony bundle: extracting to %s\n' "$PONY_HOME" >&2
-if ! _b_tail -c +$((_b_off + 1)) "$_b_self" | _b_decomp | _b_tar -xvf - -C "$PONY_HOME" >&2; then
-	printf 'pony: bundle: extraction failed\n' >&2
-	exit 1
-fi
-if [ ! -x "$PONY_HOME/bin/pony" ]; then
-	printf 'pony: bundle: extraction incomplete\n' >&2
-	exit 1
-fi
-_b_tmp_lock="$PONY_HOME/.bundle-id.tmp.$$"
-(umask 077; printf '%s\n' "$PN_BUNDLE_ID" > "$_b_tmp_lock") && mv -f "$_b_tmp_lock" "$_b_lock" || {
-	printf 'pony: bundle: cannot write lock file\n' >&2
-	exit 1
-}
-exec "$PONY_HOME/bin/pony" "$@"
+h=${PONY_HOME:-$HOME/.pony};i='__PN_BUNDLE_ID__';s=$0;case "$s" in */*);;*)s=$(command -v "$s")||s=$0;;esac;l="$h/.bundle-id";p="$h/bin/pony";[ -f "$l" ]&&IFS= read -r r<"$l";[ "$r" = "$i" ]&&[ -x "$p" ]&&exec "$p" "$@";umask 077;mkdir -p "$h"||exit 1;v(){ command -v "$1">/dev/null;};v tail&&x=tail||x="busybox tail";v gzip&&g="gzip -dc"||{ v gunzip&&g="gunzip -c"||g="busybox gzip -dc";};v tar&&t=tar||t="busybox tar";o=000000000000;while [ $o != ${o#0} ];do o=${o#0};done;echo "$h" >&2;$x -c +$((o+1)) "$s"|$g|$t -xvf - -C "$h" >&2||exit 1;[ -x "$p" ]||exit 1;printf '%s\n' "$i">"$l"||exit 1;exec "$p" "$@"
 PONY_BUNDLE_STUB
 
 	_b_stub_id="$_b_tmp/stub.id"
@@ -184,7 +115,7 @@ PONY_BUNDLE_STUB
 		exit 1
 	fi
 	_b_stub_final="$_b_tmp/stub"
-	LC_ALL=C sed "s/PN_BUNDLE_OFFSET=000000000000/PN_BUNDLE_OFFSET=$_b_off_pad/" "$_b_stub_id" > "$_b_stub_final" || {
+	LC_ALL=C sed "s/o=000000000000/o=$_b_off_pad/" "$_b_stub_id" > "$_b_stub_final" || {
 		pn_warn "bundle: stub offset generation failed"
 		exit 1
 	}

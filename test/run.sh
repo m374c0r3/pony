@@ -6155,14 +6155,15 @@ chmod 600 "$T/bundle/src/pony.conf" "$T/bundle/src/providers.conf" \
 )
 assert_eq "bundle: build exits 0" "0" "$?"
 if [ -x "$T/bundle/archive" ] && [ "$(stat -c %a "$T/bundle/archive" 2>/dev/null)" = "700" ] && \
-	grep -q 'pony self-extracting bundle' "$T/bundle/archive" 2>/dev/null; then
+	[ "$(head -n 1 "$T/bundle/archive" 2>/dev/null)" = "#!/bin/sh" ] && \
+	grep -q '^h=' "$T/bundle/archive" 2>/dev/null; then
 	ok "bundle: creates executable self-extracting script"
 else
 	ko "bundle: creates executable self-extracting script"
 fi
 _bundle_id=$(awk '{ for (i = 1; i <= NF; i++) if ($i == "id") { print $(i + 1); exit } }' "$T/bundle/build.out" 2>/dev/null)
 _bundle_id=${_bundle_id%)}
-if [ -n "$_bundle_id" ] && grep -qF "PN_BUNDLE_ID='$_bundle_id'" "$T/bundle/archive"; then
+if [ -n "$_bundle_id" ] && grep -qF "i='$_bundle_id'" "$T/bundle/archive"; then
 	ok "bundle: embeds unique bundle id"
 else
 	ko "bundle: embeds unique bundle id"
@@ -6171,7 +6172,7 @@ PONY_HOME="$T/bundle/target" TMPDIR="$T/bundle/tmp" \
 	$PN_SH "$T/bundle/archive" --version > "$T/bundle/run1.out" 2> "$T/bundle/run1.err"
 assert_eq "bundle: first run exits 0" "0" "$?"
 assert_contains_fixed "bundle: first run activates inner pony" "$T/bundle/run1.out" "pony "
-if grep -qF "pony bundle: extracting to $T/bundle/target" "$T/bundle/run1.err" && \
+if grep -qF "$T/bundle/target" "$T/bundle/run1.err" && \
 	grep -qF "bin/pony" "$T/bundle/run1.err" && \
 	grep -qF "secrets/s.env" "$T/bundle/run1.err" && \
 	grep -qF "config/pony.conf" "$T/bundle/run1.err" && \
@@ -6220,7 +6221,7 @@ PONY_HOME="$T/bundle/target2" TMPDIR="$T/bundle/tmp" \
 	$PN_SH "$T/bundle/archive" --version > "$T/bundle/run-target2.out" 2> "$T/bundle/run-target2.err"
 assert_eq "bundle: explicit PONY_HOME target exits 0" "0" "$?"
 if [ -f "$T/bundle/target2/.bundle-id" ] && [ -x "$T/bundle/target2/bin/pony" ] && \
-	grep -qF "pony bundle: extracting to $T/bundle/target2" "$T/bundle/run-target2.err"; then
+	grep -qF "$T/bundle/target2" "$T/bundle/run-target2.err"; then
 	ok "bundle: explicit PONY_HOME receives extraction"
 else
 	ko "bundle: explicit PONY_HOME receives extraction"
@@ -6238,7 +6239,7 @@ assert_eq "bundle: rebuild exits 0" "0" "$?"
 PONY_HOME="$T/bundle/target" TMPDIR="$T/bundle/tmp" \
 	$PN_SH "$T/bundle/archive2" --version > "$T/bundle/run3.out" 2> "$T/bundle/run3.err"
 assert_eq "bundle: changed lock id exits 0" "0" "$?"
-if grep -qF "pony bundle: extracting to $T/bundle/target" "$T/bundle/run3.err" && \
+if grep -qF "$T/bundle/target" "$T/bundle/run3.err" && \
 	grep -qF "SKILL-TWO" "$T/bundle/target/skills/keep.md" && \
 	[ -f "$T/bundle/target/skills/new.md" ] && \
 	grep -qF "# updated config" "$T/bundle/target/pony.conf"; then
@@ -6254,7 +6255,8 @@ printf 'OLD-BUNDLE\n' > "$T/bundle/overwrite"
 		$PN_SH "$PN_TEST_SRC/bin/pony" --bundle "$T/bundle/overwrite" > "$T/bundle/overwrite.out" 2> "$T/bundle/overwrite.err"
 )
 assert_eq "bundle: overwrite destination exits 0" "0" "$?"
-if [ -x "$T/bundle/overwrite" ] && grep -q 'pony self-extracting bundle' "$T/bundle/overwrite" 2>/dev/null; then
+if [ -x "$T/bundle/overwrite" ] && [ "$(head -n 1 "$T/bundle/overwrite" 2>/dev/null)" = "#!/bin/sh" ] && \
+	grep -q '^h=' "$T/bundle/overwrite" 2>/dev/null; then
 	ok "bundle: overwrites existing destination"
 else
 	ko "bundle: overwrites existing destination"
@@ -6266,7 +6268,8 @@ fi
 		$PN_SH "$PN_TEST_SRC/bin/pony" --bundle > "$T/bundle/default.out" 2> "$T/bundle/default.err"
 )
 assert_eq "bundle: default destination exits 0" "0" "$?"
-if [ -x "$T/bundle/proj2/pony" ] && grep -q 'pony self-extracting bundle' "$T/bundle/proj2/pony" 2>/dev/null; then
+if [ -x "$T/bundle/proj2/pony" ] && [ "$(head -n 1 "$T/bundle/proj2/pony" 2>/dev/null)" = "#!/bin/sh" ] && \
+	grep -q '^h=' "$T/bundle/proj2/pony" 2>/dev/null; then
 	ok "bundle: default output is ./pony"
 else
 	ko "bundle: default output is ./pony"

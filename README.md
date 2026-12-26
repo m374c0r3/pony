@@ -17,9 +17,9 @@ runtime.
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.68.10, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.68.11, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.68.10 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.68.11 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
 | CLI startup median | **2.4 ms** | 126.1 ms | 47.2 ms |
 | CLI startup RSS | **0.7 MB** | 100.9 MB | 85.9 MB |
@@ -70,6 +70,9 @@ standalone with `--title bench`, and pony runs `--no-session-output -q`.
 - **Context management** — automatic/manual compaction, registered context
   limits, `AGENTS.md`/`AGENT.md` hierarchy injection, and switchable
   built-in/custom system prompts.
+- **Portable bundles** — `--bundle` packages the runtime and current
+  `$PONY_HOME` configuration, secrets, skills, extensions and systems into a
+  single self-extracting gzip/tar script with a lock-file id.
 - **Safe automation** — background jobs with deferred results, process-tree
   cancellation, scoped secrets with output scrubbing, atomic file/meta writes,
   and configurable byte/time/result caps.
@@ -115,8 +118,10 @@ curl or wget
 
 Standard POSIX utilities (`sed`, `grep`, `find`, `sort`, `head`, `tail`, `wc`,
 `ls`, `mkdir`, `mv`, `cp`, `rm`, `mktemp`, `date`, `stat`, `od`) are used where
-available. The TUI line editor uses `stty` + `dd` and falls back to plain
-`read`. Python 3 is needed only for the optional benchmark driver.
+available. `--bundle` and its first extraction also use `tar` and `gzip`
+(BusyBox applets are accepted). The TUI line editor uses `stty` + `dd` and
+falls back to plain `read`. Python 3 is needed only for the optional benchmark
+driver.
 
 ## Installation
 
@@ -146,6 +151,27 @@ state from before `--init`.
 Run without installing via `./bin/pony` or, on minimal systems, `busybox sh
 ./bin/pony`. `PONY_HOME` is the unified config/state directory (`~/.pony` by
 default); `PONY_DATA_DIR` defaults to it.
+
+## Bundles
+
+```sh
+pony --bundle [file]    # create self-extracting bundle (default ./pony)
+```
+
+The output is one executable POSIX shell script containing a minified stub and
+a gzip-compressed tar payload. The payload includes the runtime (`bin/`, `lib/`,
+`prompts/`) plus, when present, `$PONY_HOME`'s `pony.conf`, `providers.conf`,
+`models.conf`, `AGENTS.md`, `secrets/`, `skills/`, `extensions/`, and `systems/`.
+Session logs, history, background jobs, exports, cache, and repository example
+configs/extensions are not included. Bundles contain secrets compressed but not
+encrypted; the output file is created with mode `700`.
+
+On the first run, the stub selects `$PONY_HOME` (default `$HOME/.pony`), streams
+the payload directly into it with verbose tar paths on stderr, and writes the
+bundle id to `$PONY_HOME/.bundle-id`. Subsequent runs with the same id execute
+`$PONY_HOME/bin/pony` directly without extraction. If the id differs (for example
+after rebuilding the bundle), extraction runs again and overwrites/adds files.
+Passing `PONY_HOME` at launch selects a different extraction target.
 
 ## Quick start
 
@@ -261,17 +287,19 @@ per line in output/input logs; the first output line is session metadata.
 state: active process PID, input cursor, runtime/model/variant, per-turn and
 cumulative totals for iterations/tokens/tool calls, and idle/reasoning/tool/content/error phase) and saved only at key points (request/tool/turn boundaries,
 runtime switches, input cursor updates). New sessions are listed and can be
-resumed as `latest` immediately, even before the first message.
+resumed as `latest` immediately, even before the first message. `latest`
+resolves to the newest session whose `meta.cwd` equals `$PWD`, not the newest
+session globally.
 
 ```sh
-pony -s latest                  # resume newest session
+pony -s latest                  # resume newest session in current directory
 pony -s latest -p "continue"    # continue with a prompt
 pony --list-sessions            # current directory
 pony --list-sessions-all        # all sessions
 pony --send <id> '{"event":"signal.int"}'
 pony --rm <id>                  # delete session
 pony --state <id/index/latest>  # print session runtime state
-pony --export latest > session.json     # includes <id>.state snapshot
+pony --export latest > session.json     # latest in current dir; includes state
 pony --import session.json              # restores session + state file
 ```
 
@@ -314,6 +342,7 @@ pony --rm <id>                   delete a session
 pony --state <id/index/latest>   print session runtime state
 pony --list-system-prompts       list built-in/custom system prompts
 pony --system-prompt <index|id>  select system prompt for this run
+pony --bundle [file]             create self-extracting bundle (default ./pony)
 pony -ls / -lsa                  list current-directory / all sessions
 ```
 
@@ -345,6 +374,9 @@ See **System prompts** above for presets, custom prompts and state persistence.
 - **Environment metadata** — configured `PONY_*` values are exported to child
   processes (API keys stay private); `/vars` shows runtime variables and the
   `globals` tool can list/get/set/unset them.
+- **Scoped `latest`** — `-s latest`, `-f latest`, `--state latest`,
+  `--rm latest`, `--export latest`, and the session tools resolve the newest
+  session in the current directory; sessions from other directories are ignored.
 - **Extensions** — drop `*.sh` files into `~/.pony/extensions/`; register
   custom tools (`tool_register` + `tool_NAME`),
   providers/models (`provider_register`, `model_register`), or use hooks:

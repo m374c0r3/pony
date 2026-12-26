@@ -1,5 +1,3 @@
-# systems.sh — system prompt presets and custom prompts registry.
-
 SYSTEM_PROMPTS_DEFAULT=small
 
 systems_is_builtin_id() {

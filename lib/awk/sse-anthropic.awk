@@ -1,5 +1,3 @@
-# sse-anthropic.awk — parse an Anthropic Messages API SSE stream.
-
 function mark_phase(p) {
 	if (PHASE_SEEN[p]++) return
 	if (OUT_PHASE != "") {
@@ -155,7 +153,6 @@ $0 ~ /^(event|data):/ {
 	next
 }
 
-# keep non-SSE lines (e.g. an HTTP error JSON body) for diagnostics
 $0 != "" { if (OUT_RAW != "") print $0 >> OUT_RAW }
 
 END { flush() }

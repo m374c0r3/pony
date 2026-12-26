@@ -1,5 +1,3 @@
-# config.sh — configuration via source/include.
-
 _conf_canon_path() {
 	_ccp_path=$1
 	case "$_ccp_path" in
@@ -53,15 +51,13 @@ include() {
 		*)   PONY_CONF_DIR=. ;;
 	esac
 	PONY_CONF_FILE=$4
-	# shellcheck disable=SC1090
 	. "$4"
 	PONY_CONF_DIR=$2
 	PONY_CONF_FILE=$3
 	return 0
 }
 
-
-_conf_source() { # FILE
+_conf_source() {
 	[ -f "$1" ] || return 0
 	_conf_canon_path "$1" || return 0
 	_inc_canon=$_conf_canon
@@ -71,7 +67,6 @@ _conf_source() { # FILE
 		*)   PONY_CONF_DIR=. ;;
 	esac
 	PONY_CONF_FILE=$4
-	# shellcheck disable=SC1090
 	. "$4"
 	PONY_CONF_DIR=$2
 	PONY_CONF_FILE=$3
@@ -82,23 +77,21 @@ config_defaults() {
 	: "${PONY_DATA_DIR:=$PONY_HOME}"
 	: "${PONY_SESSIONS_DIR:=$PONY_DATA_DIR/sessions}"
 	: "${PONY_INPUT_FILE:=${PN_TMP:-/tmp}/input.jsonl}"
-	: "${PONY_INPUT_POLL_INTERVAL:=10}" # seconds; input/event poll interval
+	: "${PONY_INPUT_POLL_INTERVAL:=10}"
 
 	: "${PONY_MODE:=build}"
 	: "${PONY_PLAN_PROMPT_FILE:=$PN_HOME/prompts/plan.md}"
 	: "${PONY_PLAN_DISABLE_TOOLS:=write edit patch}"
 	: "${PONY_BTW_PROMPT_FILE:=$PN_HOME/prompts/btw.md}"
 
-	: "${PONY_PROVIDER:=openai}"          # openai | anthropic | mock | profile
+	: "${PONY_PROVIDER:=openai}"
 	: "${PONY_MODEL:=gpt-4o-mini}"
-	: "${PONY_VARIANT:=}"                 # default variant (or MODEL#VARIANT)
-	# PONY_API_BASE: empty -> per-provider default (see llm_url)
+	: "${PONY_VARIANT:=}"
 	: "${PONY_API_BASE:=}"
-	# PONY_API_KEY: empty -> OPENAI_API_KEY / ANTHROPIC_API_KEY
 	: "${PONY_API_KEY:=}"
 	: "${PONY_MAX_TOKENS_IN:=off}"
 	: "${PONY_MAX_TOKENS_OUT:=off}"
-	: "${PONY_REQUEST_TIMEOUT:=0}"        # seconds; 0 = no limit
+	: "${PONY_REQUEST_TIMEOUT:=0}"
 
 	: "${PONY_MAX_ITER:=off}"
 	: "${PONY_MAX_TOTAL_ITER:=off}"
@@ -112,23 +105,23 @@ config_defaults() {
 	: "${PONY_TOOL_RESULT_MAX:=262144}"
 	: "${PONY_EXEC_TIMEOUT:=120}"
 
-	: "${PONY_TOOLS_ENABLE:=}"            # if set: only these
+	: "${PONY_TOOLS_ENABLE:=}"
 	: "${PONY_TOOLS_DISABLE:=}"
 
-	: "${PONY_SKILLS:=auto}"              # auto | off
-	: "${PONY_SKILLS_DIRS:=}"             # extra directories (space-separated)
-	: "${PONY_SKILL_RESOURCE_LIST_MAX:=200}" # max resource names listed on skill load
-	: "${PONY_SKILL_RESOURCE_MAX:=262144}"   # max bytes returned by skill action=read
+	: "${PONY_SKILLS:=auto}"
+	: "${PONY_SKILLS_DIRS:=}"
+	: "${PONY_SKILL_RESOURCE_LIST_MAX:=200}"
+	: "${PONY_SKILL_RESOURCE_MAX:=262144}"
 
-	: "${PONY_SYSTEM_PROMPT:=small}"      # selected system prompt id
-	: "${PONY_AGENTS:=auto}"              # auto: add AGENTS.md from $PONY_HOME and cwd
-	: "${PONY_AGENTS_MAX:=32768}"         # byte cap per AGENTS.md
+	: "${PONY_SYSTEM_PROMPT:=small}"
+	: "${PONY_AGENTS:=auto}"
+	: "${PONY_AGENTS_MAX:=32768}"
 
-	: "${PONY_COMPACT:=auto}"             # auto | off
-	: "${PONY_COMPACT_RESERVE:=16384}"    # tokens reserved for the answer
-	: "${PONY_COMPACT_KEEP_TOKENS:=20000}" # recent tail kept verbatim
-	: "${PONY_COMPACT_MAX_TOKENS:=8192}"  # summary output cap
-	: "${PONY_COMPACT_TOOL_MAX:=16384}"   # per-tool-result cap in transcript
+	: "${PONY_COMPACT:=auto}"
+	: "${PONY_COMPACT_RESERVE:=16384}"
+	: "${PONY_COMPACT_KEEP_TOKENS:=20000}"
+	: "${PONY_COMPACT_MAX_TOKENS:=8192}"
+	: "${PONY_COMPACT_TOOL_MAX:=16384}"
 	: "${PONY_MODEL_CONTEXT:=0}"
 	: "${PONY_MODEL_OUTPUT:=0}"
 	: "${PONY_MODEL_INPUT_MODALITIES:=text,image}"
@@ -148,27 +141,27 @@ config_defaults() {
 
 	: "${PONY_IGNORE:=}"
 
-	: "${PONY_SESSION_PREVIEW:=60}"       # chars of first prompt shown in /sessions
-	: "${PONY_SESSION_TITLE_MAX:=120}"    # chars stored in meta.title for new sessions
-	: "${PONY_RESUME_TAIL:=6}"            # recent messages shown on resume (0 = off)
-	: "${PONY_RESUME_MSG_MAX:=400}"       # chars per message in resume history
-	: "${PONY_RESUME_TOOL_MAX:=400}"      # chars per tool result in resume history
-	: "${PONY_FOLLOW_INTERVAL:=0.5}"      # seconds between --follow polls
-	: "${PONY_HISTORY_FILE:=$PONY_DATA_DIR/history}" # TUI input history
-	: "${PONY_HISTORY_MAX:=500}"          # history entries kept/loaded
+	: "${PONY_SESSION_PREVIEW:=60}"
+	: "${PONY_SESSION_TITLE_MAX:=120}"
+	: "${PONY_RESUME_TAIL:=6}"
+	: "${PONY_RESUME_MSG_MAX:=400}"
+	: "${PONY_RESUME_TOOL_MAX:=400}"
+	: "${PONY_FOLLOW_INTERVAL:=0.5}"
+	: "${PONY_HISTORY_FILE:=$PONY_DATA_DIR/history}"
+	: "${PONY_HISTORY_MAX:=500}"
 
-	: "${PONY_GLOB_LIMIT:=100}"          # default max glob results
-	: "${PONY_GLOB_MAX:=1000}"           # hard cap for glob limit
-	: "${PONY_GLOB_SCAN_MAX:=50000}"     # max filesystem entries scanned
-	: "${PONY_PATCH_MAX:=262144}"        # max patch text bytes
-	: "${PONY_PATCH_FILE_MAX:=4194304}"  # max target file size touched by patch
-	: "${PONY_WEBFETCH_MAX:=131072}"     # max bytes returned by webfetch
-	: "${PONY_WEBFETCH_TIMEOUT:=30}"     # seconds, max 120
-	: "${PONY_WEBSEARCH_MAX:=5}"         # max websearch results
+	: "${PONY_GLOB_LIMIT:=100}"
+	: "${PONY_GLOB_MAX:=1000}"
+	: "${PONY_GLOB_SCAN_MAX:=50000}"
+	: "${PONY_PATCH_MAX:=262144}"
+	: "${PONY_PATCH_FILE_MAX:=4194304}"
+	: "${PONY_WEBFETCH_MAX:=131072}"
+	: "${PONY_WEBFETCH_TIMEOUT:=30}"
+	: "${PONY_WEBSEARCH_MAX:=5}"
 	: "${PONY_WEBSEARCH_URL:=}"
 	[ -n "$PONY_WEBSEARCH_URL" ] || PONY_WEBSEARCH_URL='https://html.duckduckgo.com/html/?q={query}'
-	: "${PONY_WEBSEARCH_TIMEOUT:=30}"    # seconds
-	: "${PONY_WEBSEARCH_MAX_BYTES:=1048576}" # max raw HTML downloaded for search
+	: "${PONY_WEBSEARCH_TIMEOUT:=30}"
+	: "${PONY_WEBSEARCH_MAX_BYTES:=1048576}"
 	if [ -z "${PONY_SECRETS_DIR:-}" ]; then
 		PONY_SECRETS_DIR="$PONY_HOME/secrets"
 		for _sec_d in "$PONY_HOME/secrets" "$PONY_DATA_DIR/secrets"; do
@@ -184,16 +177,16 @@ config_defaults() {
 			fi
 		done
 	fi
-	: "${PONY_BG_DIR:=$PONY_DATA_DIR/bg}" # background/deferred job records
-	: "${PONY_BG_OUTPUT_MAX:=8192}"      # max background output in notification
-	: "${PONY_BG_KEEP:=50}"              # completed jobs kept for pruning
-	: "${PONY_TODO_MAX:=100}"            # max todo items
-	: "${PONY_SESSION_SEARCH_LIMIT:=5}"  # max sessions returned by session_search
-	: "${PONY_SESSION_SEARCH_MAX_BYTES:=4194304}" # skip huge session files
-	: "${PONY_SESSION_SEARCH_MAX_FILES:=1000}" # max session files scanned
-	: "${PONY_SESSION_READ_LIMIT:=7}"    # default session_read window
-	: "${PONY_SESSION_READ_MAX:=20000}"  # max bytes returned by session_read
-	: "${PONY_SESSION_READ_MAX_BYTES:=16777216}" # refuse to load huge session files
+	: "${PONY_BG_DIR:=$PONY_DATA_DIR/bg}"
+	: "${PONY_BG_OUTPUT_MAX:=8192}"
+	: "${PONY_BG_KEEP:=50}"
+	: "${PONY_TODO_MAX:=100}"
+	: "${PONY_SESSION_SEARCH_LIMIT:=5}"
+	: "${PONY_SESSION_SEARCH_MAX_BYTES:=4194304}"
+	: "${PONY_SESSION_SEARCH_MAX_FILES:=1000}"
+	: "${PONY_SESSION_READ_LIMIT:=7}"
+	: "${PONY_SESSION_READ_MAX:=20000}"
+	: "${PONY_SESSION_READ_MAX_BYTES:=16777216}"
 
 	: "${PONY_GOAL_MAX_ROUNDS:=50}"
 	: "${PONY_GOAL_MAX_CHARS:=4000}"
@@ -206,15 +199,13 @@ config_defaults() {
 	: "${PONY_PREVIEW:=}"
 	: "${PONY_SANITIZE:=0}"
 
-	: "${PONY_COLOR:=auto}"               # auto | always | never (off = never)
-	: "${PONY_NO_COLOR:=0}"               # 1 -> no ANSI colors at all
-	: "${PONY_QUIET:=0}"                  # 1 -> only final assistant output
-	: "${PONY_RAW:=0}"                    # 1 -> raw provider stream output (--raw)
-	: "${PONY_MOCK_DIR:=}"                # mock provider: dir with NNN.sse turns
+	: "${PONY_COLOR:=auto}"
+	: "${PONY_NO_COLOR:=0}"
+	: "${PONY_QUIET:=0}"
+	: "${PONY_RAW:=0}"
+	: "${PONY_MOCK_DIR:=}"
 }
 
-# Variables that come from the environment and must override config files.
-# Order: defaults < configs/extensions < env < CLI.
 _PN_ENV_VARS="PONY_HOME PONY_DATA_DIR PONY_SESSIONS_DIR PONY_INPUT_FILE PONY_INPUT_POLL_INTERVAL
 	PONY_MODE PONY_PLAN_PROMPT_FILE PONY_PLAN_DISABLE_TOOLS
 	PONY_BTW_PROMPT_FILE
@@ -268,7 +259,7 @@ _config_apply_env() {
 	done
 }
 
-_load_ext_dir() { # DIR
+_load_ext_dir() {
 	[ -d "$1" ] || return 0
 	for _ext_f in "$1"/*.sh; do
 		[ -f "$_ext_f" ] || continue
@@ -294,12 +285,11 @@ _config_validate_one() {
 
 _config_validate_syntax() {
 	_cvs_bad=0
-	for _cvs_f in "$PONY_HOME/pony.conf" ".pony/pony.conf" ".pony.conf" \
-		"${PN_EXTRA_CONF:-}"; do
+	for _cvs_f in "$PONY_HOME/pony.conf" "${PN_EXTRA_CONF:-}"; do
 		[ -n "$_cvs_f" ] || continue
 		_config_validate_one "$_cvs_f" || _cvs_bad=1
 	done
-	for _cvs_d in "$PONY_HOME/extensions" ".pony/extensions"; do
+	for _cvs_d in "$PONY_HOME/extensions"; do
 		[ -d "$_cvs_d" ] || continue
 		for _cvs_f in "$_cvs_d"/*.sh; do
 			[ -f "$_cvs_f" ] || continue
@@ -471,19 +461,12 @@ config_load() {
 
 	_conf_source "$PONY_HOME/pony.conf"
 
-	if [ -f ".pony/pony.conf" ]; then
-		_conf_source ".pony/pony.conf"
-	elif [ -f ".pony.conf" ]; then
-		_conf_source ".pony.conf"
-	fi
-
 	if [ -n "${PN_EXTRA_CONF:-}" ]; then
 		_conf_source "$PN_EXTRA_CONF"
 	fi
 	pn_export_pony_env
 
 	_load_ext_dir "$PONY_HOME/extensions"
-	_load_ext_dir ".pony/extensions"
 	if [ -n "${PONY_EXTENSIONS:-}" ]; then
 		set -f
 		for _d in $PONY_EXTENSIONS; do

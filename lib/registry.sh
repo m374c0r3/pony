@@ -1,5 +1,3 @@
-# registry.sh — named providers and models (opencode-style profiles).
-
 provider_register() {
 	_pr_note=${6:-}
 	case "$_pr_note" in
@@ -320,8 +318,6 @@ config_first_model() {
 	_models_sorted | LC_ALL=C awk -F "$PN_TAB" 'NR == 1 { print $1; found = 1; exit } END { exit !found }'
 }
 
-# config_first_variant MODEL — first variant in sorted variant order (standard
-# effort variants first; shell-only fast path avoids spawning awk at startup).
 config_first_variant() {
 	_cfv_model=${1:-$PONY_MODEL}
 	[ -f "$PN_TMP/modeltune.tsv" ] || return 1
@@ -499,9 +495,6 @@ model_variant_effort() {
 	model_variant "$_mve_model" off    '{"reasoningEffort":"none"}'   || return 1
 }
 
-# model_variant_ids MODEL — variant ids for MODEL (may be empty). Standard
-# effort variants come first in reasoning order (low, medium, high, xhigh,
-# off); any other variants follow alphabetically.
 model_variant_ids() {
 	[ -f "$PN_TMP/modeltune.tsv" ] || return 0
 	LC_ALL=C awk -F "$PN_TAB" -v m="${1:-}" '

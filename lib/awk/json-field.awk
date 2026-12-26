@@ -1,5 +1,3 @@
-# json-field.awk — extract/transform one JSON field from stdin.
-
 { if (!_READFILE) { __n++; lines[__n] = $0 } }
 
 BEGIN {

@@ -670,8 +670,16 @@ awk '
 	}
 ' "$T/unit-tmp/help.out" | LC_ALL=C sort -c -f && ok "help: commands sorted alphabetically" || ko "help: commands sorted alphabetically"
 PONY_HOME="$T/confhome" $PN_SH "$PN_TEST_SRC/bin/pony" --help > "$T/unit-tmp/cli-help.out" 2>&1
-grep -qF 'pony -s latest -p' "$T/unit-tmp/cli-help.out" && grep -qF 'pony -s latest -b' "$T/unit-tmp/cli-help.out" && \
-	ok "--help: -s with -p and -b examples shown" || ko "--help: -s with -p and -b examples shown"
+if ! grep -qE '^$' "$T/unit-tmp/cli-help.out" && \
+	! grep -qF 'pony --send <id> [event_json]' "$T/unit-tmp/cli-help.out" && \
+	! grep -qF 'examples:' "$T/unit-tmp/cli-help.out" && \
+	! grep -qF 'config files may call' "$T/unit-tmp/cli-help.out" && \
+	! grep -qF '.pony/pony.conf' "$T/unit-tmp/cli-help.out" && \
+	! grep -qF '.pony/extensions' "$T/unit-tmp/cli-help.out"; then
+	ok "--help: compact help omits extra lines and .pony"
+else
+	ko "--help: compact help omits extra lines and .pony"
+fi
 if grep -q '^options:$' "$T/unit-tmp/cli-help.out" && \
 	! grep -qE '^options (with|without) short aliases:$' "$T/unit-tmp/cli-help.out"; then
 	ok "--help: single options heading without section headings"
@@ -679,33 +687,30 @@ else
 	ko "--help: single options heading without section headings"
 fi
 awk '
-	/^options:/ { sec = 1; next }
-	sec == 1 && /^$/ { sec = 2; next }
-	/^examples:/ { sec = 0 }
-	sec == 1 && /^  / {
+	/^options:/ { on = 1; next }
+	/^config:/ { on = 0 }
+	on && /^  -[a-z0-9]+, --/ {
 		s = $0
-		sub(/^ +/, "", s)
-		if (match(s, /--[a-z0-9-]+/))
-			print substr(s, RSTART + 2, RLENGTH - 2)
+		sub(/^  -[a-z0-9]+, --/, "", s)
+		sub(/[ <\[].*/, "", s)
+		print s
 	}
 ' "$T/unit-tmp/cli-help.out" | LC_ALL=C sort -c -f && \
 awk '
-	/^options:/ { sec = 0; next }
-	/^examples:/ { on = 0; next }
-	/^options:/ { on = 1 }
-	on && /^$/ { sec = 1; next }
-	sec == 1 && /^  / {
+	/^options:/ { on = 1; next }
+	/^config:/ { on = 0 }
+	on && /^  --[a-z0-9-]+/ {
 		s = $0
-		sub(/^ +/, "", s)
-		if (match(s, /--[a-z0-9-]+/))
-			print substr(s, RSTART + 2, RLENGTH - 2)
+		sub(/^  --/, "", s)
+		sub(/[ <\[].*/, "", s)
+		print s
 	}
 ' "$T/unit-tmp/cli-help.out" | LC_ALL=C sort -c -f && \
-	ok "--help: both option blocks sorted alphabetically" || \
-	ko "--help: both option blocks sorted alphabetically"
+	ok "--help: option groups sorted alphabetically" || \
+	ko "--help: option groups sorted alphabetically"
 awk '
-	/^options:/ { on = 1; sec = 1; next }
-	/^examples:/ { on = 0 }
+	/^options:/ { on = 1; next }
+	/^config:/ { on = 0 }
 	on && /^  -/ {
 		s = substr($0, 3)
 		if (!match(s, /  +/)) { bad = 1; next }
@@ -721,13 +726,15 @@ awk '
 	END { exit !(seen && !bad) }
 ' "$T/unit-tmp/cli-help.out" && ok "--help: wrapped descriptions aligned" || ko "--help: wrapped descriptions aligned"
 awk '
-	/^options:/ { sec = 1; next }
-	sec == 1 && /^$/ { sec = 2; next }
-	/^examples:/ { sec = 0 }
-	sec == 1 && /^  -/ && $0 !~ /^  -[a-z]+, --/ { bad = 1 }
-	sec == 2 && /^  -/ && $0 !~ /^  --/ { bad = 1 }
-	END { exit bad }
-' "$T/unit-tmp/cli-help.out" && ok "--help: short aliases only in first block" || ko "--help: short aliases only in first block"
+	/^options:/ { on = 1; next }
+	/^config:/ { on = 0 }
+	on && /^  -/ {
+		if ($0 ~ /^  -[a-z0-9]+, --/) { if (seen_long) bad = 1 }
+		else if ($0 ~ /^  --[a-z0-9-]+/) seen_long = 1
+		else bad = 1
+	}
+	END { exit !(seen_long && !bad) }
+' "$T/unit-tmp/cli-help.out" && ok "--help: short aliases precede long-only options" || ko "--help: short aliases before long-only options"
 awk 'length($0) > 100 { bad = 1 } END { exit bad }' "$T/unit-tmp/cli-help.out" && \
 	ok "--help: all lines fit within 100 columns" || ko "--help: all lines fit within 100 columns"
 if grep -qF '(sessions, bg, exports, cache, history), then exit' "$T/unit-tmp/cli-help.out"; then
@@ -6121,6 +6128,42 @@ else
 	ko "--purge: removes PONY_HOME and data directory"
 fi
 grep -qF "purged: $T/purgeall/home" "$T/purgeall/out.txt" && ok "--purge: reports removed PONY_HOME" || ko "--purge: reports removed PONY_HOME"
+
+# ---------------------------------------------------------------------------
+section "e2e: project .pony config and extensions are ignored"
+
+mkdir -p "$T/noproj/conf" "$T/noproj/proj/.pony/extensions" \
+	"$T/noproj/proj/.pony/skills/foo" "$T/noproj/tmp"
+printf 'PONY_PROVIDER="mock"\nPONY_MODEL="global-model"\nPONY_SKILLS="auto"\nPONY_COLOR="never"\n' > "$T/noproj/conf/pony.conf"
+printf 'PONY_MODEL="project-model"\n' > "$T/noproj/proj/.pony/pony.conf"
+printf 'PONY_MODEL="dotconf-model"\n' > "$T/noproj/proj/.pony.conf"
+printf 'touch "%s"\n' "$T/noproj/ext-ran" > "$T/noproj/proj/.pony/extensions/x.sh"
+printf 'name: foo\ndescription: foo\n' > "$T/noproj/proj/.pony/skills/foo/SKILL.md"
+(
+	cd "$T/noproj/proj" || exit 1
+	PONY_HOME="$T/noproj/conf" PONY_DATA_DIR="$T/noproj/conf" \
+		PONY_SESSIONS_DIR="$T/noproj/conf/sessions" TMPDIR="$T/noproj/tmp" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --exec 'printf "MODEL=%s\n" "$PONY_MODEL"' \
+		> "$T/noproj/exec.out" 2> "$T/noproj/exec.err"
+)
+assert_eq "project .pony: ignored config exits 0" "0" "$?"
+assert_contains_fixed "project .pony: ignored pony.conf and .pony.conf" "$T/noproj/exec.out" "MODEL=global-model"
+if [ ! -e "$T/noproj/ext-ran" ]; then
+	ok "project .pony: .pony/extensions ignored"
+else
+	ko "project .pony: .pony/extensions ignored"
+fi
+(
+	cd "$T/noproj/proj" || exit 1
+	PONY_HOME="$T/noproj/conf" PONY_DATA_DIR="$T/noproj/conf" \
+		PONY_SESSIONS_DIR="$T/noproj/conf/sessions" TMPDIR="$T/noproj/tmp" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --list-skills > "$T/noproj/skills.out" 2>&1
+)
+if ! grep -q 'foo' "$T/noproj/skills.out"; then
+	ok "project .pony: .pony/skills ignored"
+else
+	ko "project .pony: .pony/skills ignored"
+fi
 
 # ---------------------------------------------------------------------------
 section "e2e: --bundle self-extracting archive"

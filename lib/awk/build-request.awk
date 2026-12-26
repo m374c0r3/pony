@@ -1,5 +1,3 @@
-# build-request.awk — build a chat/completions (or anthropic messages) request
-
 function out(o) { printf "%s%s", (EMITTED ? "," : ""), jutf8_fix(o); EMITTED = 1 }
 
 function flushpend() {
@@ -8,11 +6,6 @@ function flushpend() {
 		PEND = ""
 	}
 }
-
-# Media objects in stored messages:
-#   {"type":"image","mime":"image/png","path":"/abs/file","name":"x.png"}
-# Inline data/url fields are also accepted. For path attachments the shell
-# pre-encodes files and writes path<TAB>status<TAB>datafile rows to MEDIA_MAP.
 
 function mread_all(path,   line, s) {
 	s = ""
@@ -351,8 +344,6 @@ BEGIN {
 		if ((MAX_TOKENS + 0) > 0 && (FORCE_MAX + 0 || (!HAS_MAX && !HAS_MAX_COMPLETION)))
 			printf ",\"max_tokens\":%d", MAX_TOKENS + 0
 		printf ",\"stream\":true"
-		# OpenAI-compatible streams omit usage unless requested; keep it
-		# overridable through model settings/body via stream_options.
 		if (!HAS_STREAM_OPTIONS)
 			printf ",\"stream_options\":{\"include_usage\":true}"
 	}

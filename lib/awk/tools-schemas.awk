@@ -1,5 +1,3 @@
-# tools-schemas.awk — rebuild tool schemas JSONL from the TSV registry.
-
 BEGIN {
 	while ((getline n < ENABLED_FILE) > 0) EN[n] = 1
 	close(ENABLED_FILE)

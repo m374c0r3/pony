@@ -1,5 +1,3 @@
-# skills.sh — opencode-style skills (SKILL.md with YAML frontmatter).
-
 skills_scan() {
 	: > "$PN_TMP/skills.tsv"
 	: > "$PN_TMP/skills.dirs"
@@ -8,7 +6,6 @@ skills_scan() {
 	esac
 	_skills_add_dir "$PONY_HOME/skills"
 	_skills_add_dir "$PONY_HOME/skill"
-	_skills_add_dir ".pony/skills"
 	_skills_add_dir ".opencode/skills"
 	_skills_add_dir ".opencode/skill"
 	_skills_add_dir ".claude/skills"
@@ -153,8 +150,6 @@ _skill_resource_block() {
 	return 0
 }
 
-# _skill_resource_path ROOT REL — validate REL stays inside ROOT and print the
-# absolute path. Rejects absolute paths, traversal, and symlinks.
 _skill_resource_path() {
 	_skrp_root=$1
 	_skrp_rel=$2
@@ -264,8 +259,6 @@ skill_read() {
 	return 0
 }
 
-# skill_run ID SCRIPT [ARGS] — level 3: execute a bundled script from the skill
-# directory; output is bounded and scrubbed like exec.
 skill_run() {
 	_skrun_req=$1
 	_skrun_rel=$2
@@ -285,7 +278,6 @@ skill_run() {
 		cd "$_skrun_root" || exit 1
 		secrets_export_all 2>/dev/null || :
 		set -f
-		# shellcheck disable=SC2086
 		set -- $_skrun_args
 		set +f
 		if [ -x "$_skrun_path" ]; then

@@ -1,5 +1,3 @@
-# agent.sh — the agent loop.
-
 agent_msg_count() {
 	if command -v msg_count_set >/dev/null 2>&1; then
 		msg_count_set
@@ -84,8 +82,6 @@ agent_user_message() {
 	fi
 }
 
-# agent_turn — run one user turn to completion. Returns:
-#   0 ok, 130 interrupted, 1 stream/loop error.
 agent_turn() {
 	PN_ITER=0
 	PN_INTERRUPTED=0
@@ -124,12 +120,8 @@ agent_turn() {
 
 	agent_msg_count
 	_before=$PN_MSG_COUNT
-	# rollback point: turn start, then advanced after every completed tool
-	# batch — a stream error later in the turn must not discard finished work,
-	# but an interrupt mid-batch rolls back past the dangling assistant
-	# tool_calls message.
 	_snap_m=$_before
-	_snap_s=$((_before + 1)) # header line offset in the session file
+	_snap_s=$((_before + 1))
 
 	while :; do
 		pn_limit_num_set "${PONY_MAX_TOTAL_ITER:-off}"; _max_titer=$PN_LIMIT_NUM
@@ -170,8 +162,6 @@ agent_turn() {
 			unset PN_REQ_MAX_TOKENS 2>/dev/null || :
 		fi
 		llm_build_request
-		# PN_REQ_MAX_TOKENS is a one-shot build override; never leak it into
-		# later requests (btw/compact/goal) in the same process.
 		unset PN_REQ_MAX_TOKENS 2>/dev/null || :
 		pn_file_size "$PN_TMP/req.json"
 		_in_est=$(((PN_SIZE + 3) / 4))
@@ -453,7 +443,7 @@ agent_turn() {
 	PN_IN_AGENT_TURN=0
 	agent_state_idle
 	if pn_is_raw; then
-		: # raw provider stream was already printed by llm_sink
+		:
 	elif pn_is_quiet; then
 		if [ -s "$PN_TMP/content.txt" ]; then
 			cat "$PN_TMP/content.txt"
@@ -465,9 +455,6 @@ agent_turn() {
 	return 0
 }
 
-# agent_background_followup — after a non-interactive turn, wait for pending
-# session background jobs, deliver their results to the agent, and continue
-# turns until no uncollected jobs remain.
 agent_background_followup() {
 	while :; do
 		command -v bg_collect >/dev/null 2>&1 || return 0

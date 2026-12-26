@@ -1,5 +1,3 @@
-# html2text.awk — small HTML-to-text/markdown-ish converter (KISS).
-
 function utf8_enc(cp) {
 	if (cp < 128) return sprintf("%c", cp)
 	if (cp < 2048) return sprintf("%c%c", 192 + int(cp / 64), 128 + cp % 64)

@@ -1,5 +1,3 @@
-# glob-match.awk — match relative paths against a glob pattern.
-
 function glob2re(pat,   i, n, c, out, j, cls, k) {
 	out = "^"
 	n = length(pat)
@@ -62,8 +60,6 @@ function glob2re(pat,   i, n, c, out, j, cls, k) {
 
 function iscont(b) { return (b >= 128 && b < 192) }
 
-# u8_decode(str, arr) — decode UTF-8 to codepoints in arr[1..n]; returns n.
-# Invalid bytes are kept as their byte value so output is never lost.
 function u8_decode(str, arr,   i, n, b, b2, b3, b4, cp, m) {
 	n = length(str); i = 1; m = 0
 	while (i <= n) {
@@ -105,11 +101,11 @@ function compile_pat(pat,   P, np, i, c, j, nc, neg, first, closed, lo, hi, t) {
 	i = 1
 	while (i <= np) {
 		c = P[i]
-		if (c == 42) { # *
+		if (c == 42) {
 			if (i < np && P[i + 1] == 42) {
 				j = i
 				while (j <= np && P[j] == 42) j++
-				if (j <= np && P[j] == 47) { # **/
+				if (j <= np && P[j] == 47) {
 					NG++; TT[NG] = "DSLASH"; i = j + 1
 				} else {
 					NG++; TT[NG] = "DSTAR"; i = j
@@ -119,7 +115,7 @@ function compile_pat(pat,   P, np, i, c, j, nc, neg, first, closed, lo, hi, t) {
 			NG++; TT[NG] = "STAR"; i++; continue
 		}
 		if (c == 63) { NG++; TT[NG] = "QM"; i++; continue }
-		if (c == 91) { # [
+		if (c == 91) {
 			j = i + 1; neg = 0
 			if (j <= np && (P[j] == 33 || P[j] == 94)) { neg = 1; j++ }
 			nc = 0; first = 1; closed = 0

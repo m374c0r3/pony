@@ -1,5 +1,3 @@
-# media.sh — multimodal attachment detection, validation and packing.
-
 media_category_of_mime() {
 	case "${1:-}" in
 		image/svg+xml) printf 'text' ;;
@@ -247,16 +245,11 @@ media_pending_reset() {
 	[ -n "${PN_TMP:-}" ] && : > "$PN_TMP/attachments.jsonl" 2>/dev/null || :
 }
 
-# media_prepare_request MESSAGES_JSONL MAPFILE — create Base64 payload files for
-# all supported path attachments and write path<TAB>status<TAB>datafile rows.
-# status: ok | text | unsupported | missing | toolarge | error
 media_prepare_request() {
 	_mpr_msgs=$1
 	_mpr_map=$2
 	: > "$_mpr_map" 2>/dev/null || :
 	[ -n "${_mpr_msgs:-}" ] && [ -s "$_mpr_msgs" ] || return 0
-	# Fast path: most requests carry no attachments at all; avoid scanning the
-	# whole history with awk (or creating the base64 temp dir) in that case.
 	LC_ALL=C grep -q '"media":' "$_mpr_msgs" 2>/dev/null || return 0
 	_mpr_b64dir="$PN_TMP/media_b64"
 	rm -rf "$_mpr_b64dir" 2>/dev/null || :

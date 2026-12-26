@@ -3,8 +3,6 @@ if ! command -v media_prepare_request >/dev/null 2>&1 && [ -n "${PN_AWK:-}" ]; t
 	[ -f "$_mlib/media.sh" ] && . "$_mlib/media.sh"
 fi
 
-# llm.sh — provider layer: request building + streaming over curl/wget.
-
 llm_kind() {
 	printf '%s' "${PN_PROVIDER_KIND:-${PONY_PROVIDER:-openai}}"
 }
@@ -233,9 +231,6 @@ EOF
 	fi
 }
 
-# llm_req_env_save / llm_req_env_restore — preserve one-shot request overrides
-# around compact/btw/goal reviewer calls that run llm_stream in the main shell
-# (so signal traps and poll wakeups target the waiting process).
 llm_req_env_save() {
 	for _lre_n in PN_REQ_MSGS PN_REQ_SYS PN_REQ_SYS_FILE PN_REQ_TOOLS PN_REQ_MODEL PN_REQ_MAX_TOKENS PN_LIVE; do
 		eval "_lre_f=\${$_lre_n+x}"
@@ -260,9 +255,6 @@ llm_req_env_restore() {
 	return 0
 }
 
-# llm_build_request — messages + tools + system -> req.json.
-# PN_REQ_MSGS / PN_REQ_SYS / PN_REQ_TOOLS / PN_REQ_MODEL / PN_REQ_MAX_TOKENS
-# may be preset by callers (used by compaction) to build a one-off request.
 llm_build_request() {
 	_req_msgs="${PN_REQ_MSGS:-$PN_TMP/messages.jsonl}"
 	if [ "${PN_REQ_TOOLS+set}" = set ]; then
@@ -328,10 +320,6 @@ llm_have_fflush() {
 	fi
 }
 
-# mawk buffers stdin with fread, so a live stream only appears when the
-# internal buffer fills or EOF arrives. `-W interactive` makes it line-buffered.
-# busybox awk streams already (and warns on -W), gawk is handled with stdbuf
-# when available.
 PN_AWK_CMD=""
 PN_AWK_CMD_SET=""
 llm_awk_cmd() {
@@ -390,9 +378,6 @@ llm_parse() {
 		*) _lp_parser=$PN_AWK/sse-openai.awk ;;
 	esac
 	if [ "$_lp_bg" = 1 ]; then
-		# Background parser: exec awk directly so no wrapper shell lingers
-		# during the stream; awk writes sse.done/sse.rc and signals USR2.
-		# shellcheck disable=SC2086
 		LC_ALL=C exec $PN_AWK_CMD -f "$PN_AWK/jsonlib.awk" -f "$_lp_parser" \
 			-v OUT_CONTENT="$PN_TMP/content.txt" \
 			-v OUT_THINK="$PN_TMP/thinking.txt" \
@@ -411,7 +396,6 @@ llm_parse() {
 			-v SIGNAL_PID="$$" \
 			-v SPIN_MARKER="$PN_TMP/llm.spin"
 	fi
-	# shellcheck disable=SC2086
 	LC_ALL=C $PN_AWK_CMD -f "$PN_AWK/jsonlib.awk" -f "$_lp_parser" \
 		-v OUT_CONTENT="$PN_TMP/content.txt" \
 		-v OUT_THINK="$PN_TMP/thinking.txt" \
@@ -427,8 +411,6 @@ llm_parse() {
 		-v OUT_PHASE="$PN_TMP/stream.phases"
 }
 
-# llm_write_curl_cfg FILE MODE KEY — write curl -K config with auth headers.
-# Keeps the API key out of the process command line (not visible in ps).
 llm_write_curl_cfg() {
 	_cfgf=$1
 	_cfgmode=$2
@@ -446,7 +428,6 @@ llm_write_curl_cfg() {
 	)
 }
 
-# llm_drain_phase_hooks — invoke hook_stream_phase once per observed phase.
 llm_drain_phase_hooks() {
 	[ -s "$PN_TMP/stream.phases" ] || return 0
 	while IFS= read -r _ldp_phase || [ -n "$_ldp_phase" ]; do
@@ -460,9 +441,6 @@ llm_drain_phase_hooks() {
 	return 0
 }
 
-# _llm_wait_done — wait for a background parser wrapper to signal completion
-# while polling for SIGINT and PONY_INPUT_FILE. Returns parser exit status, or
-# 130 when stopped by signal/input (PN_INTERRUPTED is left set).
 _llm_wait_done() {
 	_lwd_stop=0
 	_lwd_spin=1
@@ -564,9 +542,6 @@ _llm_wait_done() {
 	return "$_lwd_rc"
 }
 
-# llm_stream_exec CMD... — run a streaming producer into llm_parse. When a
-# FIFO is available both producer and parser run in the background while the
-# main shell polls for completion, SIGINT (PONY_PID) and PONY_INPUT_FILE.
 llm_stream_exec() {
 	rm -f "$PN_TMP/sse.done" "$PN_TMP/sse.rc" 2>/dev/null || :
 	if command -v mkfifo >/dev/null 2>&1; then
@@ -601,8 +576,6 @@ llm_stream_exec() {
 						kill -KILL "$_lse_pid" 2>/dev/null || :
 					fi
 				else
-					# Stop the producer, then let the parser drain what was already
-					# written before killing it so partial output is not lost.
 					if command -v pn_kill_tree >/dev/null 2>&1; then
 						pn_kill_tree "$_lse_pid" KILL 2>/dev/null || :
 					else
@@ -686,8 +659,6 @@ llm_stream_exec() {
 	return "$_lse_rc"
 }
 
-# _llm_retry_wait DELAY — sleep between model retries while remaining
-# interruptible by the same signals/input events as a live stream.
 _llm_retry_wait() {
 	_lrw_delay=$1
 	pn_now_ms_set
@@ -735,9 +706,6 @@ _llm_retry_wait() {
 	done
 }
 
-# llm_stream — call the model; retry model/stream errors indefinitely with
-# progressive delays (1,2,4,8,10,10... seconds) until success or interruption.
-# Returns 0 on success, 130 on interrupt/input event, 131 on SIGUSR1 reload.
 llm_stream() {
 	_ls_delay=1
 	_ls_attempt=0
@@ -811,12 +779,7 @@ llm_stream() {
 	done
 }
 
-# _llm_stream_once — one LLM attempt. Live-prints deltas; fills output files.
-# Returns non-zero on empty stream, HTTP error, or a stream that ended
-# without a finish/stop marker.
 _llm_stream_once() {
-	# Probe streaming support in the parent shell so background parser
-	# subshells inherit the cached command/flush flags instead of re-probing.
 	llm_awk_cmd
 	llm_have_fflush
 	: > "$PN_TMP/content.txt"
@@ -933,9 +896,6 @@ _llm_stream_once() {
 		return 1
 	fi
 
-	# A complete stream must carry a finish/stop marker. A connection cut
-	# mid-answer leaves partial content without finish_reason; treating that
-	# as success would persist a truncated assistant message.
 	if [ ! -s "$PN_TMP/finish.txt" ]; then
 		PN_MODEL_ERROR_CODE="missing_finish"
 		PN_MODEL_ERROR_HTTP=0

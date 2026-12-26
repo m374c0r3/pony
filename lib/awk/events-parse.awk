@@ -1,5 +1,3 @@
-# events-parse.awk — parse JSONL input events into US-separated rows:
-
 function jgetany(s, key,   i, n, c, start, v) {
 	if (jgetstrp(s, key)) return G_VAL
 	v = jsubobj(s, key); if (v != "") return jcompact(v)

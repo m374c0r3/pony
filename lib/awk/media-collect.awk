@@ -1,5 +1,3 @@
-# media-collect.awk — list media attachments referenced by messages JSONL.
-
 BEGIN { FS = "\t" }
 
 {

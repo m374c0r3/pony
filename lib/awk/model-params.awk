@@ -1,5 +1,3 @@
-# model-params.awk — merge model settings/body and active variant settings/body
-
 function mapkey(k,   f) {
 	f = tolower(k)
 	if (f == "reasoningeffort") return "reasoning_effort"

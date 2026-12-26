@@ -1,5 +1,3 @@
-# session-meta.awk — rewrite fields of a session meta header.
-
 function readfile(path,   line, out, first) {
 	out = ""
 	first = 1

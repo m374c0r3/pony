@@ -1,5 +1,3 @@
-# session.sh — JSONL session persistence (pi-style).
-
 session_pid_unregister() {
 	if [ "${PN_SESSION_PID:-}" = "$$" ] && [ -n "${PN_SESSION_FILE:-}" ] && \
 		[ -n "${PN_STATE_FILE:-}" ] && [ -f "$PN_STATE_FILE" ]; then
@@ -20,8 +18,6 @@ session_pid_register() {
 	return 0
 }
 
-# session_pid_is_pony PID — true when PID still looks like a pony process.
-# Prevents a stale PID in state (reused PID) from signaling an unrelated process.
 session_pid_is_pony() {
 	_spip_pid=$1
 	case "$_spip_pid" in '' | *[!0-9]*) return 1 ;; esac
@@ -71,7 +67,6 @@ session_alloc_name() {
 		fi
 		_san_try=$((_san_try + 1))
 		if [ "$_san_try" -ge 100 ]; then
-			# deterministic fallback, still 6 chars [a-z0-9]
 			_san_id=$(LC_ALL=C awk -v seed="$(date +%s)$$$_san_try" 'BEGIN {
 				srand(seed + 0)
 				ch = "0123456789abcdefghijklmnopqrstuvwxyz"
@@ -151,9 +146,6 @@ session_new() {
 	pn_debug "session new: $PN_SESSION_FILE"
 }
 
-# _session_meta_set FILE KEY VALUE [KEY VALUE ...] — atomically replace/add
-# one or more fields in the session header (line 1). Other lines are preserved
-# verbatim. All values are applied in a single rewrite.
 _session_meta_set() {
 	_msm_file=$1
 	shift
@@ -467,7 +459,6 @@ session_resume() {
 		_rs_cwd cwd s _rs_title title s _rs_todos todos s \
 		_rs_goal goal s _rs_goal_status goal_status s \
 		_rs_goal_reason goal_reason s _rs_goal_rounds goal_rounds n
-	# resets so switching sessions never leaks counters/cursor from the old one
 	PN_LAST_IN_TOKENS=0
 	PN_LAST_OUT_TOKENS=0
 	PN_ITER=0
@@ -570,7 +561,6 @@ session_resume() {
 			PONY_API_BASE=$_rs_st_base
 		fi
 	fi
-	# re-apply CLI flags on top of the sourced state file
 	if [ -n "${PN_CLI_MODE:-}" ]; then
 		PONY_MODE=$PN_CLI_MODE
 		PN_RT_MODE_SET=1
@@ -710,13 +700,6 @@ session_latest() {
 	ls -1t "$PONY_SESSIONS_DIR"/*.output.jsonl 2>/dev/null | head -1
 }
 
-# session_list [cwd|all] — compact list, newest first:
-#   index | id | title(15) | created | updated | msg_count | dir
-# Index is global (same in both views; newest-first across all sessions).
-# The title column is fixed-width 15 characters (truncated/padded with spaces).
-# "cwd" keeps only sessions whose meta.cwd equals $PWD; "all" (default) lists
-# every session. created comes from meta.created, updated from file mtime
-# (both UTC "YYYY-MM-DD HH:MM"); dir is meta.cwd with $HOME shortened to ~.
 session_list() {
 	_sl_mode=${1:-all}
 	_sl_idx=0
@@ -911,7 +894,6 @@ session_send_event() {
 	_sse_id=$1
 	_sse_event=$2
 	[ -n "$_sse_id" ] || { pn_warn "send: missing session id"; return 1; }
-	# TUI /send may pass the JSON wrapped in matching outer quotes.
 	case "$_sse_event" in
 		\'*\' | \"*\")
 			if [ "${#_sse_event}" -ge 2 ]; then

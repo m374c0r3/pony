@@ -1,5 +1,3 @@
-# goal-verdict.awk — parse the goal reviewer reply.
-
 function clean(line) {
 	gsub(/\r/, "", line)
 	gsub(/\t/, " ", line)

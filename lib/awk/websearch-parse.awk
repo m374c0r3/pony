@@ -1,5 +1,3 @@
-# websearch-parse.awk — parse DuckDuckGo HTML/lite result pages.
-
 function ws_hexval(h,   i, n, c, d, v) {
 	v = 0
 	n = length(h)

@@ -1,5 +1,3 @@
-# sse-openai.awk — parse an OpenAI-compatible SSE stream (chat/completions).
-
 function mark_phase(p) {
 	if (PHASE_SEEN[p]++) return
 	if (OUT_PHASE != "") {
@@ -136,9 +134,6 @@ function flush() {
 	sub(/\r$/, "", line)
 	sub(/^data:[ ]?/, "", line)
 	if (line == "[DONE]") {
-		# some servers omit finish_reason on the last chunk; [DONE] is a
-		# complete stream marker, so treat it as a normal stop and stop
-		# reading immediately (servers may keep the HTTP connection open).
 		if (FINISH == "") FINISH = "stop"
 		flush()
 		exit 0
@@ -148,7 +143,6 @@ function flush() {
 	next
 }
 
-# keep non-SSE lines (e.g. an HTTP error JSON body) for diagnostics
 $0 != "" { if (OUT_RAW != "") print $0 >> OUT_RAW }
 
 END { flush() }

@@ -1,14 +1,7 @@
-# json.sh — shell wrappers around lib/awk/jsonlib.awk + json-field.awk.
-
-# LC_ALL=C keeps awk byte-oriented: UTF-8 passes through untouched and
-# \uXXXX->UTF-8 encoding emits raw bytes on every awk (mawk/busybox/gawk).
 _pn_awk() {
 	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/json-field.awk" "$@"
 }
 
-# _pn_json_field MODE KEY OUT INFILE — -v options are passed as separate,
-# properly quoted arguments so paths with spaces/globs are preserved, and
-# stdin is /dev/null when INFILE is used.
 _pn_json_field() {
 	if [ -n "$4" ]; then
 		if [ -n "$3" ]; then
@@ -31,9 +24,6 @@ json_get()     { _pn_json_field str "$1" "${2:-}" "${3:-}"; }
 json_get_num() { _pn_json_field num "$1" "" "${2:-}"; }
 json_get_sub() { _pn_json_field sub "$1" "" "${2:-}"; }
 
-# json_bind FILE VAR KEY MODE [VAR KEY MODE ...] — extract several fields from
-# one JSON file/value with a single awk process and assign them in the current
-# shell (mode: s string, n number, b bool, o object, a array, h has).
 _pn_json_bind() {
 	_pjb_first=$1
 	_pjb_file=$2

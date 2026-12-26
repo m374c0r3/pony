@@ -1,6 +1,3 @@
-# lineedit.awk — raw-mode line editor for the pony TUI (TTY I/O, stdout buffer).
-# Exit: 0 accept, 1 EOF, 11 toggle, 12 editor, 13 refresh, 14 variant, 16 preview, 130 cancel.
-
 function out(s) {
 	printf "%s", s >> TTY
 	close(TTY)
@@ -39,7 +36,6 @@ function nextbound(pos,   i, n) {
 	return i - 1
 }
 
-# UTF-8 codepoint length in bytes at byte index i (1-based).
 function utf8_len_at(s, i,   b) {
 	b = ORD[substr(s, i, 1)]
 	if (b < 128) return 1
@@ -48,8 +44,6 @@ function utf8_len_at(s, i,   b) {
 	return 4
 }
 
-# Display width of the UTF-8 codepoint starting at byte index i. Wide emoji
-# (including the pony mascot U+1F984) occupy two terminal cells.
 function utf8_width_at(s, i,   n, b, b2, b3, b4, cp) {
 	n = length(s)
 	b = ORD[substr(s, i, 1)]
@@ -112,7 +106,6 @@ function scan_layout(s, upto,   i, n, c, w, row, col, lrow, lcol) {
 	SCAN_LCOL = lcol
 }
 
-# total display rows of buf, accounting for terminal line wrapping
 function total_rows() {
 	scan_layout(buf, -1)
 	return SCAN_ROW + 1
@@ -263,7 +256,6 @@ function killword(   i, c) {
 	cur = i
 }
 
-# read one UTF-8 character (first byte already in RB) into RBCH
 function readutf8(   b, v, need, i, ch) {
 	b = RB
 	v = ORD[b]
@@ -297,7 +289,6 @@ function readesc(   c1, seq, i, c2) {
 		exit 11
 	}
 	if ((c1 == "[" || c1 == "O") && (seq == "13;2u" || seq == "13;3u" || seq ~ /^27;[23];13~$/)) {
-		# Shift/Alt+Enter in kitty/xterm modifyOtherKeys encoding
 		insert("\n")
 		return
 	}
@@ -348,7 +339,6 @@ BEGIN {
 			exit 1
 		}
 		c = RB
-		# getline strips the trailing newline, so a 0x0a byte arrives as ""
 		if (c == "" || c == "\r" || c == "\n") {
 			clear_area()
 			out(PROMPT buf "\n")
@@ -360,45 +350,45 @@ BEGIN {
 			delprev()
 		} else if (c == "\033") {
 			readesc()
-		} else if (c == "\t") {               # Tab: insert two spaces
+		} else if (c == "\t") {
 			insert("  ")
-		} else if (c == "\005") {             # Ctrl-E: edit in configured editor
+		} else if (c == "\005") {
 			clear_area()
 			printf "%s", buf
 			exit 12
-		} else if (c == "\022") {             # Ctrl-R: refresh session
+		} else if (c == "\022") {
 			clear_area()
 			printf "%s", buf
 			exit 13
-		} else if (c == "\024") {             # Ctrl-T: cycle variant
+		} else if (c == "\024") {
 			clear_area()
 			printf "%s", buf
 			exit 14
-		} else if (c == "\026") {             # Ctrl-V: preview last message
+		} else if (c == "\026") {
 			clear_area()
 			printf "%s", buf
 			exit 16
-		} else if (c == "\003") {             # Ctrl-C
+		} else if (c == "\003") {
 			clear_area()
 			out(PROMPT buf "^C\n")
 			exit 130
-		} else if (c == "\004") {             # Ctrl-D
+		} else if (c == "\004") {
 			if (buf == "") {
 				clear_area()
 				out("\n")
 				exit 1
 			}
 			delnext()
-		} else if (c == "\001") {             # Ctrl-A
+		} else if (c == "\001") {
 			cur = 0
-		} else if (c == "\025") {             # Ctrl-U
+		} else if (c == "\025") {
 			buf = substr(buf, cur + 1)
 			cur = 0
-		} else if (c == "\013") {             # Ctrl-K
+		} else if (c == "\013") {
 			buf = substr(buf, 1, cur)
-		} else if (c == "\027") {             # Ctrl-W
+		} else if (c == "\027") {
 			killword()
-		} else if (c == "\014") {             # Ctrl-L
+		} else if (c == "\014") {
 		} else if (ORD[c] < 32) {
 		} else {
 			readutf8()

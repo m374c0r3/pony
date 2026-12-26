@@ -1,6 +1,6 @@
 # extensions/example.sh — example extension.
 #
-# Any *.sh in $PONY_HOME/extensions/ and .pony/extensions/ is sourced
+# Any *.sh in $PONY_HOME/extensions/ is sourced
 # automatically (alphabetical order). An extension is plain sh: it registers
 # tools, defines hooks, or extends configuration.
 

@@ -1,5 +1,3 @@
-# secrets-scrub.awk — best-effort scrub of secret values from text.
-
 function load_secrets(path,   line, p, val) {
 	if (path == "") return
 	while ((getline line < path) > 0) {
@@ -35,8 +33,6 @@ BEGIN {
 		if (val == "" || index(line, val) == 0) continue
 		out = ""
 		rest = line
-		# Always advance past the matched value, even when val is "***"
-		# (a replacement equal to the needle must not loop forever).
 		while ((p = index(rest, val)) > 0) {
 			out = out substr(rest, 1, p - 1) "***"
 			rest = substr(rest, p + length(val))

@@ -3,12 +3,6 @@ if ! command -v media_mime_of >/dev/null 2>&1 && [ -n "${PN_AWK:-}" ]; then
 	[ -f "$_mlib/media.sh" ] && . "$_mlib/media.sh"
 fi
 
-# tools.sh — tool registry + builtin tool implementations.
-# Contract: tool_<name> ARGS_JSON reads stdin, writes stdout, exit 0 = ok;
-# registry is TSV in $PN_TMP/toolreg; parallel tools get PN_TOOL_TMP; pony/globals run inline.
-
-# PN_CAP_AWK — drain stdin, keep at most `max` bytes without splitting a
-# UTF-8 character at the cap boundary.
 PN_CAP_AWK='BEGIN {
 	for (i = 1; i < 256; i++) ORD[sprintf("%c", i)] = i
 	max += 0; n = 0
@@ -44,12 +38,6 @@ function utf8_cap(s, room,   n, i, b, need, avail) {
 		}
 	}'
 
-# tool_register NAME DESC PARAMS_JSON — upsert a tool.
-# NAME must be a valid shell-function suffix ([A-Za-z0-9_.-]).
-# DESC/PARAMS are kept raw on one TSV line (single-line builtin values need no
-# escaping fork); tools-schemas.awk JSON-escapes descriptions and compacts
-# parameters when generating schemas. Multiline descriptions are folded to
-# spaces and pretty-printed parameter JSON is compacted before storage.
 tool_register() {
 	_tr_name=$1
 	case "$_tr_name" in
@@ -93,9 +81,6 @@ tools_schemas_file() {
 }
 
 tool_invoke() {
-	# An empty-but-set PN_TOOLS_ENABLED (e.g. btw/no enabled tools) means no
-	# tool is allowed; only an unset variable (standalone/test helper) means
-	# "not configured yet".
 	if [ "${PN_TOOLS_ENABLED+set}" = set ] && ! tool_enabled "$1"; then
 		printf 'tool disabled in %s mode: %s\n' "${PONY_MODE:-build}" "$1"
 		return 1
@@ -226,7 +211,6 @@ tools_finalize() {
 	pn_debug "tools: $PN_TOOLS_ENABLED"
 }
 
-
 tool_read() {
 	_a=$1
 	json_bind "$_a" _p path s _o offset n _l limit n
@@ -258,9 +242,6 @@ tool_read() {
 		-f "$PN_AWK/read.awk" "$_p"
 }
 
-# tool_write — exact content via OUT file (no shell var mangling). Writes to a
-# temp file in the target directory and renames it into place (atomic replace;
-# preserves mode of an existing file).
 tool_write() {
 	_a=$1
 	_p=$(json_get path "" "$_a")
@@ -368,10 +349,6 @@ tool_edit() {
 	fi
 }
 
-# tool_exec — run a command through a POSIX shell. By default waits for
-# completion; if the timeout expires the command keeps running in the
-# background and its result is delivered later as <background-result>.
-# background=true starts it in the background immediately.
 tool_exec() {
 	_a=$1
 	_tmp="${PN_TOOL_TMP:-$PN_TMP}"
@@ -438,8 +415,6 @@ tool_exec() {
 	return "$_rc"
 }
 
-
-
 _secrets_paths() {
 	_sp_dir=${PONY_SECRETS_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-${PN_TMP:-/tmp}}}/secrets}
 	pn_slug_set "$PWD"
@@ -470,9 +445,6 @@ secrets_get_from_file_set() {
 	return 1
 }
 
-
-# secrets_find NAME — prints "scope<TAB>value" when the secret is set in the
-# environment, global file or project file (project wins; env counts as env).
 secrets_find() {
 	_sf_name=$1
 	eval "_sf_set=\${$_sf_name+x}"
@@ -493,9 +465,6 @@ secrets_find() {
 	return 1
 }
 
-# secrets_export_all — export variables from global + project secret files.
-# An already-exported environment variable wins; otherwise project overrides
-# global (same precedence as secrets_find).
 secrets_export_all() {
 	_secrets_paths
 	_sea_skip=""
@@ -590,7 +559,6 @@ bg_dir_set() {
 	PN_BG_DIR_PATH=${PONY_BG_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-${PN_TMP:-/tmp}}}/bg}
 }
 
-
 bg_prune() {
 	bg_dir_set
 	_bp_base=$PN_BG_DIR_PATH
@@ -605,8 +573,6 @@ bg_prune() {
 	done
 }
 
-# bg_start COMMAND WORKDIR — start a detached shell command. The wrapper tracks
-# child pid, output and exit code under $PONY_BG_DIR/<bg_id>/. Prints the id.
 bg_start() {
 	_bg_bc=$1
 	_bg_bwd=${2:-$PWD}
@@ -629,8 +595,6 @@ bg_start() {
 	printf '%s' "$_bg_bc" > "$_bg_dir/command"
 	printf '%s' "$_bg_bwd" > "$_bg_dir/cwd"
 	printf '%s' "${PN_SESSION_NAME:-}" > "$_bg_dir/session"
-	# persisted sessions are identified by their file; ephemeral/no-session
-	# runs use the pony process id so unrelated processes never cross-collect
 	printf '%s' "${PN_SESSION_FILE:-~$$}" > "$_bg_dir/session_file"
 	date -u +%Y-%m-%dT%H:%M:%SZ > "$_bg_dir/created" 2>/dev/null || :
 	_bg_sh="${PONY_EXEC_SHELL:-/bin/sh}"
@@ -669,9 +633,6 @@ bg_start() {
 	return 0
 }
 
-# bg_session_pending — inspect current-session background jobs. Sets
-# PN_BG_PENDING=1 while any matching job is still running, and PN_BG_READY=1
-# when at least one finished job has not been collected yet.
 bg_session_pending() {
 	PN_BG_PENDING=0
 	PN_BG_READY=0
@@ -695,9 +656,6 @@ bg_session_pending() {
 	return 0
 }
 
-# bg_wait_ready — wait until a current-session job completes or none remain.
-# Snapshots pending job dirs once, then adaptively checks only their rc files;
-# sets PN_BG_PENDING/PN_BG_READY.
 bg_wait_ready() {
 	PN_BG_PENDING=0
 	PN_BG_READY=0
@@ -749,9 +707,6 @@ bg_wait_ready() {
 	done
 }
 
-# bg_collect — append <background-result> messages for completed jobs of the
-# current session that were not reported yet. Sets PN_BG_COLLECTED and
-# PN_BG_EVENTS (newline-separated "id exit=rc command" summaries).
 bg_collect() {
 	PN_BG_COLLECTED=0
 	PN_BG_EVENTS=""
@@ -787,8 +742,6 @@ bg_collect() {
 	return 0
 }
 
-# bg_cancel_id ID — stop a running background job; prints an opencode-like
-# status line. Cancelled jobs do not emit a <background-result> notification.
 bg_cancel_id() {
 	_bci_id=$1
 	case "$_bci_id" in '' | *[!A-Za-z0-9_-]*) _bci_id="" ;; esac
@@ -1004,9 +957,6 @@ todos_prompt() {
 	printf '\n\n## Todos\n\nCurrent todo list (update with todowrite when status changes):\n\n%s\n' "$_tp_lines"
 }
 
-# pn_http_download URL OUT ERR TIMEOUT ACCEPT CAP — fetch with curl or wget
-# (bounded size when supported; always truncates the result to CAP bytes).
-# Returns 0 on success (including curl exit 63 = max-filesize reached).
 pn_http_download() {
 	_hd_url=$1
 	_hd_out=$2
@@ -1449,8 +1399,6 @@ tool_globals() {
 tool_pony() {
 	_a=$1
 	json_bind "$_a" _act action s _val value s
-	# Command form: accept internal slash-command syntax without interrupting
-	# the current turn (e.g. {"action":"command","value":"/variant high"}).
 	if [ "$_act" = command ] || [ "$_act" = cmd ]; then
 		_pc_cmd=$_val
 		case "$_pc_cmd" in

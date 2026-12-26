@@ -1,5 +1,3 @@
-# bundle.sh — create self-extracting pony bundles.
-
 bundle_create() (
 	_b_dest=${1:-./pony}
 	[ -n "$_b_dest" ] || _b_dest=./pony

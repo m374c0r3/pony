@@ -1,5 +1,3 @@
-# compact-cut.awk — decide how many leading messages to compact away.
-
 {
 	__n++
 	L[__n] = $0
@@ -19,8 +17,6 @@ END {
 		}
 	}
 	if (cut == 0 && __n > 1) {
-		# conversation is smaller than KEEP_TOKENS: cut at the last valid
-		# boundary before the final message
 		for (i = __n; i >= 2; i--) {
 			role = jgetstr(L[i], "role")
 			if (role == "user" || role == "assistant") { cut = i - 1; break }

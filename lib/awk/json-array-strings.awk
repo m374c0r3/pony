@@ -1,5 +1,3 @@
-# json-array-strings.awk — print string elements of a JSON array field.
-
 function readfile(path,   line, s, first) {
 	s = ""
 	first = 1

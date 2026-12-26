@@ -1,5 +1,3 @@
-# media-dims.awk — extract raster image dimensions from a byte stream
-
 function at(i) { return (i >= 1 && i <= n) ? B[i] : 0 }
 function be32(i) { return at(i) * 16777216 + at(i + 1) * 65536 + at(i + 2) * 256 + at(i + 3) }
 function le32(i) { return at(i) + at(i + 1) * 256 + at(i + 2) * 65536 + at(i + 3) * 16777216 }

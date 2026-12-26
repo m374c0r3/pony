@@ -1,5 +1,3 @@
-# transcript.awk — render messages JSONL as readable text for summarization.
-
 function capchar(s,   orig) {
 	if (MAXCHAR + 0 <= 0) return s
 	orig = s

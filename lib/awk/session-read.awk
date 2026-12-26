@@ -1,5 +1,3 @@
-# session-read.awk — read a window of messages from one session file.
-
 function clean(s, max) {
 	return jutf8_trunc(s, max)
 }

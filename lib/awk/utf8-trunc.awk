@@ -1,4 +1,3 @@
-# utf8-trunc.awk — read stdin, replace newlines/tabs with spaces, truncate
 BEGIN {
 	s = ""
 	first = 1

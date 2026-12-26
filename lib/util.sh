@@ -1,5 +1,3 @@
-# util.sh — portable helpers (POSIX sh, no bashisms).
-
 PN_TAB=$(printf '\t')
 PN_CR=$(printf '\r')
 PN_BS=$(printf '\b')
@@ -38,7 +36,6 @@ PN_NL='
 
 pn_have() { command -v -- "$1" >/dev/null 2>&1; }
 
-# pn_hook NAME [ARGS...] — invoke an optional extension hook safely.
 pn_hook() {
 	_ph_name=$1
 	shift
@@ -105,9 +102,6 @@ pn_ends_nl() {
 	[ -z "$(tail -c 1 "$1" 2>/dev/null)" ]
 }
 
-# pn_trunc FILE MAX — truncate FILE in place to MAX bytes. Never cuts inside
-# a UTF-8 sequence: inspect the last up-to-4 kept bytes, locate the lead byte
-# of the final character and, if its sequence is incomplete, drop those bytes.
 pn_trunc() {
 	_pn_file=$1
 	_sz=$(wc -c < "$_pn_file" 2>/dev/null)
@@ -120,7 +114,7 @@ pn_trunc() {
 			while [ "$_pos" -ge 1 ]; do
 				eval "_b=\${$_pos}"
 				case "$_b" in
-					12[89] | 1[3-8][0-9] | 19[01]) _pos=$((_pos - 1)) ;; # continuation
+					12[89] | 1[3-8][0-9] | 19[01]) _pos=$((_pos - 1)) ;;
 					*) break ;;
 				esac
 			done
@@ -141,7 +135,6 @@ pn_trunc() {
 		head -c "$_n" "$_pn_file" > "$_pn_file.hrtrunc" && mv "$_pn_file.hrtrunc" "$_pn_file"
 	fi
 }
-
 
 pn_reg_remove() {
 	[ -f "$1" ] || return 0
@@ -181,7 +174,6 @@ pn_tsv_col() {
 	done
 	PN_TSV_VAL=${_ptc_rest%%"$PN_TAB"*}
 }
-
 
 limit_set_field() {
 	_lf_field=$1
@@ -244,15 +236,12 @@ limit_set() {
 	limit_set_field max-iter "$1"
 }
 
-
 pn_limit_num_set() {
 	case "${1:-off}" in
 		'' | off | none | unlimited | *[!0-9]*) PN_LIMIT_NUM=0 ;;
 		*) PN_LIMIT_NUM=$1 ;;
 	esac
 }
-
-
 
 pn_vars_show() {
 	_pvs_arg=${1:-}
@@ -369,11 +358,6 @@ pn_slug_set() {
 	PN_SLUG=$_sl_out
 }
 
-
-# pn_preview FILE BYTES — first BYTES characters of FILE on one line.
-# Reads only a small prefix (enough bytes for BYTES UTF-8 characters) so large
-# tool arguments (e.g. write content) are not scanned just for a TUI preview;
-# truncation is UTF-8-safe because previews go straight to the terminal.
 pn_preview() {
 	_bytes=$((${2:-70} * 4 + 8))
 	head -c "$_bytes" "$1" 2>/dev/null | \
@@ -394,8 +378,6 @@ pn_debug() {
 	printf '[%s] %s\n' "$(date +%H:%M:%S)" "$1" >> "${PN_TMP:-/tmp}/debug.log"
 }
 
-# pn_kill_tree PID [SIGNAL] — iteratively signal a process and all its
-# descendants (children first), using Linux /proc children when available.
 pn_kill_tree() {
 	_pkt_pid=$1
 	_pkt_sig=${2:-TERM}
@@ -439,8 +421,6 @@ pn_bg_stop_dir() {
 	return 0
 }
 
-# pn_children_signal SIGNAL — recursively signal all child processes of the
-# current pony process without signaling the shell itself.
 pn_children_signal() {
 	_pcs_sig=${1:-TERM}
 	_pcs_kids=""
@@ -450,7 +430,6 @@ pn_children_signal() {
 	for _pcs_c in $_pcs_kids; do
 		pn_kill_tree "$_pcs_c" "$_pcs_sig"
 	done
-	# Also signal any active background job processes for this session.
 	if command -v bg_dir_set >/dev/null 2>&1; then
 		bg_dir_set
 		for _pcs_d in "$PN_BG_DIR_PATH"/bg_*; do
@@ -474,7 +453,6 @@ pn_exit_kill() {
 	exit 137
 }
 
-# pn_umask_enter / pn_umask_leave — temporarily set umask 077 without forks.
 pn_umask_enter() {
 	_PN_UMASK_OLD=""
 	if [ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ]; then
@@ -500,7 +478,6 @@ pn_state_path_for() {
 	esac
 }
 
-# pn_state_status NAME — set the live phase marker (idle|reasoning|tool|content|error).
 pn_state_status() {
 	case "$1" in
 		idle | reasoning | tool | content | error) ;;
@@ -552,9 +529,6 @@ pn_input_state_save() {
 	return 0
 }
 
-# pn_state_emit — emit the current session state snapshot as shell
-# assignments (PONY_* exported, PN_* plain). Shared by file persistence and
-# the /state command so both always show the same runtime values.
 pn_state_emit() {
 	_pse_ctx=""
 	if [ -n "${PN_TMP:-}" ] && [ -f "$PN_TMP/context_tokens" ]; then
@@ -633,8 +607,6 @@ pn_state_emit() {
 	return 0
 }
 
-# pn_state_pid_read FILE — read PN_SESSION_PID from a state file without
-# sourcing it. Sets PN_STATE_PID; returns non-zero when absent/invalid.
 pn_state_pid_read() {
 	PN_STATE_PID=""
 	[ -f "$1" ] || return 1
@@ -655,10 +627,6 @@ pn_state_pid_read() {
 	[ -n "$PN_STATE_PID" ]
 }
 
-# pn_state_save_session — write runtime/model/counter/input state
-# to <id>.state as shell assignments (PONY_* exported, PN_* plain). Called
-# only at key points (request/tool/turn boundaries, runtime switches, input
-# cursor updates) so streaming itself stays zero-write.
 pn_state_save_session() {
 	[ "${PN_STATE_LOADING:-0}" = 1 ] && return 0
 	[ -z "${PN_NO_SESSION_OUTPUT:-}" ] || return 0
@@ -672,8 +640,6 @@ pn_state_save_session() {
 	return 0
 }
 
-# pn_export_pony_env — export configured PONY_* variables to subprocesses.
-# Credentials (PONY_API_KEY) are intentionally kept out of the exported env.
 pn_export_pony_env() {
 	[ -n "${_PN_ENV_VARS:-}" ] || return 0
 	for _epe_n in $_PN_ENV_VARS; do
@@ -710,8 +676,6 @@ pn_export_pony_env() {
 	return 0
 }
 
-# pn_input_init — ensure the session input event file exists (mode 600 dir)
-# and initialize the incremental-read cursor state when absent.
 pn_input_init() {
 	[ "${PN_NO_SESSION_INPUT:-0}" = 1 ] && return 0
 	_pii_f=${PONY_INPUT_FILE:-}
@@ -731,14 +695,11 @@ pn_input_init() {
 	return 0
 }
 
-# pn_poll_sleep — wait one low-frequency input poll step (default 10 s).
-# Background sleep + wait lets SIGUSR1/SIGUSR2 interrupt the wait promptly.
 pn_poll_sleep() {
 	_poll_t=${PONY_INPUT_POLL_INTERVAL:-10}
 	case "$_poll_t" in
 		'' | *[!0-9.]*) _poll_t=10 ;;
 	esac
-	# A signal trap may have already fired before this call; return promptly.
 	if [ "${PN_POLL_WAKE:-0}" = 1 ]; then
 		PN_POLL_WAKE=0
 		return 0
@@ -803,9 +764,6 @@ pn_event_display() {
 	fi
 }
 
-# pn_wait_until_cont — while paused by signal.stop, wait for signal.cont
-# while still polling input and system signals. Keeps children stopped until
-# resumed or another event interrupts the wait.
 pn_wait_until_cont() {
 	while [ "${PN_PAUSED:-0}" = 1 ]; do
 		if [ "${PN_SIGNAL_USR2:-0}" = 1 ] || [ -f "${PN_TMP:-}/sig.usr2" ]; then
@@ -827,18 +785,6 @@ pn_wait_until_cont() {
 	return 0
 }
 
-# pn_event_poll [force] — consume the next JSONL event from PONY_INPUT_FILE.
-# Incremental: tracks file metadata (size/inode/mtime) and a byte offset, reads
-# only newly appended bytes, and never truncates the input log. One event is
-# handled per call; remaining lines stay pending at the updated offset.
-# Supported events:
-#   {"event":"signal.term"}
-#   {"event":"signal.stop"}
-#   {"event":"signal.cont"}
-#   {"event":"signal.kill"}
-#   {"event":"signal.int"}
-#   {"event":"message.created","from":"...","data":"..."}
-# Unknown events and malformed lines are ignored.
 pn_event_poll() {
 	[ "${PN_NO_SESSION_INPUT:-0}" = 1 ] && return 1
 	_evp_force=${1:-0}
@@ -1009,9 +955,6 @@ EOF
 	return 1
 }
 
-
-# pn_process_signals — handle asynchronous SIGUSR1 (reload config) and
-# SIGUSR2 (poll input events) at a safe point outside an LLM stream.
 pn_process_signals() {
 	_ps_done=0
 	if [ "${PN_SIGNAL_USR2:-0}" = 1 ] || [ -f "${PN_TMP:-}/sig.usr2" ]; then
@@ -1090,7 +1033,6 @@ pn_var_line() {
 	return 0
 }
 
-# Uses a scratch file instead of command substitution to avoid a subshell fork.
 pn_file_size() {
 	_wn_dir=${PN_TOOL_TMP:-${PN_TMP:-}}
 	if [ -n "$_wn_dir" ] && [ -d "$_wn_dir" ]; then
@@ -1142,8 +1084,6 @@ _pn_usage_field() {
 	PN_USAGE_VAL=$_pu_val
 }
 
-# pn_usage_read FILE — parse token usage from a usage JSON file into
-# PN_USAGE_IN / PN_USAGE_OUT (-1 when absent). Pure shell: no awk fork.
 pn_usage_read() {
 	PN_USAGE_IN=-1
 	PN_USAGE_OUT=-1
@@ -1205,8 +1145,6 @@ pn_report_switch() {
 	return 0
 }
 
-# _pn_ps_add_root PID — queue PID for pn_ps_report with its real PPID,
-# skipping invalid/dead processes and duplicates.
 _pn_ps_add_root() {
 	_psrep_ar_pid=$1
 	case "$_psrep_ar_pid" in '' | *[!0-9]*) return 0 ;; esac
@@ -1234,9 +1172,6 @@ _pn_ps_add_root() {
 	_psrep_queue="$_psrep_queue $_psrep_ar_pid:$_psrep_ar_ppid"
 }
 
-# pn_ps_report — print current pony pid and all descendant processes, including
-# active background jobs for this session (their wrapper may have been
-# reparented after the tool subshell exited).
 pn_ps_report() {
 	printf 'PID\tPPID\tCMD\n'
 	printf '%s\t%s\t%s\n' "$$" "0" "${0##*/}"

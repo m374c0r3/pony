@@ -3,8 +3,6 @@ if ! command -v media_attach_add >/dev/null 2>&1 && [ -n "${PN_AWK:-}" ]; then
 	[ -f "$_mlib/media.sh" ] && . "$_mlib/media.sh"
 fi
 
-# tui.sh — line-oriented TUI: colors, prompt loop, slash commands, rendering.
-
 tui_color_init() {
 	PN_COLOR=0
 	case "${PONY_NO_COLOR:-0}" in
@@ -37,17 +35,17 @@ tui_color_init() {
 	fi
 }
 
-tui_note() { # MSG — dim status note on its own line
+tui_note() {
 	{ pn_is_quiet || pn_is_raw; } && return 0
 	printf '\n%s%s%s\n' "$PN_C_DIM" "  $*" "$PN_C_RESET"
 }
 
-tui_marker() { # MSG — dim marker line without leading blank/indent
+tui_marker() {
 	{ pn_is_quiet || pn_is_raw; } && return 0
 	printf '%s%s%s\n' "$PN_C_DIM" "$*" "$PN_C_RESET"
 }
 
-tui_event() { # MSG — gray event marker without leading blank/indent
+tui_event() {
 	{ pn_is_quiet || pn_is_raw; } && return 0
 	printf '%s%s%s\n' "${PN_C_GRAY:-$PN_C_DIM}" "$*" "$PN_C_RESET"
 }
@@ -92,7 +90,7 @@ tui_tool_result() {
 	fi
 }
 
-tui_turn_stats() { # MS ITER [NOLEAD]
+tui_turn_stats() {
 	{ pn_is_quiet || pn_is_raw; } && return 0
 	_stats_lead=$PN_NL
 	[ "${3:-0}" = 1 ] && _stats_lead=""
@@ -149,14 +147,6 @@ tui_stream_error() {
 	fi
 }
 
-# tui_read_line PROMPT [INITIAL] — read one editable line from the terminal.
-# Puts the tty in noncanonical/no-echo/no-isig mode, runs the POSIX-awk line
-# editor (lib/awk/lineedit.awk) with per-byte reads via dd, restores the tty
-# and returns the accepted line on stdout (status 0; 130 = Ctrl-C cancel,
-# 1 = EOF/Ctrl-D; 11 = Shift+Tab mode toggle with current buffer returned;
-# 12 = Ctrl-E editor request; 13 = Ctrl-R refresh request; 14 = Ctrl-T
-# variant cycle request; 16 = Ctrl-V preview request, current buffer returned).
-# Falls back to plain `read` when there is no tty/stty/dd.
 tui_read_line() {
 	_rl_prompt=$1
 	_rl_init=${2:-}
@@ -919,9 +909,6 @@ tui_dispatch_line() {
 	return 0
 }
 
-# tui_handle_idle_events — process input-file events and SIGUSR1/SIGUSR2
-# while pony is waiting for terminal input. Returns 9 when signal.term
-# requests exiting the loop.
 tui_handle_idle_events() {
 	while :; do
 		if command -v pn_process_signals >/dev/null 2>&1; then

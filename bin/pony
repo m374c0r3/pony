@@ -1,8 +1,5 @@
 #!/bin/sh
-# pony — a POSIX-shell general-purpose agent harness.
 
-# Reset an inherited ignored SIGINT (POSIX async `cmd &` children otherwise
-# cannot trap Ctrl-C / kill -INT sent to PONY_PID).
 pn_restore_sigint() {
 	[ -r "/proc/$$/status" ] || return 0
 	_psi_ign=""
@@ -29,14 +26,12 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.68.7"
+PN_VERSION="0.68.8"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
 	-v | --version) printf 'pony %s\n' "$PN_VERSION"; exit 0 ;;
 esac
-
-# locate PN_HOME (follow symlinks, like readlink -f, portably)
 
 pn_resolve_home() {
 	_src=$0
@@ -85,7 +80,6 @@ PN_LIB="$PN_HOME/lib"
 PN_AWK="$PN_LIB/awk"
 
 for _f in util json systems config registry media tools skills mode llm session compact goal tui agent; do
-	# shellcheck disable=SC1090
 	. "$PN_LIB/$_f.sh"
 done
 
@@ -172,9 +166,8 @@ EOF
 }
 
 usage() {
-	printf 'pony %s — POSIX shell general-purpose agent harness\n\n' "$PN_VERSION"
+	printf 'pony %s — POSIX shell general-purpose agent harness\n' "$PN_VERSION"
 	printf 'usage: pony [options]\n'
-	printf '       pony --send <id> [event_json]\n\n'
 	printf 'options:\n'
 	_pu_cols=0
 	while IFS="$PN_US" read -r _pu_sh _pu_longs _pu_arg _pu_kind _pu_desc; do
@@ -197,16 +190,8 @@ EOF
 	_pu_indent=$((2 + _pu_cols + 2))
 	_pu_avail=$((100 - _pu_indent))
 	[ "$_pu_avail" -lt 16 ] && _pu_avail=16
-	_pu_section=0
 	while IFS="$PN_US" read -r _pu_sh _pu_longs _pu_arg _pu_kind _pu_desc; do
 		[ -n "$_pu_longs" ] || continue
-		if [ -z "$_pu_sh" ] && [ "$_pu_section" = 0 ]; then
-			printf '\n'
-			_pu_section=1
-		fi
-		if [ -n "$_pu_sh" ] && [ "$_pu_section" = 1 ]; then
-			continue
-		fi
 		_pu_l=""
 		_pu_oldifs=$IFS
 		IFS=,
@@ -264,26 +249,10 @@ EOF
 $PN_CLI_SPEC
 EOF
 	cat <<EOF
-
-examples:
-  pony -s latest -p "continue the task"
-      resume session and run a prompt in its context
-  pony -s latest -b "what changed?"
-      resume session and ask a one-off side question (no history output)
-
-config (all sourced, in order):
-  \$PONY_HOME/pony.conf   ~/.pony/pony.conf
-  .pony/pony.conf        project config
-  sessions:              ${PONY_SESSIONS_DIR:-\$PONY_HOME/sessions}/<id>.output.jsonl (log),
-                         <id>.input.jsonl (events), <id>.state (runtime state)
-  -c <file>              extra
-  \$PONY_HOME/extensions/*.sh, .pony/extensions/*.sh
-  \$PONY_HOME/models.conf / providers.conf (created by --init and auto-loaded
-                         when present)
-
-config files may call provider_register / model_register (named profiles with
-context limits for auto-compaction), tool_register (custom tools), and define
-hooks. see config/pony.conf for the full knob list.
+config: \$PONY_HOME/pony.conf, -c <file>, \$PONY_HOME/extensions/*.sh,
+  \$PONY_HOME/models.conf, \$PONY_HOME/providers.conf
+sessions: ${PONY_SESSIONS_DIR:-\$PONY_HOME/sessions}/<id>.output.jsonl,
+  <id>.input.jsonl, <id>.state
 EOF
 }
 
@@ -345,7 +314,7 @@ PN_CLI_MEDIA_LIST=""
 PN_BUNDLE_SET=""
 PN_BUNDLE_ARG=""
 
-_need_arg() { # OPTION REMAINING_ARGC
+_need_arg() {
 	[ "$2" -gt 0 ] || {
 		printf 'pony: option requires an argument: %s\n' "$1" >&2
 		exit 2
@@ -638,10 +607,6 @@ if [ -n "${PN_PURGE:-}" ] || [ -n "${PN_CLEAN:-}" ]; then
 fi
 
 if [ -n "${PN_DO_INIT:-}" ]; then
-	# All dirs under the unified PONY_HOME are private (700); config, registry
-	# and history files are private (600) because pony.conf may hold secrets.
-	# Reports use the uniform `<path> (status)` format where status is
-	# created | exist | fixed (permissions repaired).
 	_init_old_mode() {
 		stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null || :
 	}
@@ -814,8 +779,6 @@ if [ -n "${PN_TITLE_SET:-}" ]; then
 	exit 0
 fi
 
-# Validate/read -p prompt before creating a session so invalid invocations
-# (e.g. empty stdin) do not leave an empty session file behind.
 if [ -n "${PN_PROMPT_SET:-}" ]; then
 	if [ "${PN_PROMPT_STDIN:-0}" = 1 ]; then
 		PN_PROMPT=$(cat)

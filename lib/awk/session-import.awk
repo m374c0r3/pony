@@ -1,5 +1,3 @@
-# session-import.awk — normalize an exported/JSONL session into JSONL.
-
 function fail(msg) {
 	printf "pony: import: %s\n", msg > "/dev/stderr"
 	exit 1
@@ -55,7 +53,6 @@ BEGIN {
 		exit 0
 	}
 
-	# JSONL session: header + messages
 	gotmeta = 0
 	n = 0
 	for (i = 1; i <= nlines; i++) {

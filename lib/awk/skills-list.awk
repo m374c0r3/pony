@@ -1,5 +1,3 @@
-# skills-list.awk — format sorted skill rows for /skills and --list-skills.
-
 BEGIN {
 	n = 0
 	if (MAX == "") MAX = 30

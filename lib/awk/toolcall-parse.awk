@@ -1,5 +1,3 @@
-# toolcall-parse.awk — split one stored tool-call object into per-call files.
-
 BEGIN {}
 {
 	id = jgetstr($0, "id")

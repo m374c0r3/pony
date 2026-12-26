@@ -1,5 +1,3 @@
-# session-list.awk — extract session list columns in one pass.
-
 function u8len(s,   i, n, c, cnt) {
 	cnt = 0
 	n = length(s)

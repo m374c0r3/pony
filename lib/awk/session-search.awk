@@ -1,5 +1,3 @@
-# session-search.awk — search a list of session files for query words.
-
 function clean(s, max,   t) {
 	t = s
 	gsub(/[\t\r\n]+/, " ", t)

@@ -1,5 +1,3 @@
-# jsonlib.awk — minimal JSON helpers for pony (POSIX awk, no extensions).
-
 BEGIN {
 	for (_i = 1; _i < 256; _i++) JORD[sprintf("%c", _i)] = _i
 	JREPL = sprintf("%c%c%c", 239, 191, 189)
@@ -101,7 +99,6 @@ function junescape(s,   out, i, n, c, d, cp, hi) {
 			cp = hexval(substr(s, i + 2, 4))
 			if (cp < 0) { out = out "u"; i += 2; continue }
 			i += 6
-			# surrogate pair (decimal constants: mawk has no 0x literals)
 			if (cp >= 55296 && cp <= 56319 && substr(s, i, 2) == "\\u") {
 				hi = hexval(substr(s, i + 2, 4))
 				if (hi >= 56320 && hi <= 57343) {
@@ -183,7 +180,6 @@ function jgetnum(s, key,   i, n, c, num) {
 	return num + 0
 }
 
-# balanced-bracket value extractor: opener/closer passed in
 function _jbracket(s, key, op, cl,   i, n, c, depth, instr, esc, out) {
 	if (!_skipcolon(s, key)) return ""
 	i = _skipcolon_i
@@ -211,8 +207,6 @@ function _jbracket(s, key, op, cl,   i, n, c, depth, instr, esc, out) {
 function jsubobj(s, key) { return _jbracket(s, key, "{", "}") }
 function jgetarr(s, key) { return _jbracket(s, key, "[", "]") }
 
-# jutf8_trunc(s, max) — keep at most max code points (not bytes) of s.
-# Falls back to counting bytes when JORD has no entry (invalid input).
 function jutf8_trunc(s, max,   out, i, n, c, cnt, b) {
 	if (max <= 0) return ""
 	out = ""
@@ -230,9 +224,6 @@ function jutf8_trunc(s, max,   out, i, n, c, cnt, b) {
 	return out
 }
 
-# jutf8_lower(s) — lowercase common Unicode letters (ASCII, Latin-1,
-# Cyrillic, Greek basic) while preserving raw UTF-8 bytes of everything else.
-# Used for case-insensitive session search under LC_ALL=C.
 function jutf8_lower(s,   out, i, n, c, b, b2, cp) {
 	out = ""
 	n = length(s)
@@ -250,11 +241,11 @@ function jutf8_lower(s,   out, i, n, c, b, b2, cp) {
 			b2 = JORD[substr(s, i + 1, 1)]
 			if (b2 >= 128 && b2 < 192) {
 				cp = (b - 192) * 64 + (b2 - 128)
-				if (cp >= 1040 && cp <= 1071) cp += 32          # А-Я -> а-я
-				else if (cp == 1025) cp = 1105                  # Ё -> ё
-				else if (cp >= 913 && cp <= 937) cp += 32       # Α-Ω -> α-ω
-				else if (cp >= 192 && cp <= 214) cp += 32       # À-Ö
-				else if (cp >= 216 && cp <= 222) cp += 32       # Ø-Þ
+				if (cp >= 1040 && cp <= 1071) cp += 32
+				else if (cp == 1025) cp = 1105
+				else if (cp >= 913 && cp <= 937) cp += 32
+				else if (cp >= 192 && cp <= 214) cp += 32
+				else if (cp >= 216 && cp <= 222) cp += 32
 				if (cp < 2048) out = out sprintf("%c%c", 192 + int(cp / 64), 128 + cp % 64)
 				else out = out utf8(cp)
 				i += 2
@@ -267,9 +258,6 @@ function jutf8_lower(s,   out, i, n, c, b, b2, cp) {
 	return out
 }
 
-# jsetraw(s, key, raw) — replace the value of top-level "key" with the raw
-# JSON value raws (e.g. "\"escaped\"" for a string or 42 for a number), or
-# append `"key":raw` before the closing brace when the key is absent.
 function jsetraw(s, key, raw,   i, n, c, ve, depth, instr, esc, b, j, inside, seq) {
 	if (_skipcolon(s, key)) {
 		i = _skipcolon_i
@@ -328,8 +316,6 @@ function jsetraw(s, key, raw,   i, n, c, ve, depth, instr, esc, b, j, inside, se
 	return substr(s, 1, b - 1) seq "\"" key "\":" raw substr(s, b)
 }
 
-# jtop_pairs(s) — split a top-level JSON object into JTOP_K[1..n] (raw escaped
-# key bodies) and JTOP_V[1..n] (raw JSON values), preserving order. Returns n.
 function jtop_pairs(s,   i, n, c, nd, ks, key, val, start, depth, instr, esc, op, cl) {
 	delete JTOP_K
 	delete JTOP_V
@@ -431,7 +417,6 @@ function jcompact(s,   out, i, n, c, instr, esc) {
 	return out
 }
 
-# split a JSON array's text into top-level {...} objects -> JO[1..n], return n
 function jarr_objs(arr,   i, n, c, depth, instr, esc, start, cnt) {
 	cnt = 0
 	n = length(arr)

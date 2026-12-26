@@ -1,5 +1,3 @@
-# session-export.awk — export a session JSONL file as one JSON object.
-
 BEGIN {
 	first = 1
 	n = 0

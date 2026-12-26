@@ -1,5 +1,3 @@
-# mode.sh — plan / build modes (opencode-style).
-
 mode_validate() {
 	case "$1" in
 		build | plan | btw) return 0 ;;

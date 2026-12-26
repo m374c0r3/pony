@@ -1,5 +1,3 @@
-# skill-parse.awk — parse an agent skill Markdown file (YAML frontmatter).
-
 function trim(s) {
 	sub(/^[ \t]+/, "", s)
 	sub(/[ \t]+$/, "", s)

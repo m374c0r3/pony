@@ -1,5 +1,3 @@
-# base64.awk — encode decimal byte values (from od) as Base64.
-
 BEGIN {
 	CH = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 	n = 0

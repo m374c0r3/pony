@@ -1,5 +1,3 @@
-# read.awk — line-numbered, bounded read output with UTF-8-safe byte cap.
-
 BEGIN {
 	for (i = 1; i < 256; i++) ORD[sprintf("%c", i)] = i
 	max = MAX + 0; n = 0

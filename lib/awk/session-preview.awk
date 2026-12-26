@@ -1,5 +1,3 @@
-# session-preview.awk — one-line preview of a session for the session list.
-
 function u8len(s,   i, n, c, cnt) {
 	cnt = 0
 	n = length(s)

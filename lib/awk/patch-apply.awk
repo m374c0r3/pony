@@ -1,5 +1,3 @@
-# patch-apply.awk — apply an opencode/apply_patch-style multi-file patch.
-
 function fail(msg) {
 	printf "patch: %s\n", msg > "/dev/stderr"
 	exit 1
@@ -144,7 +142,6 @@ BEGIN {
 						} else if (c == "+") {
 							NEW[++newn] = substr(hl, 2)
 						} else if (c == "\\") {
-							# "\ No newline at end of file" marker
 						} else {
 							fail("invalid hunk line in " path ": " hl)
 						}
@@ -181,7 +178,6 @@ BEGIN {
 	printf "" > MANIFEST
 	close(MANIFEST)
 	outn = 0
-	# emit unique final state for each touched path, in first-touch order
 	for (o = 1; o <= NORDER; o++) {
 		path = ORDER[o]
 		if (!(path in SEEN)) continue

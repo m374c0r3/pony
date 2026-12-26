@@ -1,5 +1,3 @@
-# todos.awk — parse/normalize todowrite input and render todo lists.
-
 function status_ok(s) {
 	return (s == "pending" || s == "in_progress" || s == "completed" || s == "cancelled")
 }

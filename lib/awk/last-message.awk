@@ -1,4 +1,3 @@
-# last-message.awk — emit the last assistant message content (or last non-empty content).
 {
 	role = jgetstr($0, "role")
 	c = jgetstr($0, "content")

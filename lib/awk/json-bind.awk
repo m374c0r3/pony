@@ -1,5 +1,3 @@
-# json-bind.awk — extract several fields from one JSON value and emit shell
-
 function shq(s) {
 	gsub(/'/, "'\\''", s)
 	return "'" s "'"

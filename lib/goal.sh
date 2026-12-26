@@ -1,5 +1,3 @@
-# goal.sh — session-scoped /goal mode (opencode-style).
-
 goal_note() {
 	if command -v tui_event >/dev/null 2>&1; then
 		tui_event "[goal] $*"
@@ -144,8 +142,6 @@ goal_review() {
 	return 0
 }
 
-# goal_kickoff — enqueue the first goal prompt and set the title from the
-# objective when the session is empty.
 goal_kickoff() {
 	if [ "$(msg_count)" -eq 0 ]; then
 		session_set_title "$PN_GOAL"

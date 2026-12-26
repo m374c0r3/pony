@@ -1,5 +1,3 @@
-# compact.sh — context compaction (pi/opencode-style).
-
 COMPACT_SUMMARY_PREFIX='The conversation history before this point was compacted into the following summary:
 
 <summary>
@@ -105,8 +103,6 @@ compact_run() {
 		printf '\n'
 	fi
 	if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
-		# inside a turn the caller inspects PN_INTERRUPTED to abort it;
-		# standalone compaction clears the flag so later commands still work
 		[ "${PN_IN_AGENT_TURN:-0}" = 1 ] || PN_INTERRUPTED=0
 		return 1
 	fi

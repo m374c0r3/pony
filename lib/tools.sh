@@ -1330,7 +1330,7 @@ tool_message() {
 	json_bind "$_a" _tm_target target s _tm_text text s _tm_from from s
 	[ -n "$_tm_text" ] || { printf 'message: missing text\n'; return 1; }
 	[ -n "$_tm_target" ] || _tm_target=self
-	[ -n "$_tm_from" ] || _tm_from=${PN_SESSION_NAME:-agent}
+	case "$_tm_from" in '' | self | me | current) _tm_from=${PN_SESSION_NAME:-agent} ;; esac
 	json_esc_str "$_tm_text"; _tm_te=$PN_JSON_ESC
 	json_esc_str "$_tm_from"; _tm_fe=$PN_JSON_ESC
 	_tm_ev="{\"event\":\"message.created\",\"from\":\"$_tm_fe\",\"data\":\"$_tm_te\"}"

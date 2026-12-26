@@ -667,9 +667,14 @@ pn_export_pony_env() {
 		[ "$_epe_n" = PONY_API_KEY ] && continue
 		export "$_epe_n" 2>/dev/null || :
 	done
-	PONY_SESSION=${PN_SESSION_NAME:-}
+	if [ -n "${PN_SESSION_NAME:-}" ] || [ -n "${PN_SESSION_FILE:-}" ]; then
+		PONY_SESSION=${PN_SESSION_NAME:-}
+		PONY_OUTPUT_FILE=${PN_SESSION_FILE:-}
+	else
+		PONY_SESSION=${PONY_SESSION:-}
+		PONY_OUTPUT_FILE=${PONY_OUTPUT_FILE:-}
+	fi
 	PONY_SESSION_DIR=$PWD
-	PONY_OUTPUT_FILE=${PN_SESSION_FILE:-}
 	if [ "${PN_NO_SESSION_INPUT:-0}" = 1 ]; then
 		PONY_INPUT_FILE=""
 	elif [ -n "${PN_SESSION_FILE:-}" ]; then
@@ -959,6 +964,10 @@ EOF
 				;;
 			message.created)
 				[ -n "$_evp_data" ] || continue
+				case "$_evp_data" in
+					"[from "*"] "*) ;;
+					*) [ -n "$_evp_from" ] && _evp_data="[from $_evp_from] $_evp_data" ;;
+				esac
 				pn_event_display message.created "$_evp_data"
 				PN_INPUT_TEXT=$_evp_data
 				PN_INPUT_FROM=$_evp_from

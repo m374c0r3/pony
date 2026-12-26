@@ -908,6 +908,22 @@ session_send_event() {
 			;;
 	esac
 	[ -n "$_sse_event" ] || { pn_warn "send: empty event"; return 1; }
+	case "$_sse_event" in
+		*'"event":"message.created"'*)
+			case "$_sse_event" in
+				*'"from":'*) ;;
+				*)
+					_sse_from=${PONY_SESSION:-${PN_SESSION_NAME:-}}
+					if [ -n "$_sse_from" ]; then
+						json_esc_str "$_sse_from"
+						case "$_sse_event" in
+							'{'*) _sse_event="{\"from\":\"$PN_JSON_ESC\",${_sse_event#?}" ;;
+						esac
+					fi
+					;;
+			esac
+			;;
+	esac
 	case "$_sse_id" in
 		self | me | current)
 			_sse_file=""

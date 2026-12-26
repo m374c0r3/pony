@@ -54,7 +54,7 @@ llm_system_dynamic_sections() {
 	llm_has_tool read && printf '%s\n' '- `read` also attaches image/audio/video/PDF media.'
 	llm_has_tool request_secret && printf '%s\n' '- Use request_secret for missing secrets; never print them.'
 	llm_has_tool pony && printf '%s\n' '- `pony`: runtime control.'
-	llm_has_tool message && printf '%s\n' '- `message`: send to self/other sessions (sleep+self defers/repeats).'
+	llm_has_tool message && printf '%s\n' '- Messages: `message` tool targets self/id/index/latest. Delayed: background `exec` `sleep N; pony --send "$PONY_SESSION" '\''{"event":"message.created","data":"<text>"}'\''`. Incoming events interrupt as `[from <id>] <text>`; reply to that id; no acks.'
 	llm_has_tool globals && printf '%s\n' '- `globals`: PONY_* variables get/set/list/unset.'
 	if [ -n "${PN_TOOLS_ENABLED:-}" ]; then
 		printf '%s\n' '- Keep paths relative to the project root.'

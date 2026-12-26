@@ -936,7 +936,7 @@ else
 	ok "input-file: old generation stopped"
 fi
 _inpsess=$(ls "$T"/inp/data/sessions/*.output.jsonl 2>/dev/null | head -1)
-assert_contains_fixed "input-file: content stored as user message" "$_inpsess" '"role":"user","content":"NEW-INPUT"'
+assert_contains_fixed "input-file: content stored as user message" "$_inpsess" '"role":"user","content":"[from user] NEW-INPUT"'
 if grep -qF 'OLD-PART' "$_inpsess" 2>/dev/null; then
 	ok "input-file: partial assistant preserved"
 else
@@ -997,10 +997,10 @@ printf '%s\n%s\n' \
 wait "$_progpid"; _progrc=$?
 assert_eq "progressive messages: exit 0" "0" "$_progrc"
 assert_contains "progressive messages: final answer reached" "$T/prog/out" "PROG-FINAL"
-assert_contains_fixed "progressive messages: first queued message stored" "$_progsess" '"role":"user","content":"PROG-M1"'
-assert_contains_fixed "progressive messages: second queued message stored" "$_progsess" '"role":"user","content":"PROG-M2"'
-_m1line=$(grep -n '"role":"user","content":"PROG-M1"' "$_progsess" | head -1 | cut -d: -f1)
-_m2line=$(grep -n '"role":"user","content":"PROG-M2"' "$_progsess" | head -1 | cut -d: -f1)
+assert_contains_fixed "progressive messages: first queued message stored" "$_progsess" '"role":"user","content":"[from a] PROG-M1"'
+assert_contains_fixed "progressive messages: second queued message stored" "$_progsess" '"role":"user","content":"[from b] PROG-M2"'
+_m1line=$(grep -nF '"role":"user","content":"[from a] PROG-M1"' "$_progsess" | head -1 | cut -d: -f1)
+_m2line=$(grep -nF '"role":"user","content":"[from b] PROG-M2"' "$_progsess" | head -1 | cut -d: -f1)
 if [ -n "$_m1line" ] && [ -n "$_m2line" ] && [ "$_m1line" -lt "$_m2line" ]; then
 	ok "progressive messages: queue order preserved"
 else
@@ -1218,7 +1218,7 @@ kill -USR2 "$_u2pid" 2>/dev/null || :
 wait "$_u2pid"; _u2rc=$?
 assert_eq "SIGUSR2: exits 0 after immediate event poll" "0" "$_u2rc"
 assert_contains "SIGUSR2: event processed promptly" "$T/u2/out" "U2-NEW"
-assert_contains_fixed "SIGUSR2: message stored from input event" "$_u2sess" '"content":"FROM-USR2"'
+assert_contains_fixed "SIGUSR2: message stored from input event" "$_u2sess" '"content":"[from agent] FROM-USR2"'
 
 # ---------------------------------------------------------------------------
 section "unit: PONY_OUTPUT_FILE export and PONY_TITLE startup"
@@ -1279,6 +1279,7 @@ for _ev_line in \
 	'{"event":"signal.cont"}' \
 	'{"event":"signal.int"}' \
 	'{"event":"message.created","from":"user","data":"HELLO"}' \
+	'{"event":"message.created","from":"user","data":"[from pre] PRE"}' \
 	'{"event":"message.created","from":"agent","data":{"x":1}}' \
 	'{"event":"bogus"}' \
 	'{"event":"SIGKILL"}' \
@@ -1338,17 +1339,18 @@ assert_contains_fixed "events: signal.kill sets kill" "$T/ev/out.txt" 'EV=[{"eve
 assert_contains_fixed "events: signal.stop pauses" "$T/ev/out.txt" 'EV=[{"event":"signal.stop"}]|K=0|TERM=0|INT=0|MSG=0|CONT=0|P=1|R=0|I=0|F=|T=|LEFT=[{"event":"signal.stop"}]'
 assert_contains_fixed "events: signal.cont resumes" "$T/ev/out.txt" 'EV=[{"event":"signal.cont"}]|K=0|TERM=0|INT=0|MSG=0|CONT=1|P=0|R=0|I=0|F=|T=|LEFT=[{"event":"signal.cont"}]'
 assert_contains_fixed "events: signal.int interrupts" "$T/ev/out.txt" 'EV=[{"event":"signal.int"}]|K=0|TERM=0|INT=1|MSG=0|CONT=0|P=0|R=0|I=1|F=|T=|LEFT=[{"event":"signal.int"}]'
-assert_contains_fixed "events: message.created sets input/from" "$T/ev/out.txt" 'EV=[{"event":"message.created","from":"user","data":"HELLO"}]|K=0|TERM=0|INT=0|MSG=1|CONT=0|P=0|R=1|I=1|F=user|T=HELLO|LEFT=[{"event":"message.created","from":"user","data":"HELLO"}]'
-assert_contains_fixed "events: message.created arbitrary object data" "$T/ev/out.txt" 'F=agent|T={"x":1}|'
-assert_contains_fixed "events: message.created display" "$T/ev/out.txt" "NOTE:[event] message.created HELLO"
+assert_contains_fixed "events: message.created sets input/from" "$T/ev/out.txt" 'EV=[{"event":"message.created","from":"user","data":"HELLO"}]|K=0|TERM=0|INT=0|MSG=1|CONT=0|P=0|R=1|I=1|F=user|T=[from user] HELLO|LEFT=[{"event":"message.created","from":"user","data":"HELLO"}]'
+assert_contains_fixed "events: message.created arbitrary object data" "$T/ev/out.txt" 'F=agent|T=[from agent] {"x":1}|'
+assert_contains_fixed "events: message.created display" "$T/ev/out.txt" "NOTE:[event] message.created [from user] HELLO"
+assert_contains_fixed "events: existing [from] prefix preserved" "$T/ev/out.txt" 'F=user|T=[from pre] PRE|'
 assert_contains_fixed "events: unknown JSON event ignored" "$T/ev/out.txt" 'EV=[{"event":"bogus"}]|K=0|TERM=0|INT=0|MSG=0|CONT=0|P=0|R=0|I=0|F=|T=|LEFT=[{"event":"bogus"}]'
 assert_contains_fixed "events: legacy line format ignored" "$T/ev/out.txt" 'EV=[MSG HELLO]|K=0|TERM=0|INT=0|MSG=0|CONT=0|P=0|R=0|I=0|F=|T=|LEFT=[MSG HELLO]'
-assert_contains "events: progressive first append read" "$T/ev/out.txt" "PROG1=\[ONE\]"
-assert_contains_fixed "events: progressive second append reads only new tail" "$T/ev/out.txt" "PROG2=[b:TWO]"
-assert_contains_fixed "events: input file is append-only (not truncated)" "$T/ev/out.txt" "PROG1=[ONE] OFF=[52] SIZE=[52]"
-assert_contains_fixed "events: second append offset grows" "$T/ev/out.txt" "PROG2=[b:TWO] OFF=[104] SIZE=[104]"
+assert_contains_fixed "events: progressive first append read" "$T/ev/out.txt" "PROG1=[[from a] ONE]"
+assert_contains_fixed "events: progressive second append reads only new tail" "$T/ev/out.txt" "PROG2=[b:[from b] TWO]"
+assert_contains_fixed "events: input file is append-only (not truncated)" "$T/ev/out.txt" "PROG1=[[from a] ONE] OFF=[52] SIZE=[52]"
+assert_contains_fixed "events: second append offset grows" "$T/ev/out.txt" "PROG2=[b:[from b] TWO] OFF=[104] SIZE=[104]"
 assert_contains_fixed "events: unchanged file yields no event" "$T/ev/out.txt" "PROG_NONE_RC=1"
-assert_contains_fixed "events: idle message.created submits message immediately" "$T/ev/out.txt" "SUBMIT:[IDLE-MSG]"
+assert_contains_fixed "events: idle message.created submits message immediately" "$T/ev/out.txt" "SUBMIT:[[from user] IDLE-MSG]"
 assert_contains_fixed "events: idle signal.kill exits via kill helper" "$T/ev/out.txt" "EXIT_KILL"
 assert_contains_fixed "events: idle signal.term exits loop gracefully" "$T/ev/out.txt" "IDLE_TERM_RC=9"
 assert_contains_fixed "events: idle signal.stop stays in prompt paused" "$T/ev/out.txt" "IDLE_STOP_RC=0 P=1"
@@ -1398,7 +1400,7 @@ EOF
 		EV_TMP1="$T/evp/tmp1" EV_TMP2="$T/evp/tmp2" \
 		$PN_SH "$T/evp/unit.sh" > "$T/evp/out1.txt" 2>&1
 )
-assert_contains_fixed "input cursor: first process handles event" "$T/evp/out1.txt" "A=[OLD] OFF=[52]"
+assert_contains_fixed "input cursor: first process handles event" "$T/evp/out1.txt" "A=[[from a] OLD] OFF=[52]"
 assert_contains_fixed "input cursor: state file written for session" "$T/evp/sessions/sess1.state" "PN_INPUT_OFFSET='52'"
 assert_contains_fixed "input cursor: globals exported in state" "$T/evp/sessions/sess1.state" "export PONY_MODE='build'"
 if [ ! -e "$T/evp/sessions/sess1.input.jsonl.state" ]; then
@@ -1414,7 +1416,7 @@ fi
 )
 assert_contains_fixed "input cursor: restart loads saved offset" "$T/evp/out2.txt" "LOADED_OFF=[52]"
 assert_contains_fixed "input cursor: restart does not replay processed event" "$T/evp/out2.txt" "B_NONE=1 TEXT=[]"
-assert_contains_fixed "input cursor: only newly appended event is read" "$T/evp/out2.txt" "B_NEW=[b:NEW] RC=0"
+assert_contains_fixed "input cursor: only newly appended event is read" "$T/evp/out2.txt" "B_NEW=[b:[from b] NEW] RC=0"
 
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
@@ -3112,6 +3114,17 @@ assert_contains "--send stdin: event appended to input log" "$T/send/data/sessio
 ) > "$T/send/send-idx.txt" 2>&1
 assert_eq "--send index: exits 0" "0" "$?"
 assert_contains "--send index: event appended to input log" "$T/send/data/sessions/abc123.input.jsonl" '"event":"signal.cont"'
+(
+	cd "$T/send/proj" || exit 1
+	PONY_HOME="$T/send/conf" PONY_DATA_DIR="$T/send/data" PONY_SESSIONS_DIR="$T/send/data/sessions" \
+		TMPDIR="$T/send/tmp" PONY_SESSION=abc123 \
+		PONY_OUTPUT_FILE="$T/send/data/sessions/abc123.output.jsonl" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --send self '{"event":"message.created","data":"SELF-CHILD"}'
+) > "$T/send/send-self.txt" 2>&1
+assert_eq "--send self: exits 0" "0" "$?"
+assert_contains_fixed "--send self: resolves inherited session and injects from" \
+	"$T/send/data/sessions/abc123.input.jsonl" \
+	'{"from":"abc123","event":"message.created","data":"SELF-CHILD"}'
 (
 	cd "$T/send/proj" || exit 1
 	PONY_HOME="$T/send/conf" PONY_DATA_DIR="$T/send/data3" PONY_SESSIONS_DIR="$T/send/data3/sessions" \
@@ -5077,7 +5090,8 @@ else
 fi
 if ! grep -q '<tools>' "$T/prompt-tools/effective-notools-disabled.txt" && \
 	grep -q '<rules>' "$T/prompt-tools/effective-notools.txt" && \
-	! grep -q 'Verify edits with exec' "$T/prompt-tools/effective-notools.txt"; then
+	! grep -q 'Verify edits with exec' "$T/prompt-tools/effective-notools.txt" && \
+	! grep -q 'Messages: `message` tool' "$T/prompt-tools/effective-notools-disabled.txt"; then
 	ok "prompts: disabled/empty tools omit tool-specific rules"
 else
 	ko "prompts: disabled/empty tool rules leak"
@@ -5112,7 +5126,8 @@ if grep -q '"name":"message"' "$T/prompt-tools/tools.schemas.jsonl" && \
 else
 	ko "prompts: message/globals tools missing"
 fi
-if grep -Fq '`message`: send to self/other' "$T/prompt-tools/effective-build.txt" && \
+if grep -Fq 'Messages: `message` tool targets self/id/index/latest' "$T/prompt-tools/effective-build.txt" && \
+	grep -Fq 'Incoming events interrupt as `[from <id>] <text>`' "$T/prompt-tools/effective-build.txt" && \
 	grep -Fq '`globals`: PONY_* variables' "$T/prompt-tools/effective-build.txt"; then
 	ok "prompts: message/globals runtime rules present"
 else
@@ -5328,6 +5343,9 @@ PONY_OUTPUT_FILE="$PONY_SESSIONS_DIR/self1.output.jsonl"
 printf '%s' '{"target":"self","text":"CHILD_SELF"}' > "$PN_TMP/a3.json"
 tool_message "$PN_TMP/a3.json" > "$PN_TMP/out3" 2>&1
 printf 'MSG_CHILD=%s\n' "$(tail -n 1 "$PONY_SESSIONS_DIR/self1.input.jsonl" 2>/dev/null)"
+printf '%s' '{"target":"self","text":"NOFROM"}' > "$PN_TMP/a4.json"
+tool_message "$PN_TMP/a4.json" > "$PN_TMP/out4" 2>&1
+printf 'MSG_NOFROM=%s\n' "$(tail -n 1 "$PONY_SESSIONS_DIR/self1.input.jsonl" 2>/dev/null)"
 printf '%s' '{"action":"list"}' > "$PN_TMP/g1.json"
 tool_globals "$PN_TMP/g1.json" > "$PN_TMP/glist" 2>&1
 printf '%s' '{"action":"get","name":"model"}' > "$PN_TMP/g2.json"
@@ -5346,6 +5364,7 @@ T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/msg/test.sh" > "$T/msg/out.txt" 2>&
 assert_contains_fixed "message: self target appends message.created" "$T/msg/out.txt" 'MSG_SELF={"event":"message.created","from":"agent","data":"PRIVET"}'
 assert_contains_fixed "message: other pony target appends message.created" "$T/msg/out.txt" 'MSG_OTHER={"event":"message.created","from":"self1","data":"SECOND"}'
 assert_contains_fixed "message: child-env self target resolves via PONY_OUTPUT_FILE" "$T/msg/out.txt" 'MSG_CHILD={"event":"message.created","from":"self1","data":"CHILD_SELF"}'
+assert_contains_fixed "message: missing from injected from current session" "$T/msg/out.txt" 'MSG_NOFROM={"event":"message.created","from":"self1","data":"NOFROM"}'
 assert_contains_fixed "globals: list includes runtime PONY_* vars" "$T/msg/tmp/glist" "export PONY_MODEL='m'"
 assert_contains_fixed "globals: get resolves short name" "$T/msg/tmp/gget" "export PONY_MODEL='m'"
 assert_contains_fixed "globals: set exports custom PONY_* value" "$T/msg/out.txt" "CHILD_GLOBAL=[hello world]"

@@ -120,10 +120,7 @@ config_defaults() {
 	: "${PONY_SKILL_RESOURCE_LIST_MAX:=200}" # max resource names listed on skill load
 	: "${PONY_SKILL_RESOURCE_MAX:=262144}"   # max bytes returned by skill action=read
 
-	: "${PONY_SYSTEM_PROMPT:=}"           # inline text (wins over file)
-	: "${PONY_SYSTEM_PROMPT_FILE:=$PN_HOME/prompts/system.md}"
-	: "${PONY_APPEND_SYSTEM_PROMPT:=}"    # appended after the base prompt
-	: "${PONY_APPEND_SYSTEM_PROMPT_FILE:=}"
+	: "${PONY_SYSTEM_PROMPT:=small}"      # selected system prompt id
 	: "${PONY_AGENTS:=auto}"              # auto: add AGENTS.md from $PONY_HOME and cwd
 	: "${PONY_AGENTS_MAX:=32768}"         # byte cap per AGENTS.md
 
@@ -226,8 +223,7 @@ _PN_ENV_VARS="PONY_HOME PONY_DATA_DIR PONY_SESSIONS_DIR PONY_INPUT_FILE PONY_INP
 	PONY_READ_MAX PONY_EXEC_MAX PONY_TOOL_RESULT_MAX
 	PONY_EXEC_TIMEOUT PONY_EXEC_SHELL PONY_TOOLS_ENABLE
 	PONY_TOOLS_DISABLE PONY_SKILLS PONY_SKILLS_DIRS PONY_SKILL_RESOURCE_LIST_MAX PONY_SKILL_RESOURCE_MAX
-	PONY_SYSTEM_PROMPT PONY_SYSTEM_PROMPT_FILE
-	PONY_APPEND_SYSTEM_PROMPT PONY_APPEND_SYSTEM_PROMPT_FILE
+	PONY_SYSTEM_PROMPT
 	PONY_AGENTS PONY_AGENTS_MAX PONY_COMPACT
 	PONY_COMPACT_RESERVE PONY_COMPACT_KEEP_TOKENS
 	PONY_COMPACT_MAX_TOKENS PONY_COMPACT_TOOL_MAX
@@ -358,11 +354,13 @@ config_reload() {
 	_rr_total_tokens_in=${PONY_MAX_TOTAL_TOKENS_IN:-}
 	_rr_total_tokens_out_set=${PN_RT_TOTAL_TOKENS_OUT_SET:-}
 	_rr_total_tokens_out=${PONY_MAX_TOTAL_TOKENS_OUT:-}
+	_rr_system_set=${PN_RT_SYSTEM_SET:-}
+	_rr_system=${PONY_SYSTEM_PROMPT:-}
 
 	_config_reset_vars
 
 	. "$PN_LIB/tools.sh"
-	unset -f hook_init hook_tool_pre hook_tool_post system_prompt 2>/dev/null || :
+	unset -f hook_init hook_tool_pre hook_tool_post 2>/dev/null || :
 	: > "$PN_TMP/toolreg"
 	: > "$PN_TMP/provreg"
 	: > "$PN_TMP/modelreg"
@@ -386,9 +384,18 @@ config_reload() {
 	PN_RT_TOTAL_TOOL_CALLS_SET=""
 	PN_RT_TOTAL_TOKENS_IN_SET=""
 	PN_RT_TOTAL_TOKENS_OUT_SET=""
+	PN_RT_SYSTEM_SET=""
 
 	config_load || return 1
 
+	if [ -n "$_rr_system_set" ]; then
+		if systems_target_to_id "$_rr_system"; then
+			PONY_SYSTEM_PROMPT=$PN_SYSTEM_ID
+			PN_RT_SYSTEM_SET=1
+		else
+			pn_warn "reload: runtime system prompt no longer available: $_rr_system"
+		fi
+	fi
 	if [ -n "$_rr_mode_set" ]; then
 		mode_set "$_rr_mode" >/dev/null 2>&1 || :
 	fi
@@ -501,6 +508,20 @@ config_load() {
 	fi
 	[ -n "${PN_CLI_MOCK_DIR:-}"   ] && PONY_MOCK_DIR="$PN_CLI_MOCK_DIR"
 	[ -n "${PN_CLI_MODE:-}"       ] && PONY_MODE="$PN_CLI_MODE"
+	if [ -n "${PN_CLI_SYSTEM_PROMPT:-}" ]; then
+		if ! systems_target_to_id "$PN_CLI_SYSTEM_PROMPT"; then
+			printf 'pony: unknown system prompt: %s\n' "$PN_CLI_SYSTEM_PROMPT" >&2
+			exit 2
+		fi
+		PONY_SYSTEM_PROMPT=$PN_SYSTEM_ID
+		PN_RT_SYSTEM_SET=1
+	fi
+	if ! systems_target_to_id "${PONY_SYSTEM_PROMPT:-$SYSTEM_PROMPTS_DEFAULT}"; then
+		pn_warn "system: unknown prompt: ${PONY_SYSTEM_PROMPT:-}; using $SYSTEM_PROMPTS_DEFAULT"
+		PONY_SYSTEM_PROMPT=$SYSTEM_PROMPTS_DEFAULT
+	else
+		PONY_SYSTEM_PROMPT=$PN_SYSTEM_ID
+	fi
 
 	PN_MODEL_CONTEXT_CFG=${PONY_MODEL_CONTEXT:-0}
 	PN_MODEL_OUTPUT_CFG=${PONY_MODEL_OUTPUT:-0}

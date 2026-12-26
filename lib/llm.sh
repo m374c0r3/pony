@@ -138,28 +138,20 @@ agents_register_path() {
 }
 
 llm_system_prompt() {
-	_lsp_default=0
-	if command -v system_prompt >/dev/null 2>&1; then
-		system_prompt
-	elif [ -n "${PONY_SYSTEM_PROMPT:-}" ]; then
-		printf '%s' "$PONY_SYSTEM_PROMPT"
-	elif [ -f "${PONY_SYSTEM_PROMPT_FILE:-}" ]; then
-		cat "$PONY_SYSTEM_PROMPT_FILE"
-		if [ "${PONY_SYSTEM_PROMPT_FILE:-}" = "${PN_HOME:-}/prompts/system.md" ]; then
-			_lsp_default=1
-		fi
+	_lsp_id=${PONY_SYSTEM_PROMPT:-${SYSTEM_PROMPTS_DEFAULT:-small}}
+	_lsp_file=""
+	if command -v systems_path_for >/dev/null 2>&1; then
+		systems_path_for "$_lsp_id" && _lsp_file=$PN_SYSTEM_PATH
+	else
+		case "$_lsp_id" in
+			none | small | medium | full) _lsp_file="$PN_HOME/prompts/$_lsp_id.md" ;;
+		esac
 	fi
-	if [ "$_lsp_default" = 1 ]; then
+	if [ -n "$_lsp_file" ] && [ -s "$_lsp_file" ]; then
+		cat "$_lsp_file"
 		printf '\n\n'
-		llm_system_dynamic_sections
 	fi
-	if [ -n "${PONY_APPEND_SYSTEM_PROMPT:-}" ]; then
-		printf '\n\n%s' "$PONY_APPEND_SYSTEM_PROMPT"
-	fi
-	if [ -n "${PONY_APPEND_SYSTEM_PROMPT_FILE:-}" ] && [ -f "$PONY_APPEND_SYSTEM_PROMPT_FILE" ]; then
-		printf '\n\n'
-		cat "$PONY_APPEND_SYSTEM_PROMPT_FILE"
-	fi
+	llm_system_dynamic_sections
 
 	llm_mode_prompt
 	command -v skills_prompt >/dev/null 2>&1 && skills_prompt

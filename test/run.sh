@@ -379,7 +379,7 @@ PN_TMP="$T/outthink/tmp"
 PN_PROVIDER_KIND=mock
 PONY_PROVIDER=mock
 PONY_MODEL=m
-PONY_SYSTEM_PROMPT=sys
+PONY_SYSTEM_PROMPT=small
 PONY_AGENTS=off
 PONY_SKILLS=off
 PONY_COMPACT=off
@@ -749,7 +749,9 @@ PONY_HOME="$T/confhome" $PN_SH "$PN_TEST_SRC/bin/pony" -v > "$T/unit-tmp/cli-v.o
 assert_contains "-v: prints version" "$T/unit-tmp/cli-v.out" "pony $($PN_SH "$PN_TEST_SRC/bin/pony" --version | awk '{print $2}')"
 if grep -q '^  -ab, --api-base <url>' "$T/unit-tmp/cli-help.out" && \
 	grep -q '^  -st, --state <id/index/latest>' "$T/unit-tmp/cli-help.out" && \
-	grep -q '^  -lm, --list-models' "$T/unit-tmp/cli-help.out"; then
+	grep -q '^  -lm, --list-models' "$T/unit-tmp/cli-help.out" && \
+	grep -q '^  -lsp, --list-system-prompts' "$T/unit-tmp/cli-help.out" && \
+	grep -q '^  -sp, --system-prompt <index|small|medium|full>' "$T/unit-tmp/cli-help.out"; then
 	ok "--help: new short aliases documented"
 else
 	ko "--help: new short aliases documented"
@@ -4960,7 +4962,7 @@ PN_TMP="$T/limunit/tmp"
 PN_PROVIDER_KIND=mock
 PONY_PROVIDER=mock
 PONY_MODEL=m
-PONY_SYSTEM_PROMPT=sys
+PONY_SYSTEM_PROMPT=small
 PONY_AGENTS=off
 PONY_SKILLS=off
 PONY_COMPACT=off
@@ -5031,6 +5033,88 @@ assert_contains_fixed "tui: build mode submit starts agent turn" "$T/unit-tmp/su
 assert_contains_fixed "tui: /editor in btw mode uses side question" "$T/unit-tmp/submit-test.out" "cmd:BTW:edited"
 
 # ---------------------------------------------------------------------------
+section "unit+e2e: system prompts registry, switching and state"
+
+mkdir -p "$T/sys/conf/systems" "$T/sys/data/sessions" "$T/sys/proj" "$T/sys/tmp" "$T/sys/mock"
+cat > "$T/sys/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+EOF
+cat > "$T/sys/conf/systems/custom_one.md" <<'EOF'
+CUSTOM SYSTEM PROMPT
+EOF
+cat > "$T/sys/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"SYS-OK"},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+sys_run() {
+	(
+		cd "$T/sys/proj" || exit 1
+		PONY_HOME="$T/sys/conf" PONY_DATA_DIR="$T/sys/data" \
+			PONY_SESSIONS_DIR="$T/sys/data/sessions" TMPDIR="$T/sys/tmp" \
+			$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/sys/mock" "$@"
+	)
+}
+sys_run --list-system-prompts > "$T/sys/list.txt" 2>&1
+assert_contains_fixed "systems: list includes none at index 0" "$T/sys/list.txt" "0 | none | builtin |"
+assert_contains_fixed "systems: list includes small at index 1" "$T/sys/list.txt" "1 | small | builtin |"
+assert_contains_fixed "systems: list includes medium at index 2" "$T/sys/list.txt" "2 | medium | builtin |"
+assert_contains_fixed "systems: list includes full at index 3" "$T/sys/list.txt" "3 | full | builtin |"
+assert_contains_fixed "systems: list includes custom prompt" "$T/sys/list.txt" "4 | custom_one | custom |"
+sys_run -lsp > "$T/sys/list-alias.txt" 2>&1
+assert_contains_fixed "systems: -lsp alias lists prompts" "$T/sys/list-alias.txt" "1 | small | builtin |"
+sys_run -sp 2 -p "select by index" > "$T/sys/out-index.txt" 2>&1
+assert_eq "systems: -sp index exits 0" "0" "$?"
+assert_contains "systems: -sp index answer delivered" "$T/sys/out-index.txt" "SYS-OK"
+_syssess=$(ls -t "$T"/sys/data/sessions/*.output.jsonl 2>/dev/null | head -1)
+_sysstate="${_syssess%.output.jsonl}.state"
+assert_contains_fixed "systems: selected prompt saved in state" "$_sysstate" "export PONY_SYSTEM_PROMPT='medium'"
+_sysid=${_syssess##*/}
+_sysid=${_sysid%.output.jsonl}
+sys_run -s "$_sysid" -sp custom_one -p "select custom" > "$T/sys/out-custom.txt" 2>&1
+assert_eq "systems: -sp custom rejects/accepts selection" "0" "$?"
+assert_contains_fixed "systems: custom prompt saved in state" "$_sysstate" "export PONY_SYSTEM_PROMPT='custom_one'"
+sys_run --state "$_sysid" > "$T/sys/state-show.txt" 2>&1
+assert_contains_fixed "systems: selected prompt survives resume without flag" "$T/sys/state-show.txt" "export PONY_SYSTEM_PROMPT='custom_one'"
+sys_run --system-prompt nope -p "bad" > "$T/sys/bad.txt" 2>&1
+_badsys_rc=$?
+if [ "$_badsys_rc" -eq 2 ] && grep -q 'unknown system prompt: nope' "$T/sys/bad.txt"; then
+	ok "systems: invalid CLI prompt fails with rc 2"
+else
+	ko "systems: invalid CLI prompt fails with rc 2 (rc=$_badsys_rc)"
+fi
+cat > "$T/sys/tui.sh" <<'EOF'
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+. "$PN_TEST_SRC/lib/systems.sh"
+. "$PN_TEST_SRC/lib/llm.sh"
+. "$PN_TEST_SRC/lib/tui.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"; PN_TMP="$T/sys/tmp"; PN_HOME="$PN_TEST_SRC"
+PONY_HOME="$T/sys/conf"; PN_C_DIM=""; PN_C_RESET=""
+export PN_AWK PN_TMP PN_HOME PONY_HOME PN_C_DIM PN_C_RESET
+pn_state_save_session() { :; }
+pn_export_pony_env() { :; }
+systems_list > "$PN_TMP/tui-systems.txt"
+tui_cmd_system "/system medium" > "$PN_TMP/tui-system-out.txt" 2>&1
+printf 'SEL=[%s] RT=%s\n' "$PONY_SYSTEM_PROMPT" "$PN_RT_SYSTEM_SET" >> "$PN_TMP/tui-system-out.txt"
+tui_cmd_system "/system 0" >> "$PN_TMP/tui-system-out.txt" 2>&1
+printf 'NONE=[%s]\n' "$PONY_SYSTEM_PROMPT" >> "$PN_TMP/tui-system-out.txt"
+llm_system_prompt > "$PN_TMP/none-prompt.txt"
+EOF
+T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/sys/tui.sh" > "$T/sys/tui-out.txt" 2>&1
+assert_contains_fixed "systems: /system selects by id" "$T/sys/tmp/tui-system-out.txt" "SEL=[medium] RT=1"
+assert_contains_fixed "systems: /system 0 selects none" "$T/sys/tmp/tui-system-out.txt" "NONE=[none]"
+if grep -q 'Understand, act, verify' "$T/sys/tmp/none-prompt.txt"; then
+	ko "systems: none omits built-in base prompt"
+else
+	ok "systems: none omits built-in base prompt"
+fi
+assert_contains_fixed "systems: /systems includes medium" "$T/sys/tmp/tui-systems.txt" "2 | medium | builtin |"
+
+# ---------------------------------------------------------------------------
 section "unit: prompts match builtin tools"
 
 mkdir -p "$T/prompt-tools"
@@ -5040,17 +5124,18 @@ cat > "$T/prompt-tools/check.sh" <<'EOF'
 . "$PN_TEST_SRC/lib/json.sh"
 . "$PN_TEST_SRC/lib/tools.sh"
 . "$PN_TEST_SRC/lib/mode.sh"
+. "$PN_TEST_SRC/lib/systems.sh"
 . "$PN_TEST_SRC/lib/llm.sh"
 PN_AWK="$PN_TEST_SRC/lib/awk"
 PN_TMP="$T/prompt-tools"
 PN_HOME="$PN_TEST_SRC"
-export PN_AWK PN_TMP PN_HOME
-PONY_SYSTEM_PROMPT=""
-PONY_SYSTEM_PROMPT_FILE="$PN_TEST_SRC/prompts/system.md"
+PONY_HOME="$T/prompt-tools/home"
+export PN_AWK PN_TMP PN_HOME PONY_HOME
+PONY_SYSTEM_PROMPT="small"
 PONY_AGENTS=off
 PONY_SKILLS=off
 PONY_MODE=build
-export PONY_SYSTEM_PROMPT PONY_SYSTEM_PROMPT_FILE PONY_AGENTS PONY_SKILLS PONY_MODE
+export PONY_SYSTEM_PROMPT PONY_AGENTS PONY_SKILLS PONY_MODE
 tools_register_builtins
 tools_finalize >/dev/null 2>&1
 llm_system_prompt > "$PN_TMP/effective-build.txt"
@@ -5059,8 +5144,9 @@ llm_system_prompt > "$PN_TMP/effective-notools-disabled.txt"
 PN_TOOLS_ENABLED=""
 llm_system_prompt > "$PN_TMP/effective-notools.txt"
 PN_TOOLS_ENABLED="read write"
-PONY_SYSTEM_PROMPT="CUSTOM BASE"
-PONY_APPEND_SYSTEM_PROMPT="EXTRA RULE"
+mkdir -p "$T/prompt-tools/home/systems"
+printf 'CUSTOM BASE\n' > "$T/prompt-tools/home/systems/custom.md"
+PONY_SYSTEM_PROMPT="custom"
 llm_system_prompt > "$PN_TMP/effective-custom.txt"
 EOF
 T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/prompt-tools/check.sh" >/dev/null 2>&1
@@ -5098,10 +5184,10 @@ else
 fi
 if ! grep -q '<tools>' "$T/prompt-tools/effective-custom.txt" && \
 	grep -q 'CUSTOM BASE' "$T/prompt-tools/effective-custom.txt" && \
-	grep -q 'EXTRA RULE' "$T/prompt-tools/effective-custom.txt"; then
-	ok "prompts: custom base replaces default sections; append still works"
+	! grep -q 'Understand, act, verify' "$T/prompt-tools/effective-custom.txt"; then
+	ok "prompts: custom system prompt replaces built-in base"
 else
-	ko "prompts: custom/append prompt handling broken"
+	ko "prompts: custom system prompt handling broken"
 fi
 if grep -q 'write.*edit.*patch' "$PN_TEST_SRC/prompts/plan.md" && \
 	grep -q 'No tools are available' "$PN_TEST_SRC/prompts/btw.md"; then

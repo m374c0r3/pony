@@ -29,7 +29,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.65.2"
+PN_VERSION="0.66.0"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -84,7 +84,7 @@ fi
 PN_LIB="$PN_HOME/lib"
 PN_AWK="$PN_LIB/awk"
 
-for _f in util json config registry media tools skills mode llm session compact goal tui agent; do
+for _f in util json systems config registry media tools skills mode llm session compact goal tui agent; do
 	# shellcheck disable=SC1090
 	. "$PN_LIB/$_f.sh"
 done
@@ -103,6 +103,7 @@ lplist-providersflag:PN_LIST_PROVIDERSlist registered providers and exit
 lslist-sessionsflag:PN_LIST_SESSIONSlist sessions started in current directory and exit
 lsalist-sessions-allflag:PN_LIST_SESSIONS_ALLlist all sessions and exit
 lklist-skillsflag:PN_LIST_SKILLSlist discovered skills and exit
+lsplist-system-promptsflag:PN_LIST_SYSTEM_PROMPTSlist available system prompts and exit
 lvlist-variantsflag:PN_LIST_VARIANTSlist variants of the current model and exit
 mdmode<mode>value:PN_CLI_MODEbuild (default, full tools) | plan (read-only planning)
 mmodel<name>value:PN_CLI_MODELmodel name or alias from model_register
@@ -115,6 +116,7 @@ rrm<id>rmdelete a session (id/index/latest) and exit
 sdsend<id> [event_json]sendappend JSONL event to session input file (stdin if omitted or '-')
 ssession<id/index/latest>value:PN_SESSION_ARGresume session (use with -p to continue)
 ststate<id/index/latest>stateprint session runtime state and exit
+spsystem-prompt<index|small|medium|full>value:PN_CLI_SYSTEM_PROMPTselect system prompt by index or id for this run
 ttitle<id> <title>titleset a session title (\"\" = auto title)
 vrvariant<name>value:PN_CLI_VARIANTselect a model variant (or -m MODEL#VARIANT)
 vversionaction:versionprint version and exit
@@ -316,6 +318,8 @@ PN_CLI_DIR=""
 PN_LIST_SKILLS=""
 PN_CLI_VARIANT=""
 PN_LIST_VARIANTS=""
+PN_LIST_SYSTEM_PROMPTS=""
+PN_CLI_SYSTEM_PROMPT=""
 PN_CLI_SANITIZE=""
 PN_CLI_QUIET=""
 PN_CLI_RAW=""
@@ -741,6 +745,11 @@ fi
 
 if [ -n "${PN_LIST_SKILLS:-}" ]; then
 	skills_list
+	exit 0
+fi
+
+if [ -n "${PN_LIST_SYSTEM_PROMPTS:-}" ]; then
+	systems_list
 	exit 0
 fi
 

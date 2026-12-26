@@ -262,6 +262,17 @@ config_apply_cli_selection() {
 	if [ -n "${PN_CLI_VARIANT:-}" ]; then
 		PONY_VARIANT=$PN_CLI_VARIANT
 	fi
+	if [ -n "${PN_CLI_SYSTEM_PROMPT:-}" ]; then
+		if ! systems_target_to_id "$PN_CLI_SYSTEM_PROMPT"; then
+			pn_die "unknown system prompt: $PN_CLI_SYSTEM_PROMPT"
+		fi
+		PONY_SYSTEM_PROMPT=$PN_SYSTEM_ID
+		PN_RT_SYSTEM_SET=1
+	elif ! systems_target_to_id "${PONY_SYSTEM_PROMPT:-$SYSTEM_PROMPTS_DEFAULT}"; then
+		PONY_SYSTEM_PROMPT=$SYSTEM_PROMPTS_DEFAULT
+	else
+		PONY_SYSTEM_PROMPT=$PN_SYSTEM_ID
+	fi
 	[ -n "${PN_CFG_BASE:-}" ] && PONY_API_BASE=$PN_CFG_BASE
 	[ -n "${PN_CFG_KEY:-}" ] && PONY_API_KEY=$PN_CFG_KEY
 	if [ -n "${PONY_VARIANT:-}" ] && ! model_has_variant "${PONY_MODEL:-}" "$PONY_VARIANT"; then

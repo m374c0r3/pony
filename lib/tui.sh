@@ -721,6 +721,27 @@ tui_cmd_state() {
 	pn_state_emit
 }
 
+tui_cmd_system() {
+	_tcsys_line=$1
+	case "$_tcsys_line" in
+		/system\ *) _tcsys_arg=${_tcsys_line#/system } ;;
+		*)          _tcsys_arg="" ;;
+	esac
+	if [ -z "$_tcsys_arg" ]; then
+		llm_system_prompt
+		return 0
+	fi
+	if ! systems_target_to_id "$_tcsys_arg"; then
+		pn_warn "system: unknown prompt: $_tcsys_arg"
+		return 1
+	fi
+	PONY_SYSTEM_PROMPT=$PN_SYSTEM_ID
+	PN_RT_SYSTEM_SET=1
+	pn_export_pony_env
+	pn_state_save_session
+	printf '%ssystem prompt: %s%s\n' "$PN_C_DIM" "$PONY_SYSTEM_PROMPT" "$PN_C_RESET"
+}
+
 tui_cmd_attach() {
 	_tca_line=$1
 	case "$_tca_line" in
@@ -817,7 +838,8 @@ tui_dispatch_line() {
 		/import)              tui_import "" ;;
 		/import\ *)           tui_import "${_tdl_line#/import }" ;;
 		/tools)               tui_cmd_tools ;;
-		/system)              llm_system_prompt ;;
+		/systems)             systems_list ;;
+		/system | /system\ *) tui_cmd_system "$_tdl_line" ;;
 		/state)               tui_cmd_state ;;
 		/session | /session\ *) tui_cmd_session "$_tdl_line" ;;
 		/sessions | /lsa)     session_list all ;;
@@ -1013,7 +1035,8 @@ tui_help() {
     /skill <id|N>     show skill instructions by id or index
     /skills           list available skills
     /state            session state snapshot
-    /system           show system prompt
+    /system [index|id]  show or select system prompt
+    /systems          list available system prompts
     /title [title]    change session title (without argument: show it)
     /tools            list tools
     /variant [name|N|off] select/reset variant

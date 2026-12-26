@@ -5241,6 +5241,12 @@ if ! grep -q '<tools>' "$T/prompt-tools/effective-custom.txt" && \
 else
 	ko "prompts: custom system prompt handling broken"
 fi
+if grep -qF 'Auto-create skills for repeatable multi-step workflows' "$PN_TEST_SRC/prompts/full.md" && \
+	grep -qF 'Hot-reload yourself after editing the active system prompt' "$PN_TEST_SRC/prompts/full.md"; then
+	ok "prompts: full template covers skill auto-creation and hot reload"
+else
+	ko "prompts: full template covers skill auto-creation and hot reload"
+fi
 if grep -q 'write.*edit.*patch' "$PN_TEST_SRC/prompts/plan.md" && \
 	grep -q 'No tools are available' "$PN_TEST_SRC/prompts/btw.md"; then
 	ok "prompts: plan/btw prompts match disabled tools"
@@ -5324,7 +5330,7 @@ PONY_HOME="$T/reload/conf"
 PONY_DATA_DIR="$T/reload/data"
 PONY_SESSIONS_DIR="$T/reload/data/sessions"
 export PN_HOME PN_LIB PN_AWK PN_TMP PONY_HOME PONY_DATA_DIR PONY_SESSIONS_DIR
-for _f in util json config registry tools skills mode llm session compact goal tui agent; do
+for _f in util json systems config registry tools skills mode llm session compact goal tui agent; do
 	. "$PN_LIB/$_f.sh"
 done
 config_load

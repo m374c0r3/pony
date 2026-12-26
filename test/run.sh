@@ -3215,7 +3215,7 @@ data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"NEXT-ANSWER"
 data: [DONE]
 SSE
 printf '%s\n' \
-	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z","title":"recent test"}' \
+	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/res/proj"'","created":"2026-01-01T00:00:00Z","title":"recent test"}' \
 	'{"role":"user","content":"OLDEST-MESSAGE"}' \
 	'{"role":"assistant","content":"SECOND-MESSAGE"}' \
 	'{"role":"user","content":"THIRD-MESSAGE"}' \
@@ -3402,7 +3402,7 @@ PONY_COLOR="never"
 PONY_SKILLS="off"
 EOF
 printf '%s\n' \
-	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"/tmp","created":"2026-01-01T00:00:00Z","title":"follow"}' \
+	'{"type":"meta","version":1,"model":"m","provider":"mock","cwd":"'"$T/follow/proj"'","created":"2026-01-01T00:00:00Z","title":"follow"}' \
 	'{"role":"user","content":"INITIAL-FOLLOW"}' > "$T/follow/data/sessions/555555.output.jsonl"
 (
 	cd "$T/follow/proj" || exit 1
@@ -4511,6 +4511,9 @@ if session_list all | head -n 1 | grep -Fq "| $PN_SESSION_NAME |"; then
 else
 	echo "LISTHAS=no"
 fi
+printf '%s\n' '{"type":"meta","version":1,"cwd":"/tmp","title":"other-dir"}' '{"role":"user","content":"c"}' > "$PONY_SESSIONS_DIR/zzz999.output.jsonl"
+touch -t 203001010000 "$PONY_SESSIONS_DIR/zzz999.output.jsonl"
+[ "$(session_latest)" = "$PN_SESSION_FILE" ] && echo "LATEST_SCOPE=yes" || echo "LATEST_SCOPE=no"
 rm -f "$PN_SESSION_FILE"
 session_ensure_file
 [ -f "$PN_SESSION_FILE" ] && echo "RECREATED=yes" || echo "RECREATED=no"
@@ -4519,6 +4522,7 @@ T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/lazy/test.sh" > "$T/lazy/out.txt" 2
 assert_contains_fixed "resume index: new empty session listed immediately" "$T/lazy/out.txt" "FILES=3 LIST=3"
 assert_contains_fixed "resume index: new empty session is latest" "$T/lazy/out.txt" "LATEST_MATCH=yes"
 assert_contains_fixed "resume index: new empty session first in list" "$T/lazy/out.txt" "LISTHAS=yes"
+assert_contains_fixed "resume index: latest stays scoped to current directory" "$T/lazy/out.txt" "LATEST_SCOPE=yes"
 assert_contains_fixed "resume index: missing session header repaired" "$T/lazy/out.txt" "RECREATED=yes"
 
 section "e2e: session metadata stores model and variant"

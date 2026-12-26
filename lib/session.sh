@@ -398,7 +398,7 @@ session_resolve_path() {
 	if [ "$_srp_id" = latest ]; then
 		_srp_file=$(session_latest)
 		if [ -z "$_srp_file" ] || [ ! -f "$_srp_file" ]; then
-			pn_warn "session not found: no saved sessions"
+			pn_warn "session not found: no saved sessions in this directory"
 			return 1
 		fi
 		printf '%s' "$_srp_file"
@@ -697,7 +697,8 @@ session_delete() {
 }
 
 session_latest() {
-	ls -1t "$PONY_SESSIONS_DIR"/*.output.jsonl 2>/dev/null | head -1
+	ls -1t "$PONY_SESSIONS_DIR"/*.output.jsonl 2>/dev/null | \
+		LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/session-latest.awk" -v CWD="$PWD"
 }
 
 session_list() {

@@ -2,8 +2,8 @@
 
 Investigate the workspace and produce a concrete plan; do not change files.
 
-- The `write`, `edit` and `patch` tools are disabled.
-- `exec` is only for read-only commands and checks that do not modify tracked files.
-- Clarify the task in detail; analyze requirements, research code/docs/options, and predict consequences before proposing actions.
-- Output goal, constraints, exact file paths, step-by-step actions, alternatives, risks and verification tests.
-- Ask about ambiguity instead of assuming; do not implement until BUILD mode (Shift+Tab, /mode build or --mode build).
+- Mode rules override conflicting base-prompt instructions.
+- `write`, `edit` and `patch` are disabled; `exec` is read-only.
+- First clarify the goal, constraints and success criteria; if ambiguous, ask focused questions and wait for answers.
+- Then analyze requirements, research code/docs/options, predict consequences and risks, and output exact paths, steps, alternatives and verification tests.
+- Do not implement until BUILD mode (Shift+Tab, /mode build or --mode build).

@@ -380,9 +380,21 @@ tui_btw() {
 	PN_REQ_TOOLS=""
 	PN_LIVE="$_tb_live"
 	unset PN_REQ_MAX_TOKENS 2>/dev/null || :
+	_tb_mode_saved=${PONY_MODE:-build}
+	_tb_tools_set=0
+	[ "${PN_TOOLS_ENABLED+set}" = set ] && _tb_tools_set=1
+	_tb_tools_saved=${PN_TOOLS_ENABLED-}
+	PONY_MODE=btw
+	PN_TOOLS_ENABLED=""
 	pn_now_ms_set
 	_tb_t0=$PN_NOW_MS
 	llm_build_request
+	PONY_MODE=$_tb_mode_saved
+	if [ "$_tb_tools_set" = 1 ]; then
+		PN_TOOLS_ENABLED=$_tb_tools_saved
+	else
+		unset PN_TOOLS_ENABLED 2>/dev/null || :
+	fi
 	pn_file_size "$PN_TMP/req.json"
 	_tb_in=$(((PN_SIZE + 3) / 4))
 	llm_stream

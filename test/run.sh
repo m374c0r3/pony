@@ -2938,6 +2938,30 @@ _bbefore=$(sha256sum "$_bsess" 2>/dev/null)
 btw_run -s latest -b "what is this?" > "$T/btw/out.txt" 2>&1
 assert_eq "btw: exit 0" "0" "$?"
 assert_contains "btw: answer streamed" "$T/btw/out.txt" "SIDE-ANSWER"
+# -b must use the same btw prompt/tool scope even when session mode is build
+mkdir -p "$T/btwprompt/conf" "$T/btwprompt/data/sessions" "$T/btwprompt/mock" "$T/btwprompt/proj" "$T/btwprompt/tmp"
+cat > "$T/btwprompt/conf/pony.conf" <<'EOF'
+PONY_PROVIDER="mock"
+PONY_MODEL="m"
+PONY_COLOR="never"
+PONY_SKILLS="off"
+EOF
+cp "$T/btw/mock/001.sse" "$T/btwprompt/mock/001.sse"
+(
+	cd "$T/btwprompt/proj" || exit 1
+	PONY_HOME="$T/btwprompt/conf" PONY_DATA_DIR="$T/btwprompt/data" \
+		PONY_SESSIONS_DIR="$T/btwprompt/data/sessions" TMPDIR="$T/btwprompt/tmp" \
+		PONY_KEEP_TMP=1 PONY_SYSTEM_PROMPT=full \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/btwprompt/mock" -b "btw prompt" > "$T/btwprompt/out.txt" 2>&1
+)
+_btwreq=$(ls -t "$T"/btwprompt/tmp/pony.*/req.json 2>/dev/null | head -1)
+if { grep -qF 'Manage external harnesses' "$_btwreq" 2>/dev/null && \
+	grep -qF 'Current mode: BTW' "$_btwreq" 2>/dev/null && \
+	! grep -qF '"name":"read"' "$_btwreq" 2>/dev/null; }; then
+	ok "btw: -b includes btw override with selected base and no tools"
+else
+	ko "btw: -b includes btw override with selected base and no tools"
+fi
 assert_contains_fixed "btw: note shown as [bwt]" "$T/btw/out.txt" "[bwt]"
 assert_eq "btw: no blank line before [bwt]" "[bwt]" "$(head -n 1 "$T/btw/out.txt")"
 if grep -qF 'answer is not saved to the session' "$T/btw/out.txt"; then
@@ -5298,6 +5322,12 @@ mkdir -p "$T/prompt-tools/home/systems"
 printf 'CUSTOM BASE\n' > "$T/prompt-tools/home/systems/custom.md"
 PONY_SYSTEM_PROMPT="custom"
 llm_system_prompt > "$PN_TMP/effective-custom.txt"
+PONY_SYSTEM_PROMPT="full"
+PONY_MODE=plan
+llm_system_prompt > "$PN_TMP/mode-plan.txt"
+PONY_MODE=btw
+llm_system_prompt > "$PN_TMP/mode-btw.txt"
+PONY_MODE=build
 EOF
 T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/prompt-tools/check.sh" >/dev/null 2>&1
 _missing_tools=""
@@ -5354,10 +5384,24 @@ if grep -qF 'Manage external harnesses' "$PN_TEST_SRC/prompts/medium.md" && \
 else
 	ko "prompts: medium matches full without skill/extension auto-creation"
 fi
+if grep -qF 'Manage external harnesses' "$T/prompt-tools/mode-plan.txt" && \
+	grep -qF 'Current mode: PLAN' "$T/prompt-tools/mode-plan.txt" && \
+	grep -qF 'Mode rules override conflicting base-prompt instructions' "$T/prompt-tools/mode-plan.txt"; then
+	ok "prompts: plan mode keeps selected base with override rules"
+else
+	ko "prompts: plan mode keeps selected base with override rules"
+fi
+if grep -qF 'Manage external harnesses' "$T/prompt-tools/mode-btw.txt" && \
+	grep -qF 'Current mode: BTW' "$T/prompt-tools/mode-btw.txt"; then
+	ok "prompts: btw mode keeps selected base with btw override"
+else
+	ko "prompts: btw mode keeps selected base with btw override"
+fi
 if grep -q 'write.*edit.*patch' "$PN_TEST_SRC/prompts/plan.md" && \
-	grep -q 'Clarify the task in detail' "$PN_TEST_SRC/prompts/plan.md" && \
+	grep -q 'First clarify the goal' "$PN_TEST_SRC/prompts/plan.md" && \
 	grep -q 'research code/docs/options' "$PN_TEST_SRC/prompts/plan.md" && \
 	grep -q 'predict consequences' "$PN_TEST_SRC/prompts/plan.md" && \
+	grep -q 'Mode rules override conflicting base-prompt instructions' "$PN_TEST_SRC/prompts/plan.md" && \
 	grep -q 'No tools are available' "$PN_TEST_SRC/prompts/btw.md"; then
 	ok "prompts: plan/btw prompts match disabled tools"
 else

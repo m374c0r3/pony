@@ -65,7 +65,7 @@ bundle_create() (
 
 	_b_tar_file="$_b_tmp/payload.tar"
 	set -- -cf "$_b_tar_file" -C "$PN_HOME"
-	for _b_name in bin lib prompts config extensions; do
+	for _b_name in bin lib prompts; do
 		[ -e "$PN_HOME/$_b_name" ] && set -- "$@" "$_b_name"
 	done
 	if [ -d "$PONY_HOME" ]; then

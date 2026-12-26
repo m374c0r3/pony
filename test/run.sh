@@ -6175,8 +6175,8 @@ assert_contains_fixed "bundle: first run activates inner pony" "$T/bundle/run1.o
 if grep -qF "$T/bundle/target" "$T/bundle/run1.err" && \
 	grep -qF "bin/pony" "$T/bundle/run1.err" && \
 	grep -qF "secrets/s.env" "$T/bundle/run1.err" && \
-	grep -qF "config/pony.conf" "$T/bundle/run1.err" && \
-	grep -qF "extensions/example.sh" "$T/bundle/run1.err"; then
+	grep -qF "lib/bundle.sh" "$T/bundle/run1.err" && \
+	grep -qF "prompts/full.md" "$T/bundle/run1.err"; then
 	ok "bundle: first run extracts verbosely with target paths"
 else
 	ko "bundle: first run extracts verbosely with target paths"
@@ -6185,9 +6185,7 @@ if [ -f "$T/bundle/target/pony.conf" ] && [ -f "$T/bundle/target/providers.conf"
 	[ -f "$T/bundle/target/models.conf" ] && [ -f "$T/bundle/target/AGENTS.md" ] && \
 	[ -f "$T/bundle/target/secrets/s.env" ] && [ -f "$T/bundle/target/skills/keep.md" ] && \
 	[ -f "$T/bundle/target/extensions/custom.sh" ] && \
-	[ -f "$T/bundle/target/extensions/example.sh" ] && \
 	[ -f "$T/bundle/target/systems/custom.md" ] && \
-	[ -f "$T/bundle/target/config/pony.conf" ] && \
 	[ -x "$T/bundle/target/bin/pony" ] && \
 	[ -f "$T/bundle/target/lib/util.sh" ] && \
 	[ -f "$T/bundle/target/prompts/full.md" ]; then
@@ -6197,10 +6195,11 @@ else
 fi
 if [ ! -e "$T/bundle/target/sessions" ] && [ ! -e "$T/bundle/target/history" ] && \
 	[ ! -e "$T/bundle/target/bg" ] && [ ! -e "$T/bundle/target/exports" ] && \
-	[ ! -e "$T/bundle/target/cache" ]; then
-	ok "bundle: excludes sessions, history, bg, exports and cache"
+	[ ! -e "$T/bundle/target/cache" ] && [ ! -e "$T/bundle/target/config" ] && \
+	[ ! -e "$T/bundle/target/extensions/example.sh" ]; then
+	ok "bundle: excludes sessions/history/bg/exports/cache and example config/extension"
 else
-	ko "bundle: excludes sessions, history, bg, exports and cache"
+	ko "bundle: excludes sessions/history/bg/exports/cache and example config/extension"
 fi
 if [ "$(stat -c %a "$T/bundle/target/secrets/s.env" 2>/dev/null)" = "600" ] && \
 	[ -f "$T/bundle/target/.bundle-id" ] && \

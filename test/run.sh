@@ -582,6 +582,7 @@ assert_contains_fixed "/state: runtime steps emitted" "$T/unit-tmp/state.out" "P
 assert_contains_fixed "/state: runtime tool calls emitted" "$T/unit-tmp/state.out" "PN_TOOL_CALLS_TOTAL='2'"
 assert_contains_fixed "/state: state header emitted" "$T/unit-tmp/state.out" "# pony session state v1"
 assert_contains_fixed "help: separate keys paragraph" "$T/unit-tmp/help.out" "keys"
+assert_contains_fixed "help: Ctrl-V preview uses literal env names" "$T/unit-tmp/help.out" 'Ctrl-V            preview last message in $PONY_PREVIEW/$VISUAL/$EDITOR'
 awk '
 	/keys/ { k = NR }
 	/commands/ { c = NR }

@@ -1110,7 +1110,7 @@ tui_help() {
     Ctrl-R            reload the session from disk (/refresh)
     Ctrl-T            cycle variant (next in the list)
     Ctrl-U/Ctrl-K/Ctrl-W  kill before cursor / after cursor / word
-    Ctrl-V            preview last message in $PONY_PREVIEW/$VISUAL/$EDITOR
+    Ctrl-V            preview last message in \$PONY_PREVIEW/\$VISUAL/\$EDITOR
     Home/End, Ctrl-A  beginning/end of line
     Left/Right        move the cursor in the input line
     Shift+Tab         switch mode build / plan / btw (draft is preserved)

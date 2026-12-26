@@ -1,13 +1,13 @@
 # 🦄 pony
 
-**A tiny, portable general-purpose agent harness written in pure POSIX sh + AWK.**
+**A full-featured, modular, ultra-fast, ultra-portable general-purpose agent harness written in pure POSIX sh + AWK — about 100 KB as a self-extracting bundle.**
 
-`pony` is a complete terminal agent in under 1 MB: an agent loop,
+`pony` is a complete terminal agent in under 1 MB of source: an agent loop,
 streaming OpenAI-compatible and Anthropic APIs, native tool calling, JSONL
 sessions, a UTF-8-aware line-oriented TUI, build/plan/btw modes, context
 compaction, `/goal`, background jobs, secrets, session search, and extensible
-configuration written as ordinary shell. No Node, Python, jq, or build step at
-runtime.
+configuration written as ordinary shell. It is suitable for embedding in
+initramfs and swarm deployments. No Node, Python, jq, or build step at runtime.
 
 [![License: GPLv3 ∧ FAIWL](https://img.shields.io/badge/license-GPLv3%20%E2%88%A7%20FAIWL-blue)](https://github.com/m374c0r3/faiwl)
 [![Runtime: POSIX sh + AWK](https://img.shields.io/badge/runtime-POSIX%20sh%20%2B%20AWK-brightgreen)](#requirements)
@@ -17,21 +17,25 @@ runtime.
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.68.14, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.68.15, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.68.14 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.68.15 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
 | CLI startup median | **2.4 ms** | 126.1 ms | 47.2 ms |
 | CLI startup RSS | **0.7 MB** | 100.9 MB | 85.9 MB |
+| Harness footprint (approx.) | **~100 KB** | ~160 MB | ~1.1 GB |
 | One-shot turn median | **62.1 ms** | 191.9 ms | 603.7 ms |
 | One-shot turn RSS | **21.4 MB** | 115.4 MB | 398.6 MB |
 | HTTP requests / turn | 1 | 1 | 1 |
 | Request bytes | 8225 | 5477 | 20497 |
 
 Pony is ~53× faster to start than pi and ~20× faster than opencode, with
-~3.1× and ~9.7× faster mock turns respectively. Latency excludes real model
-time; pi runs offline without session/skills/context/MCP, opencode runs
-standalone with `--title bench`, and pony runs `--no-session-output -q`.
+~3.1× and ~9.7× faster mock turns respectively. Footprint is approximate:
+pony's **~100 KB** is its self-extracting bundle with 5–10 model connectors;
+pi (~160 MB) and opencode (~1.1 GB) are local installed package sizes. Latency
+excludes real model time; pi runs offline without session/skills/context/MCP,
+opencode runs standalone with `--title bench`, and pony runs
+`--no-session-output -q`.
 
 ```text
 🦄 build [high] > refactor the parser and run the tests
@@ -46,8 +50,11 @@ standalone with `--title bench`, and pony runs `--no-session-output -q`.
 - **Pure POSIX runtime** — `dash`, `busybox ash`, `bash`, `ksh`, `mawk`,
   `gawk`, `busybox awk`, plus `curl` or `wget`. No other runtime
   dependencies.
-- **Small and fast** — ~13.8k lines of sh/AWK in under 1 MB; measured CLI
-  startup ~2.4 ms and a one-shot mock turn ~62 ms / 21 MB RSS.
+- **Full-featured, modular, ultra-fast, ultra-portable** — a complete ~13.8k
+  line sh/AWK harness in under 1 MB of source and a **~100 KB** self-extracting
+  bundle with 5–10 model connectors; measured CLI startup ~2.4 ms and a
+  one-shot mock turn ~62 ms / 21 MB RSS. Suitable for embedding in initramfs
+  and swarm deployments.
 - **Unified-memory friendly** — the harness stays tiny (under 1 MB on disk,
   a few MB at idle, ~21 MB RSS for an active turn), leaving more unified
   memory available for local models on laptops such as Apple Silicon, AMD
@@ -91,9 +98,10 @@ standalone with `--title bench`, and pony runs `--no-session-output -q`.
   Node/native runtime; pony uses ~21 MB RSS during an active turn, leaving
   more memory for the model itself on Apple Silicon, AMD Ryzen AI, Snapdragon
   X, and similar machines.
-- **Edge, rescue, and minimal Linux** — Raspberry Pi, Alpine, initramfs,
-  BusyBox rescue shells, routers, and tiny containers where only POSIX
-  `sh`/`awk` and `curl`/`wget` exist. Run with `busybox sh ./bin/pony`; no
+- **Edge, rescue, minimal Linux and initramfs** — Raspberry Pi, Alpine,
+  initramfs/rescue images, BusyBox shells, routers, and tiny containers where
+  only POSIX `sh`/`awk` and `curl`/`wget` exist. The ~100 KB bundle can be
+  embedded directly in initramfs and run with `busybox sh ./bin/pony`; no
   package manager, Node, Python, or build step is required.
 - **Homelab and sysadmin assistant** — local-LLM workflows beyond coding:
   inspect services and logs, summarize documents, query HTTP APIs, manage
@@ -104,7 +112,8 @@ standalone with `--title bench`, and pony runs `--no-session-output -q`.
   keep sessions/API responses on disk, and use the mock provider for offline
   development and reproducible tests. No telemetry or hosted runtime is
   involved.
-- **Multi-session and multi-agent workflows** — send messages between pony
+- **Multi-session, swarm and multi-agent workflows** — run isolated swarm
+  instances with separate `PONY_HOME` paths, send messages between pony
   sessions with `message`, share `PONY_*` globals, search/read past sessions,
   and compose delayed or repeating actions with background `exec sleep` plus
   self-messages. `/goal` adds reviewer-driven autonomous rounds, while
@@ -173,7 +182,8 @@ With runtime, provider connectors and model definitions for 5–10 configured
 models, the resulting bundle is about **100 KB**; secrets, skills and other
 assets increase the size accordingly. It is ultra-compact and portable: one
 self-contained POSIX sh script, only `tar` and `gzip` (or BusyBox applets) at
-extraction time, and no Node/Python/jq runtime.
+extraction time, and no Node/Python/jq runtime. This makes it suitable for
+initramfs embedding and swarm deployments with per-instance `PONY_HOME` paths.
 
 Bundles make configuration easy to prepare and distribute: configure one
 `$PONY_HOME` locally, build a bundle, copy the single file to another machine,
@@ -348,18 +358,65 @@ polls input events immediately.
 
 ## TUI and CLI
 
-`pony` enters the interactive TUI; `pony --help` lists every option. Common
-keys and commands:
+`pony` enters the interactive TUI; `pony --help` prints the current compact
+option list.
 
 ```text
-Shift+Tab   switch build / plan / btw      Ctrl-T   cycle variant
-Ctrl-C      interrupt / cancel input       Ctrl-R   refresh session
-Ctrl-E      edit input in $PONY_EDITOR/$VISUAL/$EDITOR  Ctrl-D   exit on empty line
-Ctrl-V      preview last message in $PONY_PREVIEW, else $VISUAL/$EDITOR
-/help /models /variants /provider /mode /limit /compact /goal /state
-/system /systems /ls /lsa /sessions /new /clear /rm /export /import /ps
-/vars /revert /send /session /editor /refresh /quit
-!cmd        run shell command              !!cmd    insert output into input
+TUI keys:
+  Shift+Tab            switch build / plan / btw (draft preserved)
+  Ctrl-C               interrupt / cancel input
+  Ctrl-D               exit on empty line
+  Ctrl-E               edit input in $PONY_EDITOR/$VISUAL/$EDITOR
+  Ctrl-R               reload session from disk (/refresh)
+  Ctrl-T               cycle variant
+  Ctrl-U/Ctrl-K/Ctrl-W kill before cursor / after cursor / word
+  Ctrl-V               preview last message in $PONY_PREVIEW/$VISUAL/$EDITOR
+  Backspace/Delete     delete character left/right
+  Home/End, Ctrl-A     beginning/end of line
+  Left/Right           move cursor
+  Up/Down              command history (multiline: move between lines)
+
+TUI commands:
+  /attach <file>        queue media attachment for next prompt
+  /clear                clear history (session stays)
+  /compact              compact history into a summary
+  /editor [text]        edit text in $PONY_EDITOR/$VISUAL/$EDITOR and send
+  /exit, /quit          exit
+  /export [file]        export session to JSON
+  /goal <objective>     autonomous rounds until reviewer says done
+  /goal [pause|resume|clear|N]  manage/show goal status
+  /help                 show help
+  /import <file>        import session from JSON/JSONL
+  /limit [field] [N|off] show/set limits
+  /ls                   sessions in current directory
+  /lsa                  all sessions (alias /sessions)
+  /mode [build|plan|btw] show/switch mode
+  /model [name|N|name#var] show/switch model or model#variant
+  /models               list models
+  /new                  new session
+  /provider [name]      show/switch provider
+  /providers            list providers
+  /ps                   list pony process and subprocesses
+  /refresh              reload session from disk
+  /reload               reload configs and plugins (runtime selections preserved)
+  /rename [title]       rename session (auto title without argument)
+  /revert [N]           remove last N messages (default 1)
+  /rm <id|index|latest> delete a session
+  /send <session> <event_json> append JSONL event to session input
+  /session [id|N|latest] switch to a session
+  /sessions             all sessions (alias /lsa)
+  /skill <id|N>         show skill instructions by id or index
+  /skills               list available skills
+  /state                session state snapshot
+  /system [index|id]    show/select system prompt
+  /systems              list available system prompts
+  /title [title]        show/change session title
+  /tools                list tools
+  /variant [name|N|off] select/reset variant
+  /variants             list current model variants
+  /vars [NAME]          list PONY_* runtime variables
+  !cmd                  run shell command
+  !!cmd                 run command and insert output into input
 ```
 
 Non-interactive essentials:
@@ -379,6 +436,66 @@ pony --list-system-prompts       list built-in/custom system prompts
 pony --system-prompt <index|id>  select system prompt for this run
 pony --bundle [file]             create self-extracting bundle (default ./pony)
 pony -ls / -lsa                  list current-directory / all sessions
+```
+
+All CLI flags from `pony --help`:
+
+```text
+  -ab, --api-base <url>            override provider API base URL (e.g. http://127.0.0.1:8080/v1)
+  -a, --attach <file>              attach a file (repeatable; type auto-detected)
+  -b, --btw <question>             side question using session context, not saved
+  -c, --conf <file>                extra config file, sourced after the main configs
+  -f, --follow [id]                follow a session and print new messages
+  -g, --goal <objective>           run /goal: autonomous rounds until reviewer says done
+  -gmr, --goal-max-rounds <n>      max /goal rounds for this run (positive integer)
+  -h, --help                       this help
+  -k, --key <key>                  API key (or PONY_API_KEY / OPENAI_API_KEY / ...)
+  -lm, --list-models               list registered models and exit
+  -lp, --list-providers            list registered providers and exit
+  -ls, --list-sessions             list sessions started in current directory and exit
+  -lsa, --list-sessions-all        list all sessions and exit
+  -lk, --list-skills               list discovered skills and exit
+  -lsp, --list-system-prompts      list available system prompts and exit
+  -lv, --list-variants             list variants of the current model and exit
+  -md, --mode <mode>               build (default, full tools) | plan (read-only) | btw
+                                   (side question)
+  -m, --model <name>               model name or alias from model_register
+  -ni, --no-session-input          run without input file and polling
+  -no, --no-session-output         run without output file; session in memory only
+  -p, --prompt <text|->            one-shot prompt; use '-' to read stdin
+  -pr, --provider <name>           openai | anthropic | mock | provider_register profile
+  -q, --quiet                      only final assistant output (no stream/tools/notes/color)
+  -r, --rm <id>                    delete a session (id/index/latest) and exit
+  -sd, --send <id> [event_json]    append JSONL event to session input file
+                                   (stdin if omitted or '-')
+  -s, --session <id/index/latest>  resume session (use with -p to continue)
+  -st, --state <id/index/latest>   print session runtime state and exit
+  -sp, --system-prompt <...>       select system prompt by index or id for this run: index|id
+                                   (none|small|medium|full|custom)
+  -t, --title <id> <title>         set a session title ("" = auto title)
+  -vr, --variant <name>            select a model variant (or -m MODEL#VARIANT)
+  -v, --version                    print version and exit
+  --bundle [file]                  create self-extracting executable bundle (default ./pony)
+  --clean                          remove runtime files in $PONY_HOME
+                                   (sessions, bg, exports, cache, history), then exit
+  --directory <dir>                directory stored as meta.cwd by --import (default: cwd)
+  --exec <cmd>                     run a shell command and exit (no session created)
+  --export [id]                    export session as JSON to stdout (default: latest)
+  --import <file>                  import exported JSON or JSONL session (new session)
+  --init                           create the $PONY_HOME layout (~/.pony), then exit
+  --install, --link                create a symlink to pony in a writable PATH directory, then exit
+  --max-iter, --limit <n>          max tool-loop iterations per turn (0/off = unlimited)
+  --max-tokens-in <n>              max input tokens per request (0/off = unlimited)
+  --max-tokens-out <n>             max generated output tokens per request (0/off = unlimited)
+  --max-tool-calls <n>             max tool calls per turn (0/off = unlimited)
+  --max-total-iter <n>             max total iterations per session (0/off = unlimited)
+  --max-total-tokens-in <n>        max total input tokens per session (0/off = unlimited)
+  --max-total-tokens-out <n>       max total output tokens per session (0/off = unlimited)
+  --max-total-tool-calls <n>       max total tool calls per session (0/off = unlimited)
+  --mock-dir <dir>                 mock provider: scripted SSE turns (001.sse, 002.sse...)
+  --purge                          remove $PONY_HOME completely (pre-init state), then exit
+  --raw                            print raw provider response stream verbatim (non-interactive)
+  --sanitize                       with --export: redact title and cwd
 ```
 
 See **System prompts** above for presets, custom prompts and state persistence.
@@ -444,7 +561,7 @@ internal awk runs use `LC_ALL=C` with byte-safe UTF-8 handling.
 ```text
 bin/pony            CLI entry point, state dir, traps, mode dispatch
 lib/                shell modules: config, systems, registry, tools, llm, session,
-                    compact, goal, tui, agent, skills, media, util, json
+                    compact, goal, tui, agent, skills, media, bundle, util, json
 lib/awk/            JSON/SSE/request builders, parsers, patches, UTF-8 helpers
 prompts/            none/small/medium/full system presets, plan, btw, goal, goal-judge, compact prompts
 config/pony.conf    annotated configuration template

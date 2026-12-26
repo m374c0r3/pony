@@ -5340,10 +5340,11 @@ else
 	ko "prompts: custom system prompt handling broken"
 fi
 if grep -qF 'Auto-create skills for repeatable multi-step workflows' "$PN_TEST_SRC/prompts/full.md" && \
+	grep -qF 'Auto-create extensions when a reusable tool' "$PN_TEST_SRC/prompts/full.md" && \
 	grep -qF 'Hot-reload yourself after editing the active system prompt' "$PN_TEST_SRC/prompts/full.md"; then
-	ok "prompts: full template covers skill auto-creation and hot reload"
+	ok "prompts: full template covers skill/extension auto-creation and hot reload"
 else
-	ko "prompts: full template covers skill auto-creation and hot reload"
+	ko "prompts: full template covers skill/extension auto-creation and hot reload"
 fi
 if grep -q 'write.*edit.*patch' "$PN_TEST_SRC/prompts/plan.md" && \
 	grep -q 'No tools are available' "$PN_TEST_SRC/prompts/btw.md"; then

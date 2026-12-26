@@ -436,6 +436,17 @@ session_resolve_path() {
 	return 1
 }
 
+session_state_by_id() {
+	_ssb_id=$1
+	_ssb_file=$(session_resolve_path "$_ssb_id") || return 1
+	_ssb_state="${_ssb_file%.output.jsonl}.state"
+	if [ ! -f "$_ssb_state" ]; then
+		pn_warn "state not found for session: $_ssb_id"
+		return 1
+	fi
+	cat "$_ssb_state"
+}
+
 session_resume() {
 	_rs_id=$1
 	if ! _rs_file=$(session_resolve_path "$_rs_id"); then

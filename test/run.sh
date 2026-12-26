@@ -3517,7 +3517,9 @@ printf '0\n' > "$T/del/data/bg/bg_keep/rc"
 : > "$T/del/data/sessions/bbb222.input.jsonl"
 : > "$T/del/data/sessions/bbb222.output.jsonl.meta.abc123"
 : > "$T/del/data/sessions/bbb222.input.jsonl.tmp"
-: > "$T/del/data/sessions/bbb222.state"
+printf "PN_SESSION_NAME='bbb222'\nPN_TOTAL_ITER='3'\n" > "$T/del/data/sessions/bbb222.state"
+printf "PN_SESSION_NAME='aaa111'\nPN_TOTAL_ITER='1'\n" > "$T/del/data/sessions/aaa111.state"
+printf "PN_SESSION_NAME='ccc333'\nPN_TOTAL_ITER='9'\n" > "$T/del/data/sessions/ccc333.state"
 : > "$T/del/data/sessions/bbb222.input.jsonl.state"
 : > "$T/del/data/exports/bbb222.json"
 TZ=UTC touch -t 202601010000 "$T/del/data/sessions/aaa111.output.jsonl"
@@ -3531,6 +3533,24 @@ del_run() {
 			$PN_SH "$PN_TEST_SRC/bin/pony" "$@"
 	)
 }
+del_run --state aaa111 > "$T/del/state-id.txt" 2>&1
+_ssrc_rc=$?
+assert_eq "--state id: exit 0" "0" "$_ssrc_rc"
+assert_contains_fixed "--state id: prints session state" "$T/del/state-id.txt" "PN_SESSION_NAME='aaa111'"
+if [ "$(del_run --state 2 2>/dev/null)" = "$(cat "$T/del/data/sessions/bbb222.state")" ]; then
+	ok "--state index: prints selected session state"
+else
+	ko "--state index: prints selected session state"
+fi
+del_run --state latest > "$T/del/state-latest.txt" 2>&1
+assert_contains_fixed "--state latest: prints newest state" "$T/del/state-latest.txt" "PN_SESSION_NAME='ccc333'"
+del_run --state nope > "$T/del/state-missing.txt" 2>&1
+_state_rc=$?
+if [ "$_state_rc" -ne 0 ] && grep -q 'session not found: nope' "$T/del/state-missing.txt"; then
+	ok "--state: missing session fails cleanly"
+else
+	ko "--state: missing session fails cleanly"
+fi
 del_run --rm bbb222 > "$T/del/out1.txt" 2>&1
 assert_eq "delete: exit 0" "0" "$?"
 assert_contains_fixed "delete: reports deleted session" "$T/del/out1.txt" "deleted session: bbb222"
@@ -3616,7 +3636,7 @@ for _opt in -m --model --provider --api-base -k --key -s --session \
 	-c --conf --mock-dir --max-iter --limit --max-tool-calls --max-tokens-in --max-tokens-out \
 	--max-total-iter --max-total-tool-calls --max-total-tokens-in --max-total-tokens-out \
 	--mode --goal -g --goal-max-rounds -b --btw \
-	--directory --rm --import --variant \
+	--directory --rm --state --import --variant \
 	-e --exec --send -a --attach; do
 	_out=$(PONY_HOME="$T/confhome" $PN_SH "$_cli_bin" "$_opt" 2>&1)
 	_rc=$?

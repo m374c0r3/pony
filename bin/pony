@@ -29,7 +29,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.64.5"
+PN_VERSION="0.64.6"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -142,6 +142,7 @@ options:
   --send <id> [event_json]
                                     append JSONL event to session input file (stdin if omitted or '-')
   -s, --session <id/index/latest>   resume session (use with -p to continue)
+  --state <id/index/latest>         print session runtime state and exit
   --title <id> <title>
                                     set a session title ("" = auto title)
   --variant <name>                  select a model variant (or -m MODEL#VARIANT)
@@ -215,6 +216,8 @@ PN_SEND_STDIN=""
 PN_FOLLOW_SET=""
 PN_RM_SET=""
 PN_RM_ARG=""
+PN_STATE_SET=""
+PN_STATE_ARG=""
 PN_PURGE=""
 PN_CLEAN=""
 PN_INSTALL=""
@@ -292,6 +295,12 @@ while [ $# -gt 0 ]; do
 		_need_arg "$_case" "$#"
 		PN_RM_SET=1
 		PN_RM_ARG=$1
+		shift
+		;;
+	--state)
+		_need_arg "$_case" "$#"
+		PN_STATE_SET=1
+		PN_STATE_ARG=$1
 		shift
 		;;
 	-g | --goal)     _need_arg "$_case" "$#"; PN_GOAL_ARG=$1; shift ;;
@@ -645,6 +654,11 @@ fi
 if [ -n "${PN_RM_SET:-}" ]; then
 	_del_name=$(session_delete "$PN_RM_ARG") || exit 1
 	printf 'deleted session: %s\n' "$_del_name"
+	exit 0
+fi
+
+if [ -n "${PN_STATE_SET:-}" ]; then
+	session_state_by_id "$PN_STATE_ARG" || exit 1
 	exit 0
 fi
 

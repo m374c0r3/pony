@@ -11,15 +11,15 @@ runtime.
 
 [![License: GPLv3 ∧ FAIWL](https://img.shields.io/badge/license-GPLv3%20%E2%88%A7%20FAIWL-blue)](https://github.com/m374c0r3/faiwl)
 [![Runtime: POSIX sh + AWK](https://img.shields.io/badge/runtime-POSIX%20sh%20%2B%20AWK-brightgreen)](#requirements)
-[![Tests: 1006](https://img.shields.io/badge/tests-1006%20passing-brightgreen)](#tests)
+[![Tests: 1011](https://img.shields.io/badge/tests-1011%20passing-brightgreen)](#tests)
 
 ## Benchmark
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.68.13, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.68.14, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.68.13 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.68.14 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
 | CLI startup median | **2.4 ms** | 126.1 ms | 47.2 ms |
 | CLI startup RSS | **0.7 MB** | 100.9 MB | 85.9 MB |
@@ -71,8 +71,15 @@ standalone with `--title bench`, and pony runs `--no-session-output -q`.
   limits, `AGENTS.md`/`AGENT.md` hierarchy injection, and switchable
   built-in/custom system prompts.
 - **Portable bundles** — `--bundle` packages the runtime and current
-  `$PONY_HOME` configuration, secrets, skills, extensions and systems into a
-  single self-extracting gzip/tar script with a lock-file id.
+  `$PONY_HOME` configuration, secrets, skills, extensions and systems into one
+  self-extracting gzip/tar script with a lock-file id; with connectors and
+  model definitions for 5–10 models the bundle is about **100 KB**. Bundles are
+  ultra-compact and portable, easy to prepare and distribute, and support
+  multiple independent instances via separate `PONY_HOME` paths.
+- **Meta-harness and self-modification** — `pony` can orchestrate other
+  harnesses (`pi`, `claude`, `codex`, `opencode`, `dsh`, `omp`, `bb`) through
+  `exec`, background jobs and sessions, and can modify its own prompts, config,
+  skills and extensions and hot-reload them without restarting.
 - **Safe automation** — background jobs with deferred results, process-tree
   cancellation, scoped secrets with output scrubbing, atomic file/meta writes,
   and configurable byte/time/result caps.
@@ -162,6 +169,25 @@ The output is one executable POSIX shell script containing a minified stub and
 a gzip-compressed tar payload. The payload includes the runtime (`bin/`, `lib/`,
 `prompts/`) plus, when present, `$PONY_HOME`'s `pony.conf`, `providers.conf`,
 `models.conf`, `AGENTS.md`, `secrets/`, `skills/`, `extensions/`, and `systems/`.
+With runtime, provider connectors and model definitions for 5–10 configured
+models, the resulting bundle is about **100 KB**; secrets, skills and other
+assets increase the size accordingly. It is ultra-compact and portable: one
+self-contained POSIX sh script, only `tar` and `gzip` (or BusyBox applets) at
+extraction time, and no Node/Python/jq runtime.
+
+Bundles make configuration easy to prepare and distribute: configure one
+`$PONY_HOME` locally, build a bundle, copy the single file to another machine,
+and run it to materialize the configured runtime and data. Running
+`$PONY_HOME/bin/pony --bundle` inside an extracted bundle re-packages that same
+runtime and `$PONY_HOME` payload after edits. A changed bundle id triggers
+re-extraction on the target, overwriting/updating files from the new bundle.
+
+`PONY_HOME` also provides isolated instances: set different paths
+(`PONY_HOME=/srv/pony-a`, `PONY_HOME=/srv/pony-b`) to keep independent configs,
+session logs, secrets, skills, extensions, systems, state, and extracted
+bundles without interference. Passing `PONY_HOME` at launch selects where a
+bundle is extracted; subsequent runs and re-bundling use that instance path.
+
 Session logs, history, background jobs, exports, cache, and repository example
 configs/extensions are not included. Bundles contain secrets compressed but not
 encrypted; the output file is created with mode `700`.
@@ -171,9 +197,6 @@ the payload directly into it with verbose tar paths on stderr, and writes the
 bundle id to `$PONY_HOME/.bundle-id`. Subsequent runs with the same id execute
 `$PONY_HOME/bin/pony` directly without extraction. If the id differs (for example
 after rebuilding the bundle), extraction runs again and overwrites/adds files.
-Passing `PONY_HOME` at launch selects a different extraction target. Running
-`$PONY_HOME/bin/pony --bundle` inside an extracted bundle re-packages the same
-runtime and `$PONY_HOME` payload.
 
 ## Quick start
 
@@ -279,6 +302,16 @@ call order. `pony` runs inline so runtime switches persist.
 Switch with **Shift+Tab** (draft preserved), `/mode [build|plan|btw]`,
 `--mode build|plan|btw`, or `PONY_MODE`. Use `-b`/`--btw` for a one-off btw
 question. Tab inserts two spaces.
+
+## Meta-harness and self-modification
+
+`pony` can manage other agent harnesses — `pi`, `claude`, `codex`, `opencode`,
+`dsh`, `omp`, `bb` — through `exec` and background jobs, choosing models and
+variants by task and monitoring or redirecting their execution. It can also
+modify its own system prompts, `$PONY_HOME/systems/*.md`, config, extensions and
+skills, then reload them in place with the `pony` tool `action:"reload"` or
+`/reload` in the TUI without restarting the session. The `full` system prompt
+mode enables its meta-harness guidance.
 
 ## Sessions
 
@@ -398,7 +431,7 @@ bash test/run.sh
 busybox sh test/run.sh
 ```
 
-The hermetic suite currently has **1006 checks** (same result on all three
+The hermetic suite currently has **1011 checks** (same result on all three
 shells) covering JSON/SSE parsing, UTF-8 including Cyrillic and emoji,
 read/write/edit/patch/exec flows, hooks/extensions, sessions, resume/follow,
 variants and model parameters, system prompts, plan/btw mode prompts, AGENTS.md,

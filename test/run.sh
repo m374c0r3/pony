@@ -5346,6 +5346,14 @@ if grep -qF 'Auto-create skills for repeatable multi-step workflows' "$PN_TEST_S
 else
 	ko "prompts: full template covers skill/extension auto-creation and hot reload"
 fi
+if grep -qF 'Manage external harnesses' "$PN_TEST_SRC/prompts/medium.md" && \
+	grep -qF 'For swarms' "$PN_TEST_SRC/prompts/medium.md" && \
+	! grep -qF 'Auto-create skills for repeatable' "$PN_TEST_SRC/prompts/medium.md" && \
+	! grep -qF 'Auto-create extensions when a reusable' "$PN_TEST_SRC/prompts/medium.md"; then
+	ok "prompts: medium matches full without skill/extension auto-creation"
+else
+	ko "prompts: medium matches full without skill/extension auto-creation"
+fi
 if grep -q 'write.*edit.*patch' "$PN_TEST_SRC/prompts/plan.md" && \
 	grep -q 'No tools are available' "$PN_TEST_SRC/prompts/btw.md"; then
 	ok "prompts: plan/btw prompts match disabled tools"

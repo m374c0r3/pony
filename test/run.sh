@@ -5355,6 +5355,9 @@ else
 	ko "prompts: medium matches full without skill/extension auto-creation"
 fi
 if grep -q 'write.*edit.*patch' "$PN_TEST_SRC/prompts/plan.md" && \
+	grep -q 'Clarify the task in detail' "$PN_TEST_SRC/prompts/plan.md" && \
+	grep -q 'research code/docs/options' "$PN_TEST_SRC/prompts/plan.md" && \
+	grep -q 'predict consequences' "$PN_TEST_SRC/prompts/plan.md" && \
 	grep -q 'No tools are available' "$PN_TEST_SRC/prompts/btw.md"; then
 	ok "prompts: plan/btw prompts match disabled tools"
 else

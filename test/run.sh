@@ -6325,6 +6325,32 @@ assert_eq "bundle: extracted runtime executes commands" "0" "$?"
 assert_contains_fixed "bundle: extracted runtime uses target PONY_HOME" \
 	"$T/bundle/exec.out" "EXTRACTED_HOME=$T/bundle/target"
 
+(
+	cd "$T/bundle/target" || exit 1
+	PONY_HOME="$T/bundle/target" PONY_DATA_DIR="$T/bundle/target" \
+		PONY_SESSIONS_DIR="$T/bundle/target/sessions" TMPDIR="$T/bundle/tmp" \
+		$PN_SH "$T/bundle/target/bin/pony" --bundle "$T/bundle/repacked" \
+		> "$T/bundle/repack.out" 2> "$T/bundle/repack.err"
+)
+assert_eq "bundle: repack from extracted runtime exits 0" "0" "$?"
+PONY_HOME="$T/bundle/target3" TMPDIR="$T/bundle/tmp" \
+	$PN_SH "$T/bundle/repacked" --version > "$T/bundle/repack-run.out" 2> "$T/bundle/repack-run.err"
+assert_eq "bundle: repacked archive extracts and runs" "0" "$?"
+if [ -f "$T/bundle/target3/extensions/custom.sh" ] && \
+	[ -f "$T/bundle/target3/skills/new.md" ] && \
+	[ -f "$T/bundle/target3/secrets/s.env" ] && \
+	[ -f "$T/bundle/target3/systems/custom.md" ] && \
+	[ -f "$T/bundle/target3/AGENTS.md" ] && \
+	[ -x "$T/bundle/target3/bin/pony" ] && \
+	[ -f "$T/bundle/target3/lib/bundle.sh" ] && \
+	[ -f "$T/bundle/target3/prompts/full.md" ] && \
+	[ ! -e "$T/bundle/target3/config" ] && \
+	[ ! -e "$T/bundle/target3/extensions/example.sh" ]; then
+	ok "bundle: repack preserves PONY_HOME payload and runtime"
+else
+	ko "bundle: repack preserves PONY_HOME payload and runtime"
+fi
+
 # ---------------------------------------------------------------------------
 section "e2e: --install/--link creates a no-sudo PATH symlink"
 mkdir -p "$T/link/home/.local/bin" "$T/link/bin" "$T/link/proj"

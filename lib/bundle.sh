@@ -56,11 +56,6 @@ bundle_create() (
 		exit 1
 	fi
 
-	_b_phome_abs=$PONY_HOME
-	if [ -d "$PONY_HOME" ]; then
-		_b_phome_abs=$(cd "$PONY_HOME" 2>/dev/null && pwd) || _b_phome_abs=$PONY_HOME
-	fi
-
 	_b_tar_file="$_b_tmp/payload.tar"
 	set -- -cf "$_b_tar_file" -C "$PN_HOME"
 	for _b_name in bin lib prompts; do
@@ -70,9 +65,6 @@ bundle_create() (
 		_b_user_added=0
 		for _b_name in pony.conf providers.conf models.conf AGENTS.md secrets skills extensions systems; do
 			[ -e "$PONY_HOME/$_b_name" ] || continue
-			if [ "$_b_name" = extensions ] && [ "$_b_phome_abs" = "$PN_HOME" ]; then
-				continue
-			fi
 			if [ "$_b_user_added" = 0 ]; then
 				set -- "$@" -C "$PONY_HOME"
 				_b_user_added=1

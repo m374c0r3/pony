@@ -17,9 +17,9 @@ runtime.
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.68.11, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.68.12, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.68.11 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.68.12 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
 | CLI startup median | **2.4 ms** | 126.1 ms | 47.2 ms |
 | CLI startup RSS | **0.7 MB** | 100.9 MB | 85.9 MB |
@@ -171,7 +171,9 @@ the payload directly into it with verbose tar paths on stderr, and writes the
 bundle id to `$PONY_HOME/.bundle-id`. Subsequent runs with the same id execute
 `$PONY_HOME/bin/pony` directly without extraction. If the id differs (for example
 after rebuilding the bundle), extraction runs again and overwrites/adds files.
-Passing `PONY_HOME` at launch selects a different extraction target.
+Passing `PONY_HOME` at launch selects a different extraction target. Running
+`$PONY_HOME/bin/pony --bundle` inside an extracted bundle re-packages the same
+runtime and `$PONY_HOME` payload.
 
 ## Quick start
 

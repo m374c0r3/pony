@@ -814,8 +814,10 @@ session_export() {
 		return 1
 	fi
 	if [ -z "$_es_out" ]; then
+		_es_state="${PN_SESSION_FILE%.output.jsonl}.state"
 		LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/session-export.awk" \
 			-v NAME="$PN_SESSION_NAME" -v SANITIZE="${PONY_SANITIZE:-0}" \
+			-v STATE_FILE="$_es_state" \
 			"$PN_SESSION_FILE"
 		return $?
 	fi
@@ -823,10 +825,12 @@ session_export() {
 		pn_warn "export: cannot write $_es_out"
 		return 1
 	}
+	_es_state="${PN_SESSION_FILE%.output.jsonl}.state"
 	(
 		umask 077
 		LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/session-export.awk" \
 			-v NAME="$PN_SESSION_NAME" -v SANITIZE="${PONY_SANITIZE:-0}" \
+			-v STATE_FILE="$_es_state" \
 			"$PN_SESSION_FILE" > "$_es_tmp" &&
 			mv "$_es_tmp" "$_es_out"
 	) 2>/dev/null || {
@@ -845,9 +849,14 @@ session_import() {
 		return 1
 	fi
 	session_init
+	session_alloc_name
+	_si_name=$PN_SESSION_NAME
 	_si_norm="$PN_TMP/import.jsonl"
+	_si_imp_state="$PN_TMP/import.state"
+	rm -f "$_si_imp_state" 2>/dev/null || :
 	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/session-import.awk" \
 		-v INFILE="$_si_file" -v NEWCWD="$_si_cwd" \
+		-v NEWNAME="$_si_name" -v OUT_STATE="$_si_imp_state" \
 		> "$_si_norm" 2> "$PN_TMP/import.err"
 	_si_rc=$?
 	if [ "$_si_rc" -ne 0 ] || [ ! -s "$_si_norm" ]; then
@@ -857,12 +866,16 @@ session_import() {
 	fi
 	_si_meta=$(head -n 1 "$_si_norm")
 	_si_src_cwd=$(printf '%s' "$_si_meta" | json_get cwd)
-	session_alloc_name
-	_si_name=$PN_SESSION_NAME
 	( umask 077 && cp "$_si_norm" "$PONY_SESSIONS_DIR/$_si_name.output.jsonl" ) 2>/dev/null || {
 		pn_warn "import: cannot write session: $_si_name"
 		return 1
 	}
+	if [ -s "$_si_imp_state" ]; then
+		( umask 077 && cp "$_si_imp_state" "$PONY_SESSIONS_DIR/$_si_name.state" ) 2>/dev/null || {
+			pn_warn "import: cannot write state: $_si_name"
+			return 1
+		}
+	fi
 	PN_IMPORTED_NAME=$_si_name
 	PN_IMPORTED_FILE="$PONY_SESSIONS_DIR/$_si_name.output.jsonl"
 	return 0

@@ -2568,9 +2568,18 @@ ft_run --export "$_ftname" > "$T/ft/export.json" 2> "$T/ft/export.err"
 assert_eq "ft: export exit 0" "0" "$?"
 assert_contains_fixed "ft: export is a pony-session object" "$T/ft/export.json" '"type":"pony-session"'
 assert_contains_fixed "ft: export contains messages" "$T/ft/export.json" '"role":"assistant","content":"FT-ANSWER"'
+assert_contains_fixed "ft: export includes state snapshot" "$T/ft/export.json" '"state":"# pony session state v1\n'
+assert_contains_fixed "ft: export state carries counters" "$T/ft/export.json" "PN_MSG_COUNT='2'"
+ft_run --title "$_ftname" "Sanitize Me" > /dev/null 2>&1
 ft_run --sanitize --export "$_ftname" > "$T/ft/export-s.json" 2>&1
 assert_contains_fixed "ft: sanitized export redacts title" "$T/ft/export-s.json" '"title":"[redacted]"'
 assert_contains_fixed "ft: sanitized export redacts cwd" "$T/ft/export-s.json" '"cwd":"[redacted]"'
+if grep -qF 'Sanitize Me' "$T/ft/export-s.json"; then
+	ko "ft: sanitized export redacts title in state"
+else
+	ok "ft: sanitized export redacts title in state"
+fi
+ft_run --title "$_ftname" "" > /dev/null 2>&1
 
 ft_run --import "$T/ft/export.json" --directory "$T/ft/imported-dir" > "$T/ft/import.out" 2>&1
 assert_eq "ft: import exit 0" "0" "$?"
@@ -2588,6 +2597,15 @@ if [ -n "$_impn" ] && [ -f "$T/ft/data/sessions/$_impn.output.jsonl" ]; then
 	esac
 	_msgs=$(grep -c '"role"' "$T/ft/data/sessions/$_impn.output.jsonl")
 	assert_eq "ft: imported session keeps messages" "2" "$_msgs"
+	_impstate="$T/ft/data/sessions/$_impn.state"
+	if [ -f "$_impstate" ] && grep -qF '# pony session state v1' "$_impstate" && \
+		grep -qF "PN_MSG_COUNT='2'" "$_impstate" && \
+		grep -qF "PN_SESSION_NAME='$_impn'" "$_impstate" && \
+		grep -qF "PONY_SESSION='$_impn'" "$_impstate"; then
+		ok "ft: import restores state file with new session id"
+	else
+		ko "ft: import restores state file with new session id"
+	fi
 	ft_run --list-sessions > "$T/ft/list-imp.txt" 2>&1
 	assert_contains "ft: imported session preview" "$T/ft/list-imp.txt" "original prompt"
 else
@@ -2600,6 +2618,12 @@ printf '%s\n' \
 	'{"role":"user","content":"jsonl-import-body"}' > "$T/ft/raw.jsonl"
 ft_run --import "$T/ft/raw.jsonl" > "$T/ft/import2.out" 2>&1
 assert_contains "ft: JSONL import accepted" "$T/ft/import2.out" "imported session:"
+_imp2n=$(sed -n 's/^imported session: //p' "$T/ft/import2.out" | head -1)
+if [ -n "$_imp2n" ] && [ ! -e "$T/ft/data/sessions/$_imp2n.state" ]; then
+	ok "ft: JSONL import without state creates no state file"
+else
+	ko "ft: JSONL import without state creates no state file"
+fi
 ft_run --list-sessions > "$T/ft/list-jsonl.txt" 2>&1
 assert_contains "ft: JSONL imported preview" "$T/ft/list-jsonl.txt" "jsonl-import-ti"
 

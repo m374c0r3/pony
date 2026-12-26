@@ -11,25 +11,25 @@ runtime.
 
 [![License: GPLv3 ∧ FAIWL](https://img.shields.io/badge/license-GPLv3%20%E2%88%A7%20FAIWL-blue)](https://github.com/m374c0r3/faiwl)
 [![Runtime: POSIX sh + AWK](https://img.shields.io/badge/runtime-POSIX%20sh%20%2B%20AWK-brightgreen)](#requirements)
-[![Tests: 970](https://img.shields.io/badge/tests-970%20passing-brightgreen)](#tests)
+[![Tests: 979](https://img.shields.io/badge/tests-979%20passing-brightgreen)](#tests)
 
 ## Benchmark
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.68.2, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.68.3, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.68.2 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.68.3 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
-| CLI startup median | **2.8 ms** | 128.7 ms | 52.5 ms |
-| CLI startup RSS | **1.4 MB** | 101.6 MB | 91.4 MB |
-| One-shot turn median | **61.9 ms** | 192.3 ms | 606.2 ms |
-| One-shot turn RSS | **21.6 MB** | 116.7 MB | 413.4 MB |
+| CLI startup median | **2.4 ms** | 126.1 ms | 47.2 ms |
+| CLI startup RSS | **0.7 MB** | 100.9 MB | 85.9 MB |
+| One-shot turn median | **62.1 ms** | 191.9 ms | 603.7 ms |
+| One-shot turn RSS | **21.4 MB** | 115.4 MB | 398.6 MB |
 | HTTP requests / turn | 1 | 1 | 1 |
-| Request bytes | 8021 | 5477 | 20497 |
+| Request bytes | 8225 | 5477 | 20497 |
 
-Pony is ~46× faster to start than pi and ~19× faster than opencode, with
-~3.1× and ~9.8× faster mock turns respectively. Latency excludes real model
+Pony is ~53× faster to start than pi and ~20× faster than opencode, with
+~3.1× and ~9.7× faster mock turns respectively. Latency excludes real model
 time; pi runs offline without session/skills/context/MCP, opencode runs
 standalone with `--title bench`, and pony runs `--no-session-output -q`.
 
@@ -44,9 +44,10 @@ standalone with `--title bench`, and pony runs `--no-session-output -q`.
 ## Highlights
 
 - **Pure POSIX runtime** — `dash`, `busybox ash`, `bash`, `ksh`, `mawk`,
-  `gawk`, `busybox awk`, plus `curl` or `wget`. No runtime dependencies.
-- **Small and fast** — ~12.7k lines of sh/AWK in under 1 MB; measured CLI
-  startup ~2.8 ms and a one-shot mock turn ~62 ms / 22 MB RSS.
+  `gawk`, `busybox awk`, plus `curl` or `wget`. No other runtime
+  dependencies.
+- **Small and fast** — ~14k lines of sh/AWK in under 1 MB; measured CLI
+  startup ~2.4 ms and a one-shot mock turn ~62 ms / 21 MB RSS.
 - **Unified-memory friendly** — the harness stays tiny (under 1 MB on disk,
   a few MB at idle, ~21 MB RSS for an active turn), leaving more unified
   memory available for local models on laptops such as Apple Silicon, AMD
@@ -59,13 +60,16 @@ standalone with `--title bench`, and pony runs `--no-session-output -q`.
   sessions, secrets, inter-session messages, shared `PONY_*` globals, and
   runtime control through a `pony` tool.
 - **Sessions** — 6-character ids, JSONL persistence, titles, resume, global
-  and per-directory lists, export/import, search/read, and pid tracking.
-- **TUI** — mascot prompt, history, model/variant switching, slash commands,
-  external editor, session refresh/follow, background-result wake-up.
-- **Modes** — `build`, read-only `plan`, and side-question `btw` without
-  saving the answer.
+  and per-directory lists, export/import, search/read, and state PID tracking.
+- **TUI** — mascot prompt, history, model/variant/system-prompt switching,
+  slash commands, external editor, Ctrl-V markdown preview, session
+  refresh/follow, background-result wake-up.
+- **Modes** — `build`, read-only `plan` (clarifies goals and asks questions
+  before planning), and side-question `btw` without saving the answer; mode
+  rules override conflicting base-prompt instructions.
 - **Context management** — automatic/manual compaction, registered context
-  limits, `AGENTS.md`/`AGENT.md` hierarchy injection, and replaceable prompts.
+  limits, `AGENTS.md`/`AGENT.md` hierarchy injection, and switchable
+  built-in/custom system prompts.
 - **Safe automation** — background jobs with deferred results, process-tree
   cancellation, scoped secrets with output scrubbing, atomic file/meta writes,
   and configurable byte/time/result caps.
@@ -166,8 +170,8 @@ pony -s latest -b "what changed?"
 ## Configuration
 
 Configuration is shell code. Load order (later wins): built-in defaults →
-`~/.pony/pony.conf` → project `.pony/pony.conf` → `-c FILE` → extensions →
-`PONY_*` environment → CLI options.
+`~/.pony/pony.conf` → project `.pony/pony.conf` (or `.pony.conf`) → `-c FILE` →
+extensions → `PONY_*` environment → CLI options.
 
 ```sh
 # ~/.pony/pony.conf
@@ -204,6 +208,17 @@ Select with `--variant NAME`, `-m 'MODEL#VARIANT'`, `PONY_VARIANT`,
 `/variant` in the TUI, or Ctrl-T to cycle. Explicit CLI options override
 restored session metadata.
 
+### System prompts
+
+Built-in presets live in `prompts/`: `none` (0), `small` (1, default),
+`medium` (2), `full` (3). Custom prompts live in `$PONY_HOME/systems/<id>.md`
+(id = filename without `.md`); a custom prompt with a built-in id overrides that
+built-in. List them with `--list-system-prompts` (`-lsp`) or `/systems`; select
+with `--system-prompt` (`-sp`), `/system <index|id>`, or `PONY_SYSTEM_PROMPT`.
+The active id is saved in `<id>.state` as `PONY_SYSTEM_PROMPT`. `plan`/`btw` keep
+the selected base prompt and append the mode prompt after it as overriding rules;
+`-b`/`--btw` always uses the btw context.
+
 ## Tools
 
 - **Files:** `read` (text or media), `write`, `edit`, `patch`, `ls`, `grep`,
@@ -226,12 +241,16 @@ call order. `pony` runs inline so runtime switches persist.
 ## Modes
 
 - **build** (default) — all tools enabled.
-- **plan** — read-only planning; `write`, `edit`, and `patch` disabled.
-- **btw** — side questions using the current session context; no tools and
-  the answer is not persisted.
+- **plan** — read-only planning; `write`, `edit`, and `patch` disabled. It first
+  clarifies goals, constraints, and success criteria, asks focused questions
+  when ambiguous, then researches options, predicts consequences, and overrides
+  conflicting base-prompt rules.
+- **btw** — side questions using the current session context; no tools and the
+  answer is not persisted.
 
 Switch with **Shift+Tab** (draft preserved), `/mode [build|plan|btw]`,
-`--mode`, or `PONY_MODE`. Tab inserts two spaces.
+`--mode build|plan|btw`, or `PONY_MODE`. Use `-b`/`--btw` for a one-off btw
+question. Tab inserts two spaces.
 
 ## Sessions
 
@@ -272,7 +291,7 @@ keys and commands:
 ```text
 Shift+Tab   switch build / plan / btw      Ctrl-T   cycle variant
 Ctrl-C      interrupt / cancel input       Ctrl-R   refresh session
-Ctrl-E      edit input in $VISUAL/$EDITOR  Ctrl-D   exit on empty line
+Ctrl-E      edit input in $PONY_EDITOR/$VISUAL/$EDITOR  Ctrl-D   exit on empty line
 Ctrl-V      preview last message in $PONY_PREVIEW, else $VISUAL/$EDITOR
 /help /models /variants /provider /mode /limit /compact /goal /state
 /system /systems /ls /lsa /sessions /new /clear /rm /export /import /ps
@@ -298,9 +317,7 @@ pony --system-prompt <index|id>  select system prompt for this run
 pony -ls / -lsa                  list current-directory / all sessions
 ```
 
-Built-in system prompts live in `prompts/`: `none` (0), `small` (1, default),
-`medium` (2), `full` (3); custom prompts live in `$PONY_HOME/systems/<id>.md`.
-The selection is stored in `<id>.state` (`PONY_SYSTEM_PROMPT`).
+See **System prompts** above for presets, custom prompts and state persistence.
 
 ## Automation and safety
 
@@ -334,7 +351,8 @@ The selection is stored in `<id>.state` (`PONY_SYSTEM_PROMPT`).
   `hook_init`, `hook_tool_pre`, `hook_tool_post`, `hook_model_request`,
   `hook_model_response`, `hook_model_error`, `hook_stream_phase`,
   `hook_stream_end`, `hook_session`, `hook_background`, `hook_shutdown`.
-  Signatures and core APIs are documented in `config/pony.conf`.
+  Hooks are trusted synchronous shell functions; signatures and core APIs are
+  documented in `config/pony.conf` and `extensions/example.sh`.
 - **Skills** — progressive-disclosure `SKILL.md` packages with bounded
   `references/`, `assets/`, and `scripts/` access.
 
@@ -346,13 +364,13 @@ bash test/run.sh
 busybox sh test/run.sh
 ```
 
-The hermetic suite currently has **970 checks** (same result on all three
+The hermetic suite currently has **979 checks** (same result on all three
 shells) covering JSON/SSE parsing, UTF-8 including Cyrillic and emoji,
 read/write/edit/patch/exec flows, hooks/extensions, sessions, resume/follow,
-variants and model parameters, AGENTS.md, compaction, streaming labels,
-background jobs, secrets, limits, skills, TUI line editor, Web tools, and
-busybox portability. All internal awk runs use `LC_ALL=C` with byte-safe UTF-8
-handling.
+variants and model parameters, system prompts, plan/btw mode prompts, AGENTS.md,
+compaction, streaming labels, background jobs, secrets, limits, skills, TUI line
+editor, Ctrl-V preview, model retries, Web tools, and busybox portability. All
+internal awk runs use `LC_ALL=C` with byte-safe UTF-8 handling.
 
 ## Architecture
 
@@ -361,7 +379,7 @@ bin/pony            CLI entry point, state dir, traps, mode dispatch
 lib/                shell modules: config, systems, registry, tools, llm, session,
                     compact, goal, tui, agent, skills, media, util, json
 lib/awk/            JSON/SSE/request builders, parsers, patches, UTF-8 helpers
-prompts/            system, plan, btw, goal, goal-judge, compact prompts
+prompts/            none/small/medium/full system presets, plan, btw, goal, goal-judge, compact prompts
 config/pony.conf    annotated configuration template
 extensions/         example extension
 test/run.sh         hermetic test suite

@@ -362,7 +362,7 @@ BEGIN {
 			readesc()
 		} else if (c == "\t") {               # Tab: insert two spaces
 			insert("  ")
-		} else if (c == "\005") {             # Ctrl-E: edit in $EDITOR
+		} else if (c == "\005") {             # Ctrl-E: edit in configured editor
 			clear_area()
 			printf "%s", buf
 			exit 12

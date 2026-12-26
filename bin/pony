@@ -29,7 +29,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.68.2"
+PN_VERSION="0.68.3"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -105,7 +105,7 @@ lsalist-sessions-allflag:PN_LIST_SESSIONS_ALLlist all sessions and exit
 lklist-skillsflag:PN_LIST_SKILLSlist discovered skills and exit
 lsplist-system-promptsflag:PN_LIST_SYSTEM_PROMPTSlist available system prompts and exit
 lvlist-variantsflag:PN_LIST_VARIANTSlist variants of the current model and exit
-mdmode<mode>value:PN_CLI_MODEbuild (default, full tools) | plan (read-only planning)
+mdmode<mode>value:PN_CLI_MODEbuild (default, full tools) | plan (read-only) | btw (side question)
 mmodel<name>value:PN_CLI_MODELmodel name or alias from model_register
 nino-session-inputflag:PN_NO_SESSION_INPUTrun without input file and polling
 nono-session-outputflag:PN_NO_SESSION_OUTPUTrun without output file; session in memory only
@@ -116,7 +116,7 @@ rrm<id>rmdelete a session (id/index/latest) and exit
 sdsend<id> [event_json]sendappend JSONL event to session input file (stdin if omitted or '-')
 ssession<id/index/latest>value:PN_SESSION_ARGresume session (use with -p to continue)
 ststate<id/index/latest>stateprint session runtime state and exit
-spsystem-prompt<...>value:PN_CLI_SYSTEM_PROMPTselect system prompt by index or id for this run: index|none|small|medium|full
+spsystem-prompt<...>value:PN_CLI_SYSTEM_PROMPTselect system prompt by index or id for this run: index|id (none|small|medium|full|custom)
 ttitle<id> <title>titleset a session title (\"\" = auto title)
 vrvariant<name>value:PN_CLI_VARIANTselect a model variant (or -m MODEL#VARIANT)
 vversionaction:versionprint version and exit

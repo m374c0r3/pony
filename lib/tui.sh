@@ -1066,7 +1066,7 @@ tui_help() {
     /attach <file>    queue a media attachment for the next prompt (type auto)
     /clear            clear history (session stays)
     /compact          compact history into a summary (manual)
-    /editor [text]    edit text in \$VISUAL/\$EDITOR and send it
+    /editor [text]    edit text in \$PONY_EDITOR/\$VISUAL/\$EDITOR and send it
     /exit, /quit      exit
     /export [file]    export the session to a JSON file
     /goal <objective> autonomous work until the goal is reached (reviewer check)
@@ -1106,7 +1106,7 @@ tui_help() {
     Backspace/Delete  delete character left/right
     Ctrl-C            interrupt the agent stream/turn / cancel the input line
     Ctrl-D            exit (on an empty line)
-    Ctrl-E            edit current input in \$VISUAL/\$EDITOR
+    Ctrl-E            edit current input in \$PONY_EDITOR/\$VISUAL/\$EDITOR
     Ctrl-R            reload the session from disk (/refresh)
     Ctrl-T            cycle variant (next in the list)
     Ctrl-U/Ctrl-K/Ctrl-W  kill before cursor / after cursor / word

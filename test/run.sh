@@ -671,16 +671,77 @@ awk '
 PONY_HOME="$T/confhome" $PN_SH "$PN_TEST_SRC/bin/pony" --help > "$T/unit-tmp/cli-help.out" 2>&1
 grep -qF 'pony -s latest -p' "$T/unit-tmp/cli-help.out" && grep -qF 'pony -s latest -b' "$T/unit-tmp/cli-help.out" && \
 	ok "--help: -s with -p and -b examples shown" || ko "--help: -s with -p and -b examples shown"
+if grep -q '^options with short aliases:$' "$T/unit-tmp/cli-help.out" && \
+	grep -q '^options without short aliases:$' "$T/unit-tmp/cli-help.out"; then
+	ok "--help: short and long-only option sections present"
+else
+	ko "--help: short and long-only option sections present"
+fi
 awk '
-	/^options:/ { sec = 1; next }
-	/^$/ { if (sec) exit }
-	sec && /^ {2,6}-/ {
+	/^options with short aliases:/ { sec = 1; next }
+	/^options without short aliases:/ { sec = 2; next }
+	/^examples:/ { sec = 0 }
+	sec == 1 && /^ {2,}/ {
 		s = $0
 		sub(/^ +/, "", s)
 		if (match(s, /--[a-z0-9-]+/))
 			print substr(s, RSTART + 2, RLENGTH - 2)
 	}
-' "$T/unit-tmp/cli-help.out" | LC_ALL=C sort -c -f && ok "--help: options sorted alphabetically" || ko "--help: options sorted alphabetically"
+' "$T/unit-tmp/cli-help.out" | LC_ALL=C sort -c -f && \
+awk '
+	/^options without short aliases:/ { sec = 1; next }
+	/^examples:/ { sec = 0 }
+	sec == 1 && /^ {2,}/ {
+		s = $0
+		sub(/^ +/, "", s)
+		if (match(s, /--[a-z0-9-]+/))
+			print substr(s, RSTART + 2, RLENGTH - 2)
+	}
+' "$T/unit-tmp/cli-help.out" | LC_ALL=C sort -c -f && \
+	ok "--help: both option sections sorted alphabetically" || \
+	ko "--help: both option sections sorted alphabetically"
+awk '
+	/^options with short aliases:/ { on = 1; next }
+	/^options without short aliases:/ { on = 1; next }
+	/^examples:/ { on = 0 }
+	on && /^ {2,}/ {
+		s = $0
+		sub(/^ +/, "", s)
+		if (!match(s, /  +/)) { bad = 1; next }
+		col = RSTART + RLENGTH
+		if (!seen) { want = col; seen = 1 }
+		else if (col != want) bad = 1
+	}
+	END { exit !(seen && !bad) }
+' "$T/unit-tmp/cli-help.out" && ok "--help: option descriptions aligned" || ko "--help: option descriptions aligned"
+awk '
+	/^options with short aliases:/ { sec = 1; next }
+	/^options without short aliases:/ { sec = 2; next }
+	/^examples:/ { sec = 0 }
+	sec == 1 && /^ {2,}/ && $0 !~ /^  -[a-z]+, --/ { bad = 1 }
+	sec == 2 && /^ {2,}/ && $0 !~ /^  --/ { bad = 1 }
+	END { exit bad }
+' "$T/unit-tmp/cli-help.out" && ok "--help: short aliases only in first section" || ko "--help: short aliases only in first section"
+if grep -qF 'remove runtime files in $PONY_HOME' "$T/unit-tmp/cli-help.out" && \
+	grep -qF 'remove $PONY_HOME completely' "$T/unit-tmp/cli-help.out"; then
+	ok "--help: PONY_HOME rendered literally in clean/purge"
+else
+	ko "--help: PONY_HOME rendered literally in clean/purge"
+fi
+if grep -qE '^  (-e,|-l,|-la,|-n,|--ls |--list-all-sessions )' "$T/unit-tmp/cli-help.out"; then
+	ko "--help: removed short aliases absent"
+else
+	ok "--help: removed short aliases absent"
+fi
+PONY_HOME="$T/confhome" $PN_SH "$PN_TEST_SRC/bin/pony" -v > "$T/unit-tmp/cli-v.out" 2>&1
+assert_contains "-v: prints version" "$T/unit-tmp/cli-v.out" "pony $($PN_SH "$PN_TEST_SRC/bin/pony" --version | awk '{print $2}')"
+if grep -q '^  -ab, --api-base <url>' "$T/unit-tmp/cli-help.out" && \
+	grep -q '^  -st, --state <id/index/latest>' "$T/unit-tmp/cli-help.out" && \
+	grep -q '^  -lm, --list-models' "$T/unit-tmp/cli-help.out"; then
+	ok "--help: new short aliases documented"
+else
+	ko "--help: new short aliases documented"
+fi
 assert_eq "history: dedupes consecutive + caps to max" "$(printf 'world\nagain')" "$(cat "$T/unit-tmp/tui-hist")"
 
 cat > "$T/unit-tmp/idx-test.sh" <<EOF
@@ -1692,6 +1753,20 @@ assert_contains "list-models: provider" "$T/lm.txt" "| p_openai |"
 ) > "$T/lp.txt" 2>&1
 assert_contains "list-providers: profile listed" "$T/lp.txt" "p_openai"
 assert_contains "list-providers: base url" "$T/lp.txt" "example.invalid"
+(
+	cd "$T/proj" || exit 1
+	PONY_HOME="$T/confhome" PONY_DATA_DIR="$T/data" \
+		PONY_SESSIONS_DIR="$T/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -lm
+) > "$T/lm-alias.txt" 2>&1
+assert_contains "-lm: lists models" "$T/lm-alias.txt" "m_alias"
+(
+	cd "$T/proj" || exit 1
+	PONY_HOME="$T/confhome" PONY_DATA_DIR="$T/data" \
+		PONY_SESSIONS_DIR="$T/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -lp
+) > "$T/lp-alias.txt" 2>&1
+assert_contains "-lp: lists providers" "$T/lp-alias.txt" "p_openai"
 
 printf 'AGENTS-MARKER-42: be brief\n' > "$T/proj/AGENTS.md"
 mkdir -p "$T/ktmp"
@@ -2951,7 +3026,7 @@ _before_ns=$(sha256sum "$T/res/data/sessions/123456.output.jsonl" | awk '{print 
 	cd "$T/res/proj" || exit 1
 	PONY_HOME="$T/res/conf" PONY_DATA_DIR="$T/res/data" \
 		PONY_SESSIONS_DIR="$T/res/data/sessions" \
-		$PN_SH "$PN_TEST_SRC/bin/pony" -n -s 123456 \
+		$PN_SH "$PN_TEST_SRC/bin/pony" -no -s 123456 \
 		--mock-dir "$T/res/mock" -p "ephemeral resume" \
 		> "$T/nosession/out-s.txt" 2>&1
 )
@@ -3256,18 +3331,18 @@ assert_contains_fixed "list-sessions-all: includes sessions from other dirs" \
 	HOME="$T/slist/fakehome" PONY_HOME="$T/slist/conf" \
 		PONY_DATA_DIR="$T/slist/data" \
 		PONY_SESSIONS_DIR="$T/slist/data/sessions" \
-		$PN_SH "$PN_TEST_SRC/bin/pony" -l
+		$PN_SH "$PN_TEST_SRC/bin/pony" -ls
 ) > "$T/slist/list-l.txt" 2>&1
-assert_contains_fixed "-l: lists current-directory sessions" \
+assert_contains_fixed "-ls: lists current-directory sessions" \
 	"$T/slist/list-l.txt" "1 | ddd444 | $(printf '%-15s' here) | 2026-01-04 00:00 | 2026-01-04 00:00 | 1 | $T/slist/proj"
 (
 	cd "$T/slist/proj" || exit 1
 	HOME="$T/slist/fakehome" PONY_HOME="$T/slist/conf" \
 		PONY_DATA_DIR="$T/slist/data" \
 		PONY_SESSIONS_DIR="$T/slist/data/sessions" \
-		$PN_SH "$PN_TEST_SRC/bin/pony" -la
+		$PN_SH "$PN_TEST_SRC/bin/pony" -lsa
 ) > "$T/slist/list-la.txt" 2>&1
-assert_contains_fixed "-la: lists all sessions" \
+assert_contains_fixed "-lsa: lists all sessions" \
 	"$T/slist/list-la.txt" "3 | aaa111 | $(printf '%-15s' second) | 2026-01-02 03:04 | 2026-01-02 00:00 | 2 | ~/proj"
 
 # ---------------------------------------------------------------------------
@@ -3537,6 +3612,8 @@ del_run --state aaa111 > "$T/del/state-id.txt" 2>&1
 _ssrc_rc=$?
 assert_eq "--state id: exit 0" "0" "$_ssrc_rc"
 assert_contains_fixed "--state id: prints session state" "$T/del/state-id.txt" "PN_SESSION_NAME='aaa111'"
+del_run -st aaa111 > "$T/del/state-alias.txt" 2>&1
+assert_contains_fixed "-st: alias prints session state" "$T/del/state-alias.txt" "PN_SESSION_NAME='aaa111'"
 if [ "$(del_run --state 2 2>/dev/null)" = "$(cat "$T/del/data/sessions/bbb222.state")" ]; then
 	ok "--state index: prints selected session state"
 else
@@ -3631,13 +3708,13 @@ section "unit: CLI argument validation (missing values)"
 
 _cli_bin="$PN_TEST_SRC/bin/pony"
 _cli_bad=0
-for _opt in -m --model --provider --api-base -k --key -s --session \
+for _opt in -m --model -pr --provider -ab --api-base -k --key -s --session \
 	-p --prompt \
 	-c --conf --mock-dir --max-iter --limit --max-tool-calls --max-tokens-in --max-tokens-out \
 	--max-total-iter --max-total-tool-calls --max-total-tokens-in --max-total-tokens-out \
-	--mode --goal -g --goal-max-rounds -b --btw \
-	--directory --rm --state --import --variant \
-	-e --exec --send -a --attach; do
+	-md --mode -g --goal -gmr --goal-max-rounds -b --btw \
+	--directory -r --rm -st --state --import -vr --variant \
+	--exec -sd --send -a --attach; do
 	_out=$(PONY_HOME="$T/confhome" $PN_SH "$_cli_bin" "$_opt" 2>&1)
 	_rc=$?
 	if [ "$_rc" -ne 2 ] || ! printf '%s' "$_out" | grep -q "option requires an argument: $_opt"; then
@@ -3660,7 +3737,7 @@ else
 	ok "cli: --rm without id does not crash on shift"
 fi
 _cli_legacy_bad=0
-for _old in --max-tokens --delete-session --rm-session --delete; do
+for _old in --max-tokens --delete-session --rm-session --delete -e -l -la -n --ls --list-all-sessions; do
 	_out=$(PONY_HOME="$T/confhome" $PN_SH "$_cli_bin" "$_old" 2>&1)
 	_rc=$?
 	if [ "$_rc" -ne 2 ] || ! printf '%s' "$_out" | grep -q "unknown option: $_old"; then
@@ -3674,17 +3751,20 @@ if PONY_HOME="$T/confhome" $PN_SH "$_cli_bin" --help 2>&1 | grep -qE -- '--max-t
 else
 	ok "cli: help removes legacy aliases"
 fi
-for _targs in "" "abc123"; do
-		_out=$(PONY_HOME="$T/confhome" $PN_SH "$_cli_bin" --title $_targs 2>&1)
-	_t_rc=$?
-	if [ "$_t_rc" -eq 2 ] && printf '%s' "$_out" | grep -q 'requires 2 arguments: --title'; then
-		:
-	else
-		ko "cli: --title missing arguments fails cleanly ($_targs: rc=$_t_rc out=$_out)"
-		_t_bad=1
-	fi
+_t_bad=0
+for _topt in --title -t; do
+	for _targs in "" "abc123"; do
+		_out=$(PONY_HOME="$T/confhome" $PN_SH "$_cli_bin" $_topt $_targs 2>&1)
+		_t_rc=$?
+		if [ "$_t_rc" -eq 2 ] && printf '%s' "$_out" | grep -q "requires 2 arguments: $_topt"; then
+			:
+		else
+			ko "cli: $_topt missing arguments fails cleanly ($_targs: rc=$_t_rc out=$_out)"
+			_t_bad=1
+		fi
+	done
 done
-[ "${_t_bad:-0}" = 0 ] && ok "cli: --title requires target and title"
+[ "${_t_bad:-0}" = 0 ] && ok "cli: --title/-t require target and title"
 # prompt stdin tests now use explicit '-'
 
 

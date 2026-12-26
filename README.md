@@ -11,15 +11,15 @@ runtime.
 
 [![License: GPLv3 ∧ FAIWL](https://img.shields.io/badge/license-GPLv3%20%E2%88%A7%20FAIWL-blue)](https://github.com/m374c0r3/faiwl)
 [![Runtime: POSIX sh + AWK](https://img.shields.io/badge/runtime-POSIX%20sh%20%2B%20AWK-brightgreen)](#requirements)
-[![Tests: 896](https://img.shields.io/badge/tests-896%20passing-brightgreen)](#tests)
+[![Tests: 906](https://img.shields.io/badge/tests-906%20passing-brightgreen)](#tests)
 
 ## Benchmark
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.64.7, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.64.8, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.64.7 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.64.8 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
 | CLI startup median | **2.8 ms** | 128.7 ms | 52.5 ms |
 | CLI startup RSS | **1.4 MB** | 101.6 MB | 91.4 MB |
@@ -137,7 +137,7 @@ are repaired and every path is reported as `<path> (created|exist|fixed)`.
 extensions, skills, secrets and `AGENTS.md`. `--purge` removes the entire
 `$PONY_HOME` layout as well as configured data/secrets directories and any
 `pony` symlink in `PATH` pointing to this installation, returning to the
-pre-`--init` state.
+state from before `--init`.
 
 Run without installing via `./bin/pony` or, on minimal systems, `busybox sh
 ./bin/pony`. `PONY_HOME` is the unified config/state directory (`~/.pony` by
@@ -290,7 +290,7 @@ pony --no-session-output -q ...  ephemeral run
 pony -g <objective> [--goal-max-rounds N]  autonomous goal rounds
 pony --rm <id>                   delete a session
 pony --state <id/index/latest>   print session runtime state
-pony -l / -la                    list current-directory / all sessions
+pony -ls / -lsa                  list current-directory / all sessions
 ```
 
 ## Automation and safety
@@ -327,7 +327,7 @@ bash test/run.sh
 busybox sh test/run.sh
 ```
 
-The hermetic suite currently has **896 checks** (same result on all three
+The hermetic suite currently has **906 checks** (same result on all three
 shells) covering JSON/SSE parsing, UTF-8 including Cyrillic and emoji,
 read/write/edit/patch/exec flows, hooks/extensions, sessions, resume/follow,
 variants and model parameters, AGENTS.md, compaction, streaming labels,

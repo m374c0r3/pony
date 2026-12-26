@@ -5414,13 +5414,22 @@ else
 fi
 if grep -qF 'Auto-create skills for repeatable multi-step workflows' "$PN_TEST_SRC/prompts/full.md" && \
 	grep -qF 'Auto-create extensions when a reusable tool' "$PN_TEST_SRC/prompts/full.md" && \
-	grep -qF 'Hot-reload yourself after editing the active system prompt' "$PN_TEST_SRC/prompts/full.md"; then
+	grep -qF 'Hot-reload yourself after editing the active system prompt' "$PN_TEST_SRC/prompts/full.md" && \
+	grep -qF 'meta-harness' "$PN_TEST_SRC/prompts/full.md" && \
+	grep -qF 'dsh' "$PN_TEST_SRC/prompts/full.md" && \
+	grep -qF 'omp' "$PN_TEST_SRC/prompts/full.md" && \
+	grep -qF 'bb' "$PN_TEST_SRC/prompts/full.md" && \
+	grep -qF 'pony` itself is ultra-light, smart, self-modifying, max-portable' "$PN_TEST_SRC/prompts/full.md"; then
 	ok "prompts: full template covers skill/extension auto-creation and hot reload"
 else
 	ko "prompts: full template covers skill/extension auto-creation and hot reload"
 fi
 if grep -qF 'Manage external harnesses' "$PN_TEST_SRC/prompts/medium.md" && \
+	grep -qF 'ultra-light, smart, self-modifying, maximally portable harness' "$PN_TEST_SRC/prompts/medium.md" && \
 	grep -qF 'For swarms' "$PN_TEST_SRC/prompts/medium.md" && \
+	grep -qF 'dsh' "$PN_TEST_SRC/prompts/medium.md" && \
+	grep -qF 'omp' "$PN_TEST_SRC/prompts/medium.md" && \
+	grep -qF 'bb' "$PN_TEST_SRC/prompts/medium.md" && \
 	! grep -qF 'Auto-create skills for repeatable' "$PN_TEST_SRC/prompts/medium.md" && \
 	! grep -qF 'Auto-create extensions when a reusable' "$PN_TEST_SRC/prompts/medium.md"; then
 	ok "prompts: medium matches full without skill/extension auto-creation"

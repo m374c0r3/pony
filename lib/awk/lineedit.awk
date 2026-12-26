@@ -1,5 +1,5 @@
 # lineedit.awk — raw-mode line editor for the pony TUI (TTY I/O, stdout buffer).
-# Exit: 0 accept, 1 EOF, 11 toggle, 12 editor, 13 refresh, 14 variant, 130 cancel.
+# Exit: 0 accept, 1 EOF, 11 toggle, 12 editor, 13 refresh, 14 variant, 16 preview, 130 cancel.
 
 function out(s) {
 	printf "%s", s >> TTY
@@ -374,6 +374,10 @@ BEGIN {
 			clear_area()
 			printf "%s", buf
 			exit 14
+		} else if (c == "\026") {             # Ctrl-V: preview last message
+			clear_area()
+			printf "%s", buf
+			exit 16
 		} else if (c == "\003") {             # Ctrl-C
 			clear_area()
 			out(PROMPT buf "^C\n")

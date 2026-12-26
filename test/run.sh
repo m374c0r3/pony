@@ -2214,6 +2214,9 @@ assert_eq "lineedit: ctrl-e status" "12" "$_le_rc"
 _le=$(run_le 'abXY\022'); _le_rc=$?
 assert_eq "lineedit: ctrl-r returns buffer" "abXY" "$_le"
 assert_eq "lineedit: ctrl-r refresh status" "13" "$_le_rc"
+_le=$(run_le 'abXY\026'); _le_rc=$?
+assert_eq "lineedit: ctrl-v returns buffer" "abXY" "$_le"
+assert_eq "lineedit: ctrl-v preview status" "16" "$_le_rc"
 _le=$(run_le 'line1\033\rline2\r')
 assert_eq "lineedit: alt+enter inserts newline" "$(printf 'line1\nline2')" "$_le"
 _le=$(run_le 'line1\033\r\r')
@@ -2274,6 +2277,45 @@ EOF
 $PN_SH "$T/unit-tmp/editor-test.sh" > "$T/unit-tmp/editor.out" 2>&1
 assert_contains_fixed "editor: prefills buffer and returns saved text" \
 	"$T/unit-tmp/editor.out" "ED=[edited: draft text]"
+# Ctrl-V preview: last assistant markdown via PONY_PREVIEW, fallback VISUAL
+cat > "$T/fakebin/previewer" <<'EOF'
+#!/bin/sh
+{
+	printf 'PREVIEW_ARG=%s\n' "$1"
+	cat "$1"
+} > "$T/unit-tmp/preview.call"
+EOF
+chmod +x "$T/fakebin/previewer"
+mkdir -p "$T/unit-tmp/preview-tmp"
+cat > "$T/unit-tmp/preview-test.sh" <<'EOF'
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+. "$PN_TEST_SRC/lib/tui.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"
+PN_TMP="$T/unit-tmp/preview-tmp"
+export PN_AWK PN_TMP
+printf '%s\n' '{"role":"user","content":"question"}' \
+	'{"role":"assistant","content":"# Answer\n\nbody"}' > "$PN_TMP/messages.jsonl"
+PONY_PREVIEW="$T/fakebin/previewer"
+unset VISUAL EDITOR
+export PONY_PREVIEW
+tui_preview_last
+printf 'RC=%s\n' "$?"
+rm -f "$T/unit-tmp/preview.call"
+unset PONY_PREVIEW
+VISUAL="$T/fakebin/previewer"
+export VISUAL
+tui_preview_last
+printf 'VIS_RC=%s\n' "$?"
+EOF
+T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/unit-tmp/preview-test.sh" > "$T/unit-tmp/preview.out" 2>&1
+assert_contains_fixed "preview: PONY_PREVIEW called for last assistant markdown" "$T/unit-tmp/preview.out" "RC=0"
+assert_contains_fixed "preview: PONY_PREVIEW receives temp markdown path" "$T/unit-tmp/preview.call" "PREVIEW_ARG="
+assert_contains_fixed "preview: markdown content written" "$T/unit-tmp/preview.call" "# Answer"
+assert_contains_fixed "preview: markdown body preserved" "$T/unit-tmp/preview.call" "body"
+assert_contains_fixed "preview: falls back to VISUAL when PONY_PREVIEW unset" "$T/unit-tmp/preview.out" "VIS_RC=0"
+assert_eq "preview: temp markdown is private" "600" "$(stat -c %a "$T/unit-tmp/preview-tmp/preview.md" 2>/dev/null)"
 
 # ---------------------------------------------------------------------------
 section "unit: edit exact trailing newlines and UTF-8 transcript cap"

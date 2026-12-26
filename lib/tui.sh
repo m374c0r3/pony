@@ -155,7 +155,7 @@ tui_stream_error() {
 # and returns the accepted line on stdout (status 0; 130 = Ctrl-C cancel,
 # 1 = EOF/Ctrl-D; 11 = Shift+Tab mode toggle with current buffer returned;
 # 12 = Ctrl-E editor request; 13 = Ctrl-R refresh request; 14 = Ctrl-T
-# variant cycle request, current buffer returned).
+# variant cycle request; 16 = Ctrl-V preview request, current buffer returned).
 # Falls back to plain `read` when there is no tty/stty/dd.
 tui_read_line() {
 	_rl_prompt=$1
@@ -330,6 +330,48 @@ tui_editor_cmd() {
 	else
 		printf '%s' "${EDITOR:-}"
 	fi
+}
+
+tui_preview_cmd() {
+	if [ -n "${PONY_PREVIEW:-}" ]; then
+		printf '%s' "$PONY_PREVIEW"
+	elif [ -n "${VISUAL:-}" ]; then
+		printf '%s' "$VISUAL"
+	else
+		printf '%s' "${EDITOR:-}"
+	fi
+}
+
+tui_last_message_md() {
+	[ -s "$PN_TMP/messages.jsonl" ] || return 1
+	(
+		umask 077
+		LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/last-message.awk" \
+			"$PN_TMP/messages.jsonl" > "$PN_TMP/preview.md"
+	) 2>/dev/null || return 1
+	[ -s "$PN_TMP/preview.md" ]
+}
+
+tui_preview_last() {
+	_tpl_cmd=$(tui_preview_cmd)
+	if [ -z "$_tpl_cmd" ]; then
+		pn_warn "no preview command: set PONY_PREVIEW, VISUAL or EDITOR"
+		return 1
+	fi
+	if ! tui_last_message_md; then
+		pn_warn "no message content to preview"
+		return 1
+	fi
+	_tpl_file="$PN_TMP/preview.md"
+	if [ -t 0 ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
+		/bin/sh -c "$_tpl_cmd \"\$1\"" _ "$_tpl_file" < /dev/tty > /dev/tty 2>&1
+	else
+		/bin/sh -c "$_tpl_cmd \"\$1\"" _ "$_tpl_file"
+	fi || {
+		pn_warn "preview failed: $_tpl_cmd"
+		return 1
+	}
+	return 0
 }
 
 tui_edit_message() {
@@ -989,6 +1031,11 @@ EOF
 				fi
 				continue
 				;;
+			16)
+				_draft=$_line
+				tui_preview_last || :
+				continue
+				;;
 			130)
 				_draft=""
 				continue
@@ -1063,6 +1110,7 @@ tui_help() {
     Ctrl-R            reload the session from disk (/refresh)
     Ctrl-T            cycle variant (next in the list)
     Ctrl-U/Ctrl-K/Ctrl-W  kill before cursor / after cursor / word
+    Ctrl-V            preview last message in $PONY_PREVIEW/$VISUAL/$EDITOR
     Home/End, Ctrl-A  beginning/end of line
     Left/Right        move the cursor in the input line
     Shift+Tab         switch mode build / plan / btw (draft is preserved)

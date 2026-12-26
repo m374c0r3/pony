@@ -385,7 +385,6 @@ config_switch_model() {
 			fi
 			;;
 	esac
-	_cm_req=$1
 	PONY_VARIANT=""
 	config_apply_model "$1"
 	if [ -n "$PN_MODEL_PROVIDER" ]; then

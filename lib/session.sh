@@ -860,8 +860,6 @@ session_import() {
 		pn_warn "import: ${_si_err:-invalid session file: $_si_file}"
 		return 1
 	fi
-	_si_meta=$(head -n 1 "$_si_norm")
-	_si_src_cwd=$(printf '%s' "$_si_meta" | json_get cwd)
 	( umask 077 && cp "$_si_norm" "$PONY_SESSIONS_DIR/$_si_name.output.jsonl" ) 2>/dev/null || {
 		pn_warn "import: cannot write session: $_si_name"
 		return 1
@@ -873,7 +871,6 @@ session_import() {
 		}
 	fi
 	PN_IMPORTED_NAME=$_si_name
-	PN_IMPORTED_FILE="$PONY_SESSIONS_DIR/$_si_name.output.jsonl"
 	pn_hook hook_session import "$_si_name"
 	return 0
 }

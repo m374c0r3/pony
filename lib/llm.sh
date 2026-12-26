@@ -3,19 +3,6 @@ if ! command -v media_prepare_request >/dev/null 2>&1 && [ -n "${PN_AWK:-}" ]; t
 	[ -f "$_mlib/media.sh" ] && . "$_mlib/media.sh"
 fi
 
-llm_kind() {
-	printf '%s' "${PN_PROVIDER_KIND:-${PONY_PROVIDER:-openai}}"
-}
-
-llm_url() {
-	case "$(llm_kind)" in
-		anthropic)
-			printf '%s/messages' "${PONY_API_BASE:-https://api.anthropic.com}" ;;
-		*)
-			printf '%s/chat/completions' "${PONY_API_BASE:-https://api.openai.com/v1}" ;;
-	esac
-}
-
 llm_mode_prompt() {
 	case "${PONY_MODE:-build}" in
 		plan) _mpf="${PONY_PLAN_PROMPT_FILE:-$PN_HOME/prompts/plan.md}" ;;

@@ -394,7 +394,6 @@ export PN_AWK PN_TMP PN_PROVIDER_KIND PONY_PROVIDER PONY_MODEL \
 model_params_write() { printf '{}\n' > "\$1"; }
 compact_maybe() { return 1; }
 bg_collect() { PN_BG_COLLECTED=0; return 0; }
-compact_record_usage() { :; }
 compact_reset() { :; }
 tui_note() { :; }
 tui_turn_stats() { :; }
@@ -2349,7 +2348,7 @@ mkdir -p "$T/ednl/adir"
 printf '%s' '{"path":"$T/ednl/adir","content":"x"}' > "\$PN_TMP/a3.json"
 tool_write "\$PN_TMP/a3.json"; echo "dirrc=\$?"
 printf 'Привет мир' > "$T/ednl/pv.txt"
-printf 'PV=[%s]\n' "\$(LC_ALL=C pn_preview "$T/ednl/pv.txt" 4)"
+printf 'PV=[%s]\n' "\$(LC_ALL=C awk -f "$PN_TEST_SRC/lib/awk/jsonlib.awk" -f "$PN_TEST_SRC/lib/awk/utf8-trunc.awk" -v MAX=4 "$T/ednl/pv.txt")"
 EOF
 $PN_SH "$T/ednl/test.sh" > "$T/ednl/out.txt" 2>&1
 assert_contains_fixed "edit: preserves new_text trailing newline" "$T/ednl/out.txt" "f1=[xyz|] sz=4"
@@ -4126,11 +4125,11 @@ printf '\n'
 run tool_exec '{"command":"printf \"%s\" \"$NEW_SECRET\""}'
 printf '\n'
 run tool_request_secret '{"name":"bad-name"}'; echo "rc=$?"
-printf '%s\n' 'WEIRD=***' 'LONG=ABCDEF' > "$(secrets_global_file)"
+printf '%s\n' 'WEIRD=***' 'LONG=ABCDEF' > "$(secrets_file_for_scope global)"
 printf '%s\n' 'x***y ABCDEF' > "$PN_TMP/scrub.txt"
 secrets_scrub_file "$PN_TMP/scrub.txt"
 printf 'SCRUB=[%s]\n' "$(cat "$PN_TMP/scrub.txt")"
-printf '%s\n' 'SHARED=global-val' 'SECRET_ENV=stale' >> "$(secrets_global_file)"
+printf '%s\n' 'SHARED=global-val' 'SECRET_ENV=stale' >> "$(secrets_file_for_scope global)"
 printf '%s\n' 'SHARED=proj-val' >> "$(secrets_file_for_scope project)"
 printf '%s\n' 'KEEP_ME=keep-val' >> "$(secrets_file_for_scope project)"
 secrets_write "$(secrets_file_for_scope project)" NEW_SECRET2 first-val
@@ -5201,7 +5200,6 @@ export PN_AWK PN_TMP PN_PROVIDER_KIND PONY_PROVIDER PONY_MODEL \
 model_params_write() { printf '{}\n' > "\$1"; }
 compact_maybe() { return 1; }
 bg_collect() { PN_BG_COLLECTED=0; return 0; }
-compact_record_usage() { :; }
 compact_reset() { :; }
 tui_note() { :; }
 tui_turn_stats() { printf 'STATS in=%s out=%s\n' "\$PN_LAST_IN_TOKENS" "\$PN_LAST_OUT_TOKENS"; }
@@ -5552,7 +5550,7 @@ printf 'initial=%s tools0=%s\n' "$PONY_MODEL" "$(tool_names)"
 config_switch_model 1
 config_switch_variant low
 mode_set plan >/dev/null
-limit_set 7
+limit_set_field max-iter 7
 printf 'runtime=%s variant=%s mode=%s limit=%s\n' "$PONY_MODEL" "$PONY_VARIANT" "$PONY_MODE" "$PONY_MAX_ITER"
 printf 'child_runtime=%s\n' "$(/bin/sh -c 'printf "%s|%s|%s|%s|%s" "$PONY_MODEL" "$PONY_PROVIDER" "$PONY_MODE" "${PONY_VARIANT:-}" "$PONY_MAX_ITER"')"
 printf 'child_key=[%s]\n' "$(/bin/sh -c 'printf "%s" "${PONY_API_KEY:-}"')"

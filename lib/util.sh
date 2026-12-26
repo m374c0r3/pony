@@ -232,10 +232,6 @@ limit_set_field() {
 	return 0
 }
 
-limit_set() {
-	limit_set_field max-iter "$1"
-}
-
 pn_limit_num_set() {
 	case "${1:-off}" in
 		'' | off | none | unlimited | *[!0-9]*) PN_LIMIT_NUM=0 ;;
@@ -356,13 +352,6 @@ pn_slug_set() {
 	done
 	PN_SLUG_SRC=$1
 	PN_SLUG=$_sl_out
-}
-
-pn_preview() {
-	_bytes=$((${2:-70} * 4 + 8))
-	head -c "$_bytes" "$1" 2>/dev/null | \
-		LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/utf8-trunc.awk" \
-			-v MAX="${2:-70}" 2>/dev/null
 }
 
 pn_count_lines() {
@@ -517,7 +506,6 @@ pn_input_state_load() {
 }
 
 pn_input_state_save() {
-	_piss_f=$1
 	PN_INPUT_OFFSET=${2:-0}
 	case "$PN_INPUT_OFFSET" in '' | *[!0-9]*) PN_INPUT_OFFSET=0 ;; esac
 	PN_INPUT_META=${3:-}

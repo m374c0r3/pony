@@ -422,8 +422,6 @@ _secrets_paths() {
 	_sp_project=$_sp_dir/project-$PN_SLUG.env
 }
 
-secrets_global_file() { _secrets_paths; printf '%s' "$_sp_global"; }
-
 secrets_file_for_scope() {
 	_secrets_paths
 	case "${1:-project}" in

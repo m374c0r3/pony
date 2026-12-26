@@ -21,16 +21,6 @@ compact_reset() {
 	printf '0\n' > "$PN_TMP/context_tokens" 2>/dev/null || :
 }
 
-compact_record_usage() {
-	[ -s "$PN_TMP/usage.txt" ] || return 0
-	pn_usage_read "$PN_TMP/usage.txt"
-	[ "${PN_USAGE_IN:--1}" -ge 0 ] 2>/dev/null || return 0
-	_ct=${PN_USAGE_OUT:--1}
-	[ "$_ct" -ge 0 ] 2>/dev/null || _ct=0
-	PN_CONTEXT_TOKENS=$((PN_USAGE_IN + _ct))
-	printf '%s\n' "$PN_CONTEXT_TOKENS" > "$PN_TMP/context_tokens"
-}
-
 compact_estimate_file() {
 	LC_ALL=C awk '{ s += length($0) + 1 } END { printf "%d", int((s + 3) / 4) }' "$1" 2>/dev/null || printf '0'
 }

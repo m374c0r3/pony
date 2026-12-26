@@ -29,7 +29,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.68.4"
+PN_VERSION="0.68.5"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -120,6 +120,7 @@ spsystem-prompt<...>value:PN_CLI_SYSTEM_PROMPTselect system prompt by index 
 ttitle<id> <title>titleset a session title (\"\" = auto title)
 vrvariant<name>value:PN_CLI_VARIANTselect a model variant (or -m MODEL#VARIANT)
 vversionaction:versionprint version and exit
+bundle[file]bundlecreate self-extracting executable bundle (default ./pony)
 cleanflag:PN_CLEANremove runtime files in \$PONY_HOME (sessions, bg, exports, cache, history), then exit
 directory<dir>value:PN_CLI_DIRdirectory stored as meta.cwd by --import (default: cwd)
 exec<cmd>execrun a shell command and exit (no session created)
@@ -341,6 +342,8 @@ PN_PURGE=""
 PN_CLEAN=""
 PN_INSTALL=""
 PN_CLI_MEDIA_LIST=""
+PN_BUNDLE_SET=""
+PN_BUNDLE_ARG=""
 
 _need_arg() { # OPTION REMAINING_ARGC
 	[ "$2" -gt 0 ] || {
@@ -437,6 +440,15 @@ while [ $# -gt 0 ]; do
 				PN_EXPORT_ARG=latest
 			fi
 			;;
+		bundle)
+			PN_BUNDLE_SET=1
+			if [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then
+				PN_BUNDLE_ARG=$1
+				shift
+			else
+				PN_BUNDLE_ARG=./pony
+			fi
+			;;
 		exec)
 			_need_arg "$_case" "$#"
 			PN_EXEC_SET=1
@@ -508,6 +520,12 @@ fi
 tui_color_init
 [ -n "${PN_CLI_SANITIZE:-}" ] && PONY_SANITIZE=1
 pn_export_pony_env
+
+if [ -n "${PN_BUNDLE_SET:-}" ]; then
+	. "$PN_LIB/bundle.sh"
+	bundle_create "$PN_BUNDLE_ARG" || exit 1
+	exit 0
+fi
 
 if [ -n "${PN_EXEC_SET:-}" ]; then
 	"${PONY_EXEC_SHELL:-/bin/sh}" -c "$PN_EXEC_CMD"

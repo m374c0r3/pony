@@ -6123,6 +6123,162 @@ fi
 grep -qF "purged: $T/purgeall/home" "$T/purgeall/out.txt" && ok "--purge: reports removed PONY_HOME" || ko "--purge: reports removed PONY_HOME"
 
 # ---------------------------------------------------------------------------
+section "e2e: --bundle self-extracting archive"
+
+mkdir -p "$T/bundle/src/secrets" "$T/bundle/src/skills" \
+	"$T/bundle/src/extensions" "$T/bundle/src/systems" \
+	"$T/bundle/src/sessions" "$T/bundle/src/bg" "$T/bundle/src/exports" \
+	"$T/bundle/src/cache" "$T/bundle/tmp" "$T/bundle/proj" "$T/bundle/proj2" \
+	"$T/bundle/target" "$T/bundle/target2"
+chmod 700 "$T/bundle/src" "$T/bundle/src/secrets"
+printf 'PONY_PROVIDER="mock"\nPONY_MODEL="m"\nPONY_SKILLS="off"\nPONY_COLOR="never"\n' > "$T/bundle/src/pony.conf"
+printf '# providers\n' > "$T/bundle/src/providers.conf"
+printf '# models\n' > "$T/bundle/src/models.conf"
+printf 'SOURCE AGENTS\n' > "$T/bundle/src/AGENTS.md"
+printf 'SECRET-ONE\n' > "$T/bundle/src/secrets/s.env"
+printf 'SKILL-ONE\n' > "$T/bundle/src/skills/keep.md"
+printf '# custom extension\n' > "$T/bundle/src/extensions/custom.sh"
+printf 'SYSTEM-ONE\n' > "$T/bundle/src/systems/custom.md"
+printf 'BAD-SESSION\n' > "$T/bundle/src/sessions/bad.output.jsonl"
+printf 'BAD-HISTORY\n' > "$T/bundle/src/history"
+printf 'BAD-BG\n' > "$T/bundle/src/bg/job"
+printf 'BAD-EXPORT\n' > "$T/bundle/src/exports/x.json"
+printf 'BAD-CACHE\n' > "$T/bundle/src/cache/x"
+chmod 600 "$T/bundle/src/pony.conf" "$T/bundle/src/providers.conf" \
+	"$T/bundle/src/models.conf" "$T/bundle/src/AGENTS.md" \
+	"$T/bundle/src/secrets/s.env"
+(
+	cd "$T/bundle/proj" || exit 1
+	PONY_HOME="$T/bundle/src" PONY_DATA_DIR="$T/bundle/src" \
+		PONY_SESSIONS_DIR="$T/bundle/src/sessions" TMPDIR="$T/bundle/tmp" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --bundle "$T/bundle/archive" > "$T/bundle/build.out" 2> "$T/bundle/build.err"
+)
+assert_eq "bundle: build exits 0" "0" "$?"
+if [ -x "$T/bundle/archive" ] && [ "$(stat -c %a "$T/bundle/archive" 2>/dev/null)" = "700" ] && \
+	grep -q 'pony self-extracting bundle' "$T/bundle/archive" 2>/dev/null; then
+	ok "bundle: creates executable self-extracting script"
+else
+	ko "bundle: creates executable self-extracting script"
+fi
+_bundle_id=$(awk '{ for (i = 1; i <= NF; i++) if ($i == "id") { print $(i + 1); exit } }' "$T/bundle/build.out" 2>/dev/null)
+_bundle_id=${_bundle_id%)}
+if [ -n "$_bundle_id" ] && grep -qF "PN_BUNDLE_ID='$_bundle_id'" "$T/bundle/archive"; then
+	ok "bundle: embeds unique bundle id"
+else
+	ko "bundle: embeds unique bundle id"
+fi
+PONY_HOME="$T/bundle/target" TMPDIR="$T/bundle/tmp" \
+	$PN_SH "$T/bundle/archive" --version > "$T/bundle/run1.out" 2> "$T/bundle/run1.err"
+assert_eq "bundle: first run exits 0" "0" "$?"
+assert_contains_fixed "bundle: first run activates inner pony" "$T/bundle/run1.out" "pony "
+if grep -qF "pony bundle: extracting to $T/bundle/target" "$T/bundle/run1.err" && \
+	grep -qF "bin/pony" "$T/bundle/run1.err" && \
+	grep -qF "secrets/s.env" "$T/bundle/run1.err" && \
+	grep -qF "config/pony.conf" "$T/bundle/run1.err" && \
+	grep -qF "extensions/example.sh" "$T/bundle/run1.err"; then
+	ok "bundle: first run extracts verbosely with target paths"
+else
+	ko "bundle: first run extracts verbosely with target paths"
+fi
+if [ -f "$T/bundle/target/pony.conf" ] && [ -f "$T/bundle/target/providers.conf" ] && \
+	[ -f "$T/bundle/target/models.conf" ] && [ -f "$T/bundle/target/AGENTS.md" ] && \
+	[ -f "$T/bundle/target/secrets/s.env" ] && [ -f "$T/bundle/target/skills/keep.md" ] && \
+	[ -f "$T/bundle/target/extensions/custom.sh" ] && \
+	[ -f "$T/bundle/target/extensions/example.sh" ] && \
+	[ -f "$T/bundle/target/systems/custom.md" ] && \
+	[ -f "$T/bundle/target/config/pony.conf" ] && \
+	[ -x "$T/bundle/target/bin/pony" ] && \
+	[ -f "$T/bundle/target/lib/util.sh" ] && \
+	[ -f "$T/bundle/target/prompts/full.md" ]; then
+	ok "bundle: extracts code, config, AGENTS, secrets, skills, extensions and systems"
+else
+	ko "bundle: extracts code, config, AGENTS, secrets, skills, extensions and systems"
+fi
+if [ ! -e "$T/bundle/target/sessions" ] && [ ! -e "$T/bundle/target/history" ] && \
+	[ ! -e "$T/bundle/target/bg" ] && [ ! -e "$T/bundle/target/exports" ] && \
+	[ ! -e "$T/bundle/target/cache" ]; then
+	ok "bundle: excludes sessions, history, bg, exports and cache"
+else
+	ko "bundle: excludes sessions, history, bg, exports and cache"
+fi
+if [ "$(stat -c %a "$T/bundle/target/secrets/s.env" 2>/dev/null)" = "600" ] && \
+	[ -f "$T/bundle/target/.bundle-id" ] && \
+	grep -qF "$_bundle_id" "$T/bundle/target/.bundle-id"; then
+	ok "bundle: preserves secret mode and writes lock id"
+else
+	ko "bundle: preserves secret mode and writes lock id"
+fi
+PONY_HOME="$T/bundle/target" TMPDIR="$T/bundle/tmp" \
+	$PN_SH "$T/bundle/archive" --version > "$T/bundle/run2.out" 2> "$T/bundle/run2.err"
+assert_eq "bundle: second run exits 0" "0" "$?"
+if [ ! -s "$T/bundle/run2.err" ] && grep -q '^pony ' "$T/bundle/run2.out"; then
+	ok "bundle: second run executes directly without extraction"
+else
+	ko "bundle: second run executes directly without extraction"
+fi
+PONY_HOME="$T/bundle/target2" TMPDIR="$T/bundle/tmp" \
+	$PN_SH "$T/bundle/archive" --version > "$T/bundle/run-target2.out" 2> "$T/bundle/run-target2.err"
+assert_eq "bundle: explicit PONY_HOME target exits 0" "0" "$?"
+if [ -f "$T/bundle/target2/.bundle-id" ] && [ -x "$T/bundle/target2/bin/pony" ] && \
+	grep -qF "pony bundle: extracting to $T/bundle/target2" "$T/bundle/run-target2.err"; then
+	ok "bundle: explicit PONY_HOME receives extraction"
+else
+	ko "bundle: explicit PONY_HOME receives extraction"
+fi
+printf '\n# updated config\n' >> "$T/bundle/src/pony.conf"
+printf 'SKILL-TWO\n' > "$T/bundle/src/skills/keep.md"
+printf 'SKILL-NEW\n' > "$T/bundle/src/skills/new.md"
+(
+	cd "$T/bundle/proj" || exit 1
+	PONY_HOME="$T/bundle/src" PONY_DATA_DIR="$T/bundle/src" \
+		PONY_SESSIONS_DIR="$T/bundle/src/sessions" TMPDIR="$T/bundle/tmp" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --bundle "$T/bundle/archive2" > "$T/bundle/build2.out" 2> "$T/bundle/build2.err"
+)
+assert_eq "bundle: rebuild exits 0" "0" "$?"
+PONY_HOME="$T/bundle/target" TMPDIR="$T/bundle/tmp" \
+	$PN_SH "$T/bundle/archive2" --version > "$T/bundle/run3.out" 2> "$T/bundle/run3.err"
+assert_eq "bundle: changed lock id exits 0" "0" "$?"
+if grep -qF "pony bundle: extracting to $T/bundle/target" "$T/bundle/run3.err" && \
+	grep -qF "SKILL-TWO" "$T/bundle/target/skills/keep.md" && \
+	[ -f "$T/bundle/target/skills/new.md" ] && \
+	grep -qF "# updated config" "$T/bundle/target/pony.conf"; then
+	ok "bundle: changed id re-extracts with overwrite and addition"
+else
+	ko "bundle: changed id re-extracts with overwrite and addition"
+fi
+printf 'OLD-BUNDLE\n' > "$T/bundle/overwrite"
+(
+	cd "$T/bundle/proj" || exit 1
+	PONY_HOME="$T/bundle/src" PONY_DATA_DIR="$T/bundle/src" \
+		PONY_SESSIONS_DIR="$T/bundle/src/sessions" TMPDIR="$T/bundle/tmp" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --bundle "$T/bundle/overwrite" > "$T/bundle/overwrite.out" 2> "$T/bundle/overwrite.err"
+)
+assert_eq "bundle: overwrite destination exits 0" "0" "$?"
+if [ -x "$T/bundle/overwrite" ] && grep -q 'pony self-extracting bundle' "$T/bundle/overwrite" 2>/dev/null; then
+	ok "bundle: overwrites existing destination"
+else
+	ko "bundle: overwrites existing destination"
+fi
+(
+	cd "$T/bundle/proj2" || exit 1
+	PONY_HOME="$T/bundle/src" PONY_DATA_DIR="$T/bundle/src" \
+		PONY_SESSIONS_DIR="$T/bundle/src/sessions" TMPDIR="$T/bundle/tmp" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --bundle > "$T/bundle/default.out" 2> "$T/bundle/default.err"
+)
+assert_eq "bundle: default destination exits 0" "0" "$?"
+if [ -x "$T/bundle/proj2/pony" ] && grep -q 'pony self-extracting bundle' "$T/bundle/proj2/pony" 2>/dev/null; then
+	ok "bundle: default output is ./pony"
+else
+	ko "bundle: default output is ./pony"
+fi
+PONY_HOME="$T/bundle/target" TMPDIR="$T/bundle/tmp" \
+	$PN_SH "$T/bundle/archive2" --exec 'printf "EXTRACTED_HOME=%s\n" "$PONY_HOME"' \
+	> "$T/bundle/exec.out" 2> "$T/bundle/exec.err"
+assert_eq "bundle: extracted runtime executes commands" "0" "$?"
+assert_contains_fixed "bundle: extracted runtime uses target PONY_HOME" \
+	"$T/bundle/exec.out" "EXTRACTED_HOME=$T/bundle/target"
+
+# ---------------------------------------------------------------------------
 section "e2e: --install/--link creates a no-sudo PATH symlink"
 mkdir -p "$T/link/home/.local/bin" "$T/link/bin" "$T/link/proj"
 (

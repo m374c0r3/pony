@@ -17,9 +17,9 @@ initramfs and swarm deployments. No Node, Python, jq, or build step at runtime.
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.68.15, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.68.16, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.68.15 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.68.16 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
 | CLI startup median | **2.4 ms** | 126.1 ms | 47.2 ms |
 | CLI startup RSS | **0.7 MB** | 100.9 MB | 85.9 MB |
@@ -93,36 +93,41 @@ opencode runs standalone with `--title bench`, and pony runs
 
 ## Use cases
 
-- **Unified-memory laptops** — run the harness alongside local models
-  (llama.cpp, Ollama, vLLM) without giving 100–400 MB of unified memory to a
-  Node/native runtime; pony uses ~21 MB RSS during an active turn, leaving
-  more memory for the model itself on Apple Silicon, AMD Ryzen AI, Snapdragon
-  X, and similar machines.
-- **Edge, rescue, minimal Linux and initramfs** — Raspberry Pi, Alpine,
-  initramfs/rescue images, BusyBox shells, routers, and tiny containers where
-  only POSIX `sh`/`awk` and `curl`/`wget` exist. The ~100 KB bundle can be
-  embedded directly in initramfs and run with `busybox sh ./bin/pony`; no
-  package manager, Node, Python, or build step is required.
-- **Homelab and sysadmin assistant** — local-LLM workflows beyond coding:
-  inspect services and logs, summarize documents, query HTTP APIs, manage
-  files, and run guarded shell actions with explicit timeouts and per-turn
-  limits. `plan` mode gives read-only analysis, `-q` gives machine-friendly
-  output, and secrets stay in a local store.
-- **Air-gapped and privacy-first setups** — point pony at a local endpoint,
-  keep sessions/API responses on disk, and use the mock provider for offline
-  development and reproducible tests. No telemetry or hosted runtime is
-  involved.
-- **Multi-session, swarm and multi-agent workflows** — run isolated swarm
-  instances with separate `PONY_HOME` paths, send messages between pony
-  sessions with `message`, share `PONY_*` globals, search/read past sessions,
-  and compose delayed or repeating actions with background `exec sleep` plus
-  self-messages. `/goal` adds reviewer-driven autonomous rounds, while
-  background results wake idle TUI sessions automatically.
-- **Automation, CI, and embedded agent labs** — use `-p`, stdin pipes,
-  `--no-session-output -q`, strict token/tool/iteration limits, and JSONL
-  input events for scripted jobs; extend pony with shell hooks, custom tools,
-  skills, and `AGENTS.md` to build a domain-specific agent without leaving
-  POSIX shell.
+- **Docker-isolated swarms** — ideal for coordinated agent swarms where each
+  agent or container is isolated and controlled through sessions, messages, and
+  background jobs.
+- **Initramfs and boot repair** — embed the ~100 KB bundle in initramfs/rescue
+  images to diagnose and repair boot-stage problems from a minimal POSIX
+  environment.
+- **Git hooks** — install pony as a commit/push hook for automated checks,
+  review, or remediation.
+- **OpenWrt routers** — lightweight agent for OpenWrt routers and other
+  resource-constrained embedded systems with POSIX `sh`/`awk`.
+- **Distributed anomaly and error monitoring** — organize a distributed control
+  and analysis layer for detecting system anomalies and errors.
+- **Intelligent CI/CD runners** — use pony as a context-aware CI/CD runner or
+  orchestrator with explicit limits, hooks, and policy controls.
+- **Cognitive layer for autonomous UAVs and robots** — embed it as the compact
+  cognitive/decision layer in autonomous drones and robots.
+- **Personal Android agent** — a portable personal assistant for Android POSIX
+  environments.
+- **Heterogeneous agent swarms** — build swarms that mix pony instances with
+  different external harnesses (`pi`, `claude`, `codex`, `opencode`, `dsh`,
+  `omp`, `bb`) and route subtasks by capability and cost.
+- **Reflective execution environment** — construct a reflective execution loop
+  where pony instruments, audits, and adjusts its own actions.
+- **Semantic Unix pipelines** — pipe-friendly interaction (`|`) lets pony be
+  embedded in shell scripts for Semantic Unix Pipelines and flexible agentic
+  pipelines.
+- **Voice-command micro-agent** — a tiny execution micro-agent for voice-command
+  pipelines and tool orchestration.
+- **Heavyweight harness orchestrator** — orchestrate heavier external harnesses
+  and delegate tasks according to model, latency, context, and cost.
+- **API mocker** — use the scripted mock provider for offline API mocking and
+  reproducible agent tests.
+- **Pre-install security scanner** — quickly triage installers and downloaded
+  executables or libraries before running them, using read-only `plan` review,
+  guarded `exec`, and isolated instances.
 
 ## Requirements
 

@@ -4508,6 +4508,41 @@ assert_contains_fixed "bg e2e: deferred result delivered in-turn" "$_bgsess" "<b
 assert_contains "bg e2e: deferred output present" "$_bgsess" "BGDONE"
 assert_contains "bg e2e: model continued after result" "$T/bg/out.txt" "AFTER-BG"
 
+# Non-interactive -p must wait for a background job that outlives the turn,
+# collect its result, and continue with another agent turn.
+mkdir -p "$T/bglate/data/sessions" "$T/bglate/tmp" "$T/bglate/conf" "$T/bglate/proj" "$T/bglate/mock"
+cp "$T/bg/conf/pony.conf" "$T/bglate/conf/pony.conf"
+cat > "$T/bglate/mock/001.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"starting late bg"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"bl","function":{"name":"exec","arguments":"{\"command\":\"sleep 0.5; printf LATE-BG\",\"background\":true}"}}]}}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+data: [DONE]
+SSE
+cat > "$T/bglate/mock/002.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"TURN-END"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+cat > "$T/bglate/mock/003.sse" <<'SSE'
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"AFTER-LATE"},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+data: [DONE]
+SSE
+(
+	cd "$T/bglate/proj" || exit 1
+	PONY_HOME="$T/bglate/conf" PONY_DATA_DIR="$T/bglate/data" \
+		PONY_SESSIONS_DIR="$T/bglate/data/sessions" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --mock-dir "$T/bglate/mock" \
+		-p "late bg test" > "$T/bglate/out.txt" 2>&1
+)
+assert_eq "bg late: -p exits 0 after pending job settles" "0" "$?"
+assert_contains "bg late: initial turn output preserved" "$T/bglate/out.txt" "TURN-END"
+assert_contains "bg late: follow-up turn output delivered" "$T/bglate/out.txt" "AFTER-LATE"
+assert_contains_fixed "bg late: background marker emitted" "$T/bglate/out.txt" "[background] bg_"
+_bglsess=$(ls "$T"/bglate/data/sessions/*.output.jsonl 2>/dev/null | head -1)
+assert_contains "bg late: result message stored" "$_bglsess" "LATE-BG"
+assert_contains "bg late: result delivered once" "$_bglsess" '"content":"AFTER-LATE"'
+
 cat > "$T/bg/unit.sh" <<'EOF'
 #!/bin/sh
 . "$PN_TEST_SRC/lib/util.sh"

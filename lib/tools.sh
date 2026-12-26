@@ -694,6 +694,60 @@ bg_session_pending() {
 	return 0
 }
 
+# bg_wait_ready — wait until a current-session job completes or none remain.
+# Snapshots pending job dirs once, then adaptively checks only their rc files;
+# sets PN_BG_PENDING/PN_BG_READY.
+bg_wait_ready() {
+	PN_BG_PENDING=0
+	PN_BG_READY=0
+	bg_dir_set
+	[ -d "$PN_BG_DIR_PATH" ] || return 0
+	_bwr_dirs=""
+	for _bwr_dir in "$PN_BG_DIR_PATH"/bg_*; do
+		[ -d "$_bwr_dir" ] || continue
+		[ -f "$_bwr_dir/notified" ] && continue
+		_bwr_sess=""
+		IFS= read -r _bwr_sess < "$_bwr_dir/session" 2>/dev/null || :
+		[ "$_bwr_sess" = "${PN_SESSION_NAME:-}" ] || continue
+		_bwr_sfile=""
+		IFS= read -r _bwr_sfile < "$_bwr_dir/session_file" 2>/dev/null || :
+		[ "$_bwr_sfile" = "${PN_SESSION_FILE:-~$$}" ] || continue
+		if [ -f "$_bwr_dir/rc" ]; then
+			PN_BG_READY=1
+			return 0
+		fi
+		PN_BG_PENDING=1
+		_bwr_dirs="${_bwr_dirs}${_bwr_dirs:+ }$_bwr_dir"
+	done
+	[ "$PN_BG_PENDING" = 1 ] || return 0
+	_bwr_delay=0.1
+	while :; do
+		_bwr_alive=0
+		for _bwr_dir in $_bwr_dirs; do
+			[ -d "$_bwr_dir" ] || continue
+			_bwr_alive=1
+			if [ -f "$_bwr_dir/rc" ]; then
+				PN_BG_PENDING=0
+				PN_BG_READY=1
+				return 0
+			fi
+		done
+		if [ "$_bwr_alive" = 0 ]; then
+			PN_BG_PENDING=0
+			return 0
+		fi
+		if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
+			return 130
+		fi
+		sleep "$_bwr_delay" 2>/dev/null || sleep 1
+		case "$_bwr_delay" in
+			0.1) _bwr_delay=0.2 ;;
+			0.2) _bwr_delay=0.4 ;;
+			0.4) _bwr_delay=0.5 ;;
+		esac
+	done
+}
+
 # bg_collect — append <background-result> messages for completed jobs of the
 # current session that were not reported yet. Sets PN_BG_COLLECTED and
 # PN_BG_EVENTS (newline-separated "id exit=rc command" summaries).

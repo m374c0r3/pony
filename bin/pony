@@ -29,7 +29,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.65.0"
+PN_VERSION="0.65.1"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -858,7 +858,12 @@ if [ -n "${PN_PROMPT_SET:-}" ]; then
 	session_pid_register
 	agent_user_message "$PN_PROMPT"
 	agent_turn
-	exit $?
+	_arc=$?
+	if [ "$_arc" -eq 0 ]; then
+		agent_background_followup
+		_arc=$?
+	fi
+	exit "$_arc"
 fi
 
 if [ ! -t 0 ]; then

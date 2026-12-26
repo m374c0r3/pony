@@ -464,6 +464,40 @@ agent_turn() {
 	return 0
 }
 
+# agent_background_followup — after a non-interactive turn, wait for pending
+# session background jobs, deliver their results to the agent, and continue
+# turns until no uncollected jobs remain.
+agent_background_followup() {
+	while :; do
+		command -v bg_collect >/dev/null 2>&1 || return 0
+		bg_collect || :
+		if [ "${PN_BG_COLLECTED:-0}" -gt 0 ]; then
+			if [ -n "${PN_BG_EVENTS:-}" ]; then
+				if command -v tui_event >/dev/null 2>&1; then
+					while IFS= read -r _abg_ev || [ -n "$_abg_ev" ]; do
+						[ -n "$_abg_ev" ] || continue
+						tui_event "[background] $_abg_ev"
+					done <<EOF
+$PN_BG_EVENTS
+EOF
+				elif ! pn_is_quiet && ! pn_is_raw; then
+					printf '%s\n' "$PN_BG_EVENTS"
+				fi
+			fi
+			PN_BG_EVENTS=""
+			agent_turn
+			_abg_rc=$?
+			[ "$_abg_rc" -eq 0 ] || return "$_abg_rc"
+			continue
+		fi
+		command -v bg_wait_ready >/dev/null 2>&1 || return 0
+		bg_wait_ready || return $?
+		if [ "${PN_BG_PENDING:-0}" != 1 ] && [ "${PN_BG_READY:-0}" != 1 ]; then
+			return 0
+		fi
+	done
+}
+
 agent_run_tools() {
 	_ard_root="$PN_TMP/agent_calls"
 	rm -rf "$_ard_root"

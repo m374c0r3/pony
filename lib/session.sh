@@ -854,7 +854,7 @@ session_import() {
 	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/session-import.awk" \
 		-v INFILE="$_si_file" -v NEWCWD="$_si_cwd" \
 		-v NEWNAME="$_si_name" -v OUT_STATE="$_si_imp_state" \
-		> "$_si_norm" 2> "$PN_TMP/import.err"
+		</dev/null > "$_si_norm" 2> "$PN_TMP/import.err"
 	_si_rc=$?
 	if [ "$_si_rc" -ne 0 ] || [ ! -s "$_si_norm" ]; then
 		_si_err=$(cat "$PN_TMP/import.err" 2>/dev/null)

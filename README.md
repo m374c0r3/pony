@@ -11,7 +11,7 @@ initramfs and swarm deployments. No Node, Python, jq, or build step at runtime.
 
 [![License: GPLv3 ∧ FAIWL](https://img.shields.io/badge/license-GPLv3%20%E2%88%A7%20FAIWL-blue)](https://github.com/m374c0r3/faiwl)
 [![Runtime: POSIX sh + AWK](https://img.shields.io/badge/runtime-POSIX%20sh%20%2B%20AWK-brightgreen)](#requirements)
-[![Tests: 1011](https://img.shields.io/badge/tests-1011%20passing-brightgreen)](#tests)
+[![Tests: 1012](https://img.shields.io/badge/tests-1012%20passing-brightgreen)](#tests)
 
 ## 🎉 First harness on QR-codes 🎉
 
@@ -23,9 +23,9 @@ initramfs and swarm deployments. No Node, Python, jq, or build step at runtime.
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.68.18, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.68.19, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.68.18 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.68.19 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
 | CLI startup median | **2.4 ms** | 126.1 ms | 47.2 ms |
 | CLI startup RSS | **0.7 MB** | 100.9 MB | 85.9 MB |
@@ -559,7 +559,7 @@ bash test/run.sh
 busybox sh test/run.sh
 ```
 
-The hermetic suite currently has **1011 checks** (same result on all three
+The hermetic suite currently has **1012 checks** (same result on all three
 shells) covering JSON/SSE parsing, UTF-8 including Cyrillic and emoji,
 read/write/edit/patch/exec flows, hooks/extensions, sessions, resume/follow,
 variants and model parameters, system prompts, plan/btw mode prompts, AGENTS.md,

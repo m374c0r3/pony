@@ -921,7 +921,7 @@ tool_todowrite() {
 	_td_err="$_td_tmp/todos.err"
 	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/todos.awk" \
 		-v MODE=set -v INFILE="$_a" -v OUT="$_td_json" \
-		-v MAX="${PONY_TODO_MAX:-100}" > "$_td_msg" 2> "$_td_err"
+		-v MAX="${PONY_TODO_MAX:-100}" </dev/null > "$_td_msg" 2> "$_td_err"
 	_td_rc=$?
 	if [ "$_td_rc" -ne 0 ]; then
 		[ -s "$_td_msg" ] && cat "$_td_msg"
@@ -950,7 +950,7 @@ todos_load() {
 todos_prompt() {
 	[ -s "$PN_TMP/todos.json" ] || return 0
 	_tp_lines=$(LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/todos.awk" \
-		-v MODE=show -v INFILE="$PN_TMP/todos.json" 2>/dev/null)
+		-v MODE=show -v INFILE="$PN_TMP/todos.json" </dev/null 2>/dev/null)
 	[ -n "$_tp_lines" ] || return 0
 	printf '\n\n## Todos\n\nCurrent todo list (update with todowrite when status changes):\n\n%s\n' "$_tp_lines"
 }
@@ -1095,7 +1095,7 @@ tool_cancel() {
 	_a=$1
 	_tmp="${PN_TOOL_TMP:-$PN_TMP}"
 	_ids=$(LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/json-array-strings.awk" \
-		-v KEY=ids -v INFILE="$_a" 2>/dev/null)
+		-v KEY=ids -v INFILE="$_a" </dev/null 2>/dev/null)
 	if [ -z "$_ids" ]; then
 		_one=$(json_get id "" "$_a")
 		[ -n "$_one" ] && _ids=$_one

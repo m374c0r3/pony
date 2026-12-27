@@ -52,7 +52,7 @@ _model_modality_json_list() {
 	_mmjl_file="$PN_TMP/modalities.json.tmp"
 	printf '%s' "$_mmjl_obj" > "$_mmjl_file" 2>/dev/null || return 1
 	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/json-array-strings.awk" \
-		-v KEY="$_mmjl_key" -v INFILE="$_mmjl_file" 2>/dev/null | paste -sd, -
+		-v KEY="$_mmjl_key" -v INFILE="$_mmjl_file" </dev/null 2>/dev/null | paste -sd, -
 	_mmjl_rc=$?
 	rm -f "$_mmjl_file" 2>/dev/null || :
 	return "$_mmjl_rc"

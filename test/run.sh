@@ -4281,6 +4281,25 @@ assert_contains_fixed "todos: persisted in session meta" "$T/newt/out.txt" 'meta
 assert_contains_fixed "todos: restored from session meta" "$T/newt/out.txt" "- [~] second"
 assert_contains "todos: invalid status rejected" "$T/newt/out.txt" "invalid status"
 assert_contains "todos: clear reported" "$T/newt/out.txt" "Todos cleared"
+
+_todo_dir="$T/todo-stdin"
+mkdir -p "$_todo_dir/tmp"
+_todo_fifo="$_todo_dir/fifo"
+rm -f "$_todo_fifo"
+mkfifo "$_todo_fifo"
+printf '%s' '[{"content":"fifo-todo","status":"pending"}]' > "$_todo_dir/tmp/todos.json"
+sleep 5 > "$_todo_fifo" &
+_todo_keeper=$!
+timeout 2 sh -c '. "$1/lib/util.sh"; . "$1/lib/json.sh"; . "$1/lib/tools.sh"; PN_AWK="$1/lib/awk"; PN_TMP="$2"; export PN_AWK PN_TMP; todos_prompt' sh "$PN_TEST_SRC" "$_todo_dir/tmp" < "$_todo_fifo" > "$_todo_dir/out" 2>&1
+_todo_rc=$?
+kill "$_todo_keeper" 2>/dev/null
+wait "$_todo_keeper" 2>/dev/null
+rm -f "$_todo_fifo"
+if [ "$_todo_rc" -eq 0 ] && grep -qF -- '- [ ] fifo-todo' "$_todo_dir/out"; then
+	ok "todos: prompt does not block on open stdin"
+else
+	ko "todos: prompt does not block on open stdin"
+fi
 assert_contains "secret: env already set" "$T/newt/out.txt" "MY_ENV_SECRET is already set (env scope)"
 assert_contains "secret: saved project scope" "$T/newt/out.txt" "NEW_SECRET is now set (project scope)"
 assert_contains_fixed "secret: stored in secret file" "$(ls "$T/newt/data/secrets"/project-*.env 2>/dev/null | head -1)" "NEW_SECRET=proj-secret-123"

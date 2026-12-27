@@ -24,9 +24,9 @@ initramfs and swarm deployments. No Node, Python, jq, or build step at runtime.
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.68.20, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.68.21, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.68.20 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.68.21 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
 | CLI startup median | **2.4 ms** | 126.1 ms | 47.2 ms |
 | CLI startup RSS | **0.7 MB** | 100.9 MB | 85.9 MB |
@@ -135,6 +135,10 @@ opencode runs standalone with `--title bench`, and pony runs
 - **Pre-install security scanner** — quickly triage installers and downloaded
   executables or libraries before running them, using read-only `plan` review,
   guarded `exec`, and isolated instances.
+- **Authorized red teaming and remote operations** — deploy the bundle through an
+  authenticated remote shell, keep agents bounded with reversible persistence,
+  and operate through resilient reconnecting channels; see the
+  [red-teaming cookbook](https://github.com/m374c0r3/awesome-pony/blob/main/cookbook/red-teaming.md).
 
 ## Requirements
 

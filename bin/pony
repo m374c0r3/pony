@@ -26,7 +26,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.68.32"
+PN_VERSION="0.68.33"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -601,9 +601,8 @@ if [ -n "${PN_PURGE:-}" ] || [ -n "${PN_CLEAN:-}" ]; then
 	fi
 	for _purge_path in "$PONY_SESSIONS_DIR" "$_purge_bg" "$_purge_data/exports" "$_purge_data/cache" "${PONY_HOME:-}/boot" "${PONY_HISTORY_FILE:-}"; do
 		[ -n "$_purge_path" ] || continue
-		[ "$_purge_path" = "/" ] && continue
+		case "$_purge_path" in / | // | ///) continue ;; esac
 		if [ -e "$_purge_path" ] || [ -L "$_purge_path" ]; then
-			case "$_purge_path" in / | // | ///) continue ;; esac
 			pn_safe_rm_rf "$_purge_path" || pn_die "purge: cannot remove $_purge_path"
 			printf 'purged: %s\n' "$_purge_path"
 		fi
@@ -636,9 +635,8 @@ if [ -n "${PN_PURGE:-}" ] || [ -n "${PN_CLEAN:-}" ]; then
 		set +f
 		for _purge_path in "$PONY_HOME" "${PONY_DATA_DIR:-}" "${PONY_SECRETS_DIR:-}"; do
 			[ -n "$_purge_path" ] || continue
-			[ "$_purge_path" = "/" ] && continue
-			[ -e "$_purge_path" ] || [ -L "$_purge_path" ] || continue
 			case "$_purge_path" in / | // | ///) continue ;; esac
+			[ -e "$_purge_path" ] || [ -L "$_purge_path" ] || continue
 			pn_safe_rm_rf "$_purge_path" || pn_die "purge: cannot remove $_purge_path"
 			printf 'purged: %s\n' "$_purge_path"
 		done

@@ -11,7 +11,7 @@ initramfs and swarm deployments. No Node, Python, jq, or build step at runtime.
 
 [![License: GPLv3 ∧ FAIWL](https://img.shields.io/badge/license-GPLv3%20%E2%88%A7%20FAIWL-blue)](https://github.com/m374c0r3/faiwl)
 [![Runtime: POSIX sh + AWK](https://img.shields.io/badge/runtime-POSIX%20sh%20%2B%20AWK-brightgreen)](#requirements)
-[![Tests: 1050](https://img.shields.io/badge/tests-1050%20passing-brightgreen)](#tests)
+[![Tests: 1052](https://img.shields.io/badge/tests-1052%20passing-brightgreen)](#tests)
 [![Awesome Pony](https://awesome.re/badge.svg)](https://github.com/m374c0r3/awesome-pony)
 
 ## 🎉 First harness on QR-codes 🎉
@@ -24,20 +24,20 @@ initramfs and swarm deployments. No Node, Python, jq, or build step at runtime.
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.68.33, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.68.34, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.68.33 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.68.34 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
-| CLI startup median | **2.4 ms** | 131.0 ms | 50.1 ms |
-| CLI startup RSS | **1.6 MB** | 101.1 MB | 88.1 MB |
+| CLI startup median | **2.6 ms** | 141.4 ms | 55.0 ms |
+| CLI startup RSS | **1.1 MB** | 100.8 MB | 88.5 MB |
 | Harness footprint (approx.) | **~100 KB** | ~160 MB | ~1.1 GB |
-| One-shot turn median | **65.2 ms** | 198.2 ms | 615.4 ms |
-| One-shot turn RSS | **19.8 MB** | 117.6 MB | 403.7 MB |
+| One-shot turn median | **77.5 ms** | 210.7 ms | 693.8 ms |
+| One-shot turn RSS | **19.8 MB** | 116.1 MB | 394.8 MB |
 | HTTP requests / turn | 1 | 1 | 1 |
 | Request bytes | 8242 | 5477 | 20497 |
 
-Pony is ~55× faster to start than pi and ~21× faster than opencode, with
-~3.0× and ~9.4× faster mock turns respectively. Footprint is approximate:
+Pony is ~54× faster to start than pi and ~21× faster than opencode, with
+~2.7× and ~9.0× faster mock turns respectively. Footprint is approximate:
 pony's **~100 KB** is its self-extracting bundle with 5–10 model connectors;
 pi (~160 MB) and opencode (~1.1 GB) are local installed package sizes. Latency
 excludes real model time; pi runs offline without session/skills/context/MCP,
@@ -182,7 +182,7 @@ state from before `--init`.
 
 Run without installing via `./bin/pony` or, on minimal systems, `busybox sh
 ./bin/pony`. `PONY_HOME` is the unified config/state directory (`~/.pony` by
-default); `PONY_DATA_DIR` defaults to it. `PONY_TMP` defaults to `${TMPDIR:-/tmp}`;
+default); `PONY_DATA_DIR` defaults to it. `PONY_TMP` defaults to `$PONY_HOME/tmp`;
 agent sessions receive `PN_TMP=$PONY_TMP/pony.<session-id>` as their temporary
 directory. Internal runtime scratch lives under `$PONY_HOME/boot/<session-id>`
 and is removed on exit or by `--clean`.
@@ -569,7 +569,7 @@ bash test/run.sh
 busybox sh test/run.sh
 ```
 
-The hermetic suite currently has **1050 checks** (same result on all three
+The hermetic suite currently has **1052 checks** (same result on all three
 shells) covering JSON/SSE parsing, UTF-8 including Cyrillic and emoji,
 read/write/edit/patch/exec flows, hooks/extensions, sessions, resume/follow,
 variants and model parameters, system prompts, plan/btw mode prompts, AGENTS.md,

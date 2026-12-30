@@ -6220,6 +6220,22 @@ if grep -qE "^$T/tmptest/exectmp/pony\.[0-9a-z]{6}$" "$T/tmptest/exec.out"; then
 else
 	ko "tmp: PN_TMP exported to child commands from PONY_TMP env"
 fi
+mkdir -p "$T/tmptest/defhome"
+(
+	cd "$T/tmptest/proj" || exit 1
+	unset PONY_TMP PN_TMP
+	PONY_HOME="$T/tmptest/defhome" PONY_DATA_DIR="$T/tmptest/data" \
+		PONY_SESSIONS_DIR="$T/tmptest/data/sessions" TMPDIR="$T/tmptest/tdir" \
+		$PN_SH "$PN_TEST_SRC/bin/pony" --exec \
+		'printf "%s\n%s\n" "$PONY_TMP" "$PN_TMP"' > "$T/tmptest/default.out" 2>&1
+)
+assert_contains_fixed "tmp: default PONY_TMP lives under PONY_HOME/tmp" \
+	"$T/tmptest/default.out" "$T/tmptest/defhome/tmp"
+if grep -qE "^$T/tmptest/defhome/tmp/pony\.[0-9a-z]{6}$" "$T/tmptest/default.out"; then
+	ok "tmp: default PN_TMP lives under PONY_HOME/tmp/pony.<id>"
+else
+	ko "tmp: default PN_TMP lives under PONY_HOME/tmp/pony.<id>"
+fi
 
 section "unit: reload temp path preserves old PN_TMP"
 mkdir -p "$T/ptmpres/old/pony.aaaa11" "$T/ptmpres/new" "$T/ptmpres/proj"
@@ -6328,9 +6344,9 @@ printf '0\n' > "$T/purge/home/bg/bg_test/rc"
 printf 'keep\n' > "$T/purge/home/exports/abc123.json"
 printf 'cache\n' > "$T/purge/home/cache/item"
 printf 'history\n' > "$T/purge/home/history"
-printf 'keep\n' > "$T/purge/keep.txt"
-mkdir -p "$T/purge/pony.stale"
-printf 'stale\n' > "$T/purge/pony.stale/file"
+mkdir -p "$T/purge/home/tmp/pony.stale"
+printf 'keep\n' > "$T/purge/home/tmp/keep.txt"
+printf 'stale\n' > "$T/purge/home/tmp/pony.stale/file"
 mkdir -p "$T/purge/home/boot/oldid"
 printf 'boot\n' > "$T/purge/home/boot/oldid/file"
 (
@@ -6347,7 +6363,7 @@ if [ ! -e "$T/purge/home/sessions" ] && [ ! -e "$T/purge/home/bg" ] && \
 else
 	ko "--clean: removes runtime files/directories"
 fi
-if [ ! -e "$T/purge/pony.stale" ] && [ -f "$T/purge/keep.txt" ]; then
+if [ ! -e "$T/purge/home/tmp/pony.stale" ] && [ -f "$T/purge/home/tmp/keep.txt" ]; then
 	ok "--clean: removes Pony temp dirs only"
 else
 	ko "--clean: removes Pony temp dirs only"
@@ -6371,12 +6387,13 @@ printf 'AGENTS\n' > "$T/purgeall/home/AGENTS.md"
 printf 'job\n' > "$T/purgeall/data/bg/job"
 printf 'sess\n' > "$T/purgeall/home/sessions/s1.output.jsonl"
 printf 'keep\n' > "$T/purgeall/keep.txt"
-mkdir -p "$T/purgeall/pony.stale"
-printf 'stale\n' > "$T/purgeall/pony.stale/file"
+mkdir -p "$T/purgeall/tmp/pony.stale"
+printf 'stale\n' > "$T/purgeall/tmp/pony.stale/file"
 (
 	cd "$T/purgeall/proj" || exit 1
 	PONY_HOME="$T/purgeall/home" PONY_DATA_DIR="$T/purgeall/data" \
 		PONY_SESSIONS_DIR="$T/purgeall/home/sessions" TMPDIR="$T/purgeall" \
+		PONY_TMP="$T/purgeall/tmp" \
 		$PN_SH "$PN_TEST_SRC/bin/pony" --purge > "$T/purgeall/out.txt" 2>&1
 )
 assert_eq "--purge: exit 0" "0" "$?"
@@ -6386,7 +6403,7 @@ else
 	ko "--purge: removes PONY_HOME and data directory"
 fi
 grep -qF "purged: $T/purgeall/home" "$T/purgeall/out.txt" && ok "--purge: reports removed PONY_HOME" || ko "--purge: reports removed PONY_HOME"
-if [ ! -e "$T/purgeall/pony.stale" ] && [ -f "$T/purgeall/keep.txt" ]; then
+if [ ! -e "$T/purgeall/tmp/pony.stale" ] && [ -f "$T/purgeall/keep.txt" ]; then
 	ok "--purge: removes Pony temp dirs only"
 else
 	ko "--purge: removes Pony temp dirs only"

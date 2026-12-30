@@ -76,7 +76,7 @@ config_defaults() {
 	: "${PONY_HOME:=$HOME/.pony}"
 	: "${PONY_DATA_DIR:=$PONY_HOME}"
 	: "${PONY_SESSIONS_DIR:=$PONY_DATA_DIR/sessions}"
-	: "${PONY_TMP:=${TMPDIR:-/tmp}}"
+	: "${PONY_TMP:=$PONY_HOME/tmp}"
 	: "${PONY_INPUT_FILE:=${PN_BOOT}/input.jsonl}"
 	: "${PONY_INPUT_POLL_INTERVAL:=10}"
 

@@ -2331,8 +2331,10 @@ printf '%s\n' '{"role":"user","content":"question"}' \
 PONY_PREVIEW="$T/fakebin/previewer"
 unset VISUAL EDITOR
 export PONY_PREVIEW
+PN_INTERRUPTED=1
+PN_POLL_WAKE=1
 tui_preview_last
-printf 'RC=%s\n' "$?"
+printf 'RC=%s INT=%s WAKE=%s\n' "$?" "$PN_INTERRUPTED" "$PN_POLL_WAKE"
 rm -f "$T/unit-tmp/preview.call"
 unset PONY_PREVIEW
 VISUAL="$T/fakebin/previewer"
@@ -2341,7 +2343,7 @@ tui_preview_last
 printf 'VIS_RC=%s\n' "$?"
 EOF
 T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/unit-tmp/preview-test.sh" > "$T/unit-tmp/preview.out" 2>&1
-assert_contains_fixed "preview: PONY_PREVIEW called for last assistant markdown" "$T/unit-tmp/preview.out" "RC=0"
+assert_contains_fixed "preview: PONY_PREVIEW called and Ctrl-C state reset" "$T/unit-tmp/preview.out" "RC=0 INT=0 WAKE=0"
 assert_contains_fixed "preview: PONY_PREVIEW receives temp markdown path" "$T/unit-tmp/preview.call" "PREVIEW_ARG="
 assert_contains_fixed "preview: markdown content written" "$T/unit-tmp/preview.call" "# Answer"
 assert_contains_fixed "preview: markdown body preserved" "$T/unit-tmp/preview.call" "body"

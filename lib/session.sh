@@ -58,22 +58,33 @@ session_state_set_path() {
 
 _session_boot_rebind() {
 	_sbr_id=$1
-	if [ -n "${PN_BOOT:-}" ] && [ -d "$PN_BOOT" ]; then
-		_sbr_new="${PN_BOOT%/*}/$_sbr_id"
-		if [ "$PN_BOOT" != "$_sbr_new" ]; then
-			[ ! -e "$_sbr_new" ] || return 1
-			mv "$PN_BOOT" "$_sbr_new" || return 1
-			PN_BOOT=$_sbr_new
-		fi
+	_sbr_boot_old=${PN_BOOT:-}
+	_sbr_tmp_old=${PN_TMP:-}
+	_sbr_boot_new=""
+	_sbr_tmp_new=""
+	if [ -n "$_sbr_boot_old" ] && [ -d "$_sbr_boot_old" ]; then
+		_sbr_boot_new="${_sbr_boot_old%/*}/$_sbr_id"
+		[ "$_sbr_boot_old" = "$_sbr_boot_new" ] || [ ! -e "$_sbr_boot_new" ] || return 1
 	fi
-	if [ -n "${PN_TMP:-}" ] && [ -n "${PONY_TMP:-}" ]; then
-		_sbr_newtmp="${PONY_TMP%/}/pony.$_sbr_id"
-		if [ "$PN_TMP" != "$_sbr_newtmp" ] && [ -d "$PN_TMP" ]; then
-			[ ! -e "$_sbr_newtmp" ] || return 1
-			mv "$PN_TMP" "$_sbr_newtmp" || return 1
-			PN_TMP=$_sbr_newtmp
-			export PN_TMP 2>/dev/null || :
+	if [ -n "$_sbr_tmp_old" ] && [ -n "${PONY_TMP:-}" ]; then
+		_sbr_tmp_new="${PONY_TMP%/}/pony.$_sbr_id"
+		[ "$_sbr_tmp_old" = "$_sbr_tmp_new" ] || [ ! -e "$_sbr_tmp_new" ] || return 1
+	fi
+	if [ -n "$_sbr_boot_new" ] && [ "$_sbr_boot_old" != "$_sbr_boot_new" ]; then
+		mv "$_sbr_boot_old" "$_sbr_boot_new" || return 1
+		PN_BOOT=$_sbr_boot_new
+	fi
+	if [ -n "$_sbr_tmp_new" ] && [ "$_sbr_tmp_old" != "$_sbr_tmp_new" ]; then
+		if [ -d "$_sbr_tmp_old" ]; then
+			if ! mv "$_sbr_tmp_old" "$_sbr_tmp_new"; then
+				[ -n "$_sbr_boot_new" ] && [ "$_sbr_boot_old" != "$_sbr_boot_new" ] && \
+					mv "$_sbr_boot_new" "$_sbr_boot_old" 2>/dev/null || :
+				PN_BOOT=$_sbr_boot_old
+				return 1
+			fi
 		fi
+		PN_TMP=$_sbr_tmp_new
+		export PN_TMP 2>/dev/null || :
 	fi
 	PN_SESSION_ID=$_sbr_id
 	return 0

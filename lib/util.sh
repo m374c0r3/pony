@@ -68,7 +68,19 @@ pn_tmp_session_init() {
 		pn_warn "cannot create temp dir: $PONY_TMP"
 		return 1
 	}
-	PN_TMP="${PONY_TMP%/}/pony.$PN_SESSION_ID"
+	PONY_TMP=$(cd "$PONY_TMP" 2>/dev/null && pwd) || {
+		pn_warn "cannot resolve temp dir: $PONY_TMP"
+		return 1
+	}
+	export PONY_TMP 2>/dev/null || :
+	_pti_new="${PONY_TMP%/}/pony.$PN_SESSION_ID"
+	if [ -n "${PN_TMP:-}" ] && [ "$PN_TMP" != "$_pti_new" ]; then
+		case "$PN_NL${PN_TMP_TRASH:-}$PN_NL" in
+			*"$PN_NL$PN_TMP$PN_NL"*) ;;
+			*) PN_TMP_TRASH="${PN_TMP_TRASH:+$PN_TMP_TRASH$PN_NL}$PN_TMP" ;;
+		esac
+	fi
+	PN_TMP=$_pti_new
 	( umask 077 && mkdir -p "$PN_TMP" ) || {
 		pn_warn "cannot create session temp dir: $PN_TMP"
 		return 1
@@ -1276,5 +1288,12 @@ pn_cleanup() {
 	[ -n "${PONY_KEEP_TMP:-}" ] && return 0
 	[ -n "${PN_BOOT:-}" ] && [ -d "$PN_BOOT" ] && rm -rf "$PN_BOOT"
 	[ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ] && rm -rf "$PN_TMP"
+	if [ -n "${PN_TMP_TRASH:-}" ]; then
+		while IFS= read -r _pct; do
+			[ -n "$_pct" ] && [ -d "$_pct" ] && rm -rf "$_pct"
+		done <<EOF
+$PN_TMP_TRASH
+EOF
+	fi
 	return 0
 }

@@ -6134,7 +6134,7 @@ PONY_PROVIDER="mock"
 PONY_MODEL="m"
 PONY_COLOR="never"
 PONY_SKILLS="off"
-PONY_TMP="rel-tmp"
+PONY_TMP="./rel-tmp/"
 EOF
 cat > "$T/tmptest/mock/001.sse" <<'SSE'
 data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"TMP-OK"},"finish_reason":"stop"}]}

@@ -26,7 +26,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.68.23"
+PN_VERSION="0.68.24"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -461,6 +461,8 @@ case "$_boot_home" in
 esac
 ( umask 077 && mkdir -p "$_boot_home/boot" ) || \
 	pn_die "cannot create boot dir: $_boot_home/boot"
+_boot_home=$(cd "$_boot_home" 2>/dev/null && pwd) || \
+	pn_die "cannot resolve boot home: $_boot_home"
 chmod 700 "$_boot_home/boot" 2>/dev/null || :
 PN_SESSION_ID=""
 PN_BOOT=""

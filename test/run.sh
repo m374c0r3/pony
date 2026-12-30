@@ -5805,7 +5805,15 @@ section "skills: progressive disclosure and bundled resources"
 mkdir -p "$T/skills/home/skills/demo/references" \
 	"$T/skills/home/skills/demo/assets" \
 	"$T/skills/home/skills/demo/scripts" \
+	"$T/skills/home/skill/legacy" \
 	"$T/skills/data/sessions" "$T/skills/tmp" "$T/skills/proj" "$T/skills/out"
+cat > "$T/skills/home/skill/legacy/SKILL.md" <<'EOF'
+---
+name: legacy
+description: Legacy singular skill directory
+---
+LEGACY-BODY
+EOF
 cat > "$T/skills/home/skills/demo/SKILL.md" <<'EOF'
 ---
 name: demo
@@ -5874,6 +5882,11 @@ EOF
 assert_eq "skills: unit harness exit 0" "0" "$?"
 assert_contains_fixed "skills: catalog lists folded description" "$T/skills/out/prompt.out" "- demo: Demo skill description loaded from a folded YAML block."
 assert_contains_fixed "skills: catalog lists flat skill" "$T/skills/out/prompt.out" "- flat: Flat skill without a directory."
+if ! grep -qF 'legacy' "$T/skills/out/prompt.out"; then
+	ok "skills: PONY_HOME/skill singular is excluded"
+else
+	ko "skills: PONY_HOME/skill singular is excluded"
+fi
 if grep -qF 'BODY-MARKER' "$T/skills/out/prompt.out"; then
 	ko "skills: catalog does not include SKILL.md body"
 else

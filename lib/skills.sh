@@ -5,7 +5,6 @@ skills_scan() {
 		off | no | 0 | false) return 0 ;;
 	esac
 	_skills_add_dir "$PONY_HOME/skills"
-	_skills_add_dir "$PONY_HOME/skill"
 	_skills_add_dir ".opencode/skills"
 	_skills_add_dir ".opencode/skill"
 	_skills_add_dir ".claude/skills"

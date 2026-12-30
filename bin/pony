@@ -26,7 +26,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.68.26"
+PN_VERSION="0.68.27"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -595,7 +595,7 @@ if [ -n "${PN_PURGE:-}" ] || [ -n "${PN_CLEAN:-}" ]; then
 	if [ -n "${PONY_TMP:-}" ] && [ -d "$PONY_TMP" ]; then
 		for _purge_tmp in "$PONY_TMP"/pony.*; do
 			[ -e "$_purge_tmp" ] || [ -L "$_purge_tmp" ] || continue
-			rm -rf -- "$_purge_tmp" || pn_die "purge: cannot remove $_purge_tmp"
+			pn_safe_rm_rf "$_purge_tmp" || pn_die "purge: cannot remove $_purge_tmp"
 			printf 'purged: %s\n' "$_purge_tmp"
 		done
 	fi
@@ -603,7 +603,8 @@ if [ -n "${PN_PURGE:-}" ] || [ -n "${PN_CLEAN:-}" ]; then
 		[ -n "$_purge_path" ] || continue
 		[ "$_purge_path" = "/" ] && continue
 		if [ -e "$_purge_path" ] || [ -L "$_purge_path" ]; then
-			rm -rf -- "$_purge_path" || pn_die "purge: cannot remove $_purge_path"
+			case "$_purge_path" in / | // | ///) continue ;; esac
+			pn_safe_rm_rf "$_purge_path" || pn_die "purge: cannot remove $_purge_path"
 			printf 'purged: %s\n' "$_purge_path"
 		fi
 	done
@@ -627,7 +628,7 @@ if [ -n "${PN_PURGE:-}" ] || [ -n "${PN_CLEAN:-}" ]; then
 				_li_cur=$(readlink -f "$_li_link" 2>/dev/null) || continue
 			fi
 			[ "$_li_cur" = "$_li_target" ] || continue
-			if rm -f -- "$_li_link" 2>/dev/null; then
+			if pn_safe_rm_f "$_li_link" 2>/dev/null; then
 				printf 'purged: %s\n' "$_li_link"
 			fi
 		done
@@ -637,7 +638,8 @@ if [ -n "${PN_PURGE:-}" ] || [ -n "${PN_CLEAN:-}" ]; then
 			[ -n "$_purge_path" ] || continue
 			[ "$_purge_path" = "/" ] && continue
 			[ -e "$_purge_path" ] || [ -L "$_purge_path" ] || continue
-			rm -rf -- "$_purge_path" || pn_die "purge: cannot remove $_purge_path"
+			case "$_purge_path" in / | // | ///) continue ;; esac
+			pn_safe_rm_rf "$_purge_path" || pn_die "purge: cannot remove $_purge_path"
 			printf 'purged: %s\n' "$_purge_path"
 		done
 	fi

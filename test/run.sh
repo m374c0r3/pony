@@ -6221,6 +6221,38 @@ assert_contains_fixed "reload tmp: old PN_TMP preserved" "$T/ptmpres/out.txt" "o
 assert_contains_fixed "reload tmp: new PN_TMP created" "$T/ptmpres/out.txt" "newdir=yes"
 assert_contains_fixed "reload tmp: PN_TMP switched" "$T/ptmpres/out.txt" "newpath=yes"
 
+section "unit: safe rm helpers reject unsafe paths"
+mkdir -p "$T/srm/safe/sub"
+printf 'keep\n' > "$T/srm/keep.txt"
+cat > "$T/srm/test.sh" <<'EOF'
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+pn_resolve_rm_path "" && echo empty=yes || echo empty=no
+pn_resolve_rm_path "/" && echo root=yes || echo root=no
+pn_resolve_rm_path "." && echo dot=yes || echo dot=no
+pn_resolve_rm_path ".." && echo dotdot=yes || echo dotdot=no
+pn_safe_rm_rf "$T/srm/safe/../safe/sub/" && echo nested=yes || echo nested=no
+pn_safe_rm_f "$T/srm/missing/file" && echo missingparent=yes || echo missingparent=no
+PN_BOOT=""
+pn_boot_rm not-root-file && echo bootrm=yes || echo bootrm=no
+PN_BOOT=/
+pn_boot_rm not-root-file && echo bootroot=yes || echo bootroot=no
+EOF
+T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/srm/test.sh" > "$T/srm/out.txt" 2>&1
+assert_contains_fixed "safe rm: empty path rejected" "$T/srm/out.txt" "empty=no"
+assert_contains_fixed "safe rm: root path rejected" "$T/srm/out.txt" "root=no"
+assert_contains_fixed "safe rm: dot rejected" "$T/srm/out.txt" "dot=no"
+assert_contains_fixed "safe rm: dotdot rejected" "$T/srm/out.txt" "dotdot=no"
+assert_contains_fixed "safe rm: canonical nested dir removed" "$T/srm/out.txt" "nested=yes"
+assert_contains_fixed "safe rm: missing parent is no-op" "$T/srm/out.txt" "missingparent=yes"
+assert_contains_fixed "safe rm: empty PN_BOOT no-op" "$T/srm/out.txt" "bootrm=yes"
+assert_contains_fixed "safe rm: root PN_BOOT no-op" "$T/srm/out.txt" "bootroot=yes"
+if [ -f "$T/srm/keep.txt" ] && [ ! -e "$T/srm/safe/sub" ]; then
+	ok "safe rm: unrelated files preserved"
+else
+	ko "safe rm: unrelated files preserved"
+fi
+
 section "unit: boot dir and temp dir rebind on session id collision"
 mkdir -p "$T/collide/home/boot/aaaa11" "$T/collide/tmp/pony.aaaa11" \
 	"$T/collide/sessions"

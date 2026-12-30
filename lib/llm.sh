@@ -158,7 +158,7 @@ llm_system_prompt() {
 				if cp "$_lea_file" "$_lea_tmp" 2>/dev/null; then
 					pn_trunc "$_lea_tmp" "$_ag_max"
 					cat "$_lea_tmp" 2>/dev/null
-					rm -f "$_lea_tmp" 2>/dev/null || :
+					pn_safe_rm_f "$_lea_tmp" 2>/dev/null || :
 				else
 					head -c "$_ag_max" "$_lea_file" 2>/dev/null
 				fi
@@ -312,6 +312,7 @@ PN_AWK_CMD=""
 PN_AWK_CMD_SET=""
 llm_awk_cmd() {
 	[ -z "$PN_AWK_CMD_SET" ] || return 0
+	[ -n "${PN_BOOT:-}" ] || { PN_AWK_CMD="awk"; PN_AWK_CMD_SET=1; return 0; }
 	_lea_tmp="${PN_BOOT}/awk.probe.$$"
 	LC_ALL=C awk --version > "$_lea_tmp" 2>&1 || :
 	_lea_ver=""
@@ -337,7 +338,7 @@ llm_awk_cmd() {
 			esac
 			;;
 	esac
-	rm -f "$_lea_tmp" 2>/dev/null || :
+	pn_safe_rm_f "$_lea_tmp" 2>/dev/null || :
 	PN_AWK_CMD_SET=1
 }
 
@@ -437,7 +438,7 @@ _llm_wait_done() {
 	_lwd_start=$PN_NOW_MS
 	while [ ! -f "$PN_BOOT/sse.done" ]; do
 		if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "$PN_BOOT/sig.usr1" ]; then
-			rm -f "$PN_BOOT/sig.usr1" 2>/dev/null || :
+			pn_boot_rm sig.usr1 2>/dev/null || :
 			PN_SIGNAL_USR1=0
 			PN_EVENT_USR1=1
 			PN_INTERRUPTED=1
@@ -445,7 +446,7 @@ _llm_wait_done() {
 			break
 		fi
 		if [ "${PN_SIGNAL_USR2:-0}" = 1 ] || [ -f "$PN_BOOT/sig.usr2" ]; then
-			rm -f "$PN_BOOT/sig.usr2" 2>/dev/null || :
+			pn_boot_rm sig.usr2 2>/dev/null || :
 			PN_SIGNAL_USR2=0
 			command -v llm_drain_phase_hooks >/dev/null 2>&1 && llm_drain_phase_hooks || :
 			pn_event_poll force || :
@@ -457,7 +458,7 @@ _llm_wait_done() {
 		if [ "${PN_PAUSED:-0}" = 1 ]; then
 			pn_wait_until_cont
 			if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "$PN_BOOT/sig.usr1" ]; then
-				rm -f "$PN_BOOT/sig.usr1" 2>/dev/null || :
+				pn_boot_rm sig.usr1 2>/dev/null || :
 				PN_SIGNAL_USR1=0
 				PN_EVENT_USR1=1
 				PN_INTERRUPTED=1
@@ -469,7 +470,7 @@ _llm_wait_done() {
 				break
 			fi
 			if [ "${PN_PAUSED:-0}" = 1 ]; then
-				rm -f "$PN_BOOT/llm.spin" 2>/dev/null || :
+				pn_boot_rm llm.spin 2>/dev/null || :
 				pn_poll_sleep
 				continue
 			fi
@@ -505,7 +506,7 @@ _llm_wait_done() {
 				continue
 			fi
 			_lwd_spin=0
-			rm -f "$PN_BOOT/llm.spin" 2>/dev/null || :
+			pn_boot_rm llm.spin 2>/dev/null || :
 		fi
 		if command -v pn_poll_sleep >/dev/null 2>&1; then
 			pn_poll_sleep
@@ -513,7 +514,7 @@ _llm_wait_done() {
 			sleep 10 2>/dev/null || sleep 10
 		fi
 	done
-	rm -f "$PN_BOOT/llm.spin" 2>/dev/null || :
+	pn_boot_rm llm.spin 2>/dev/null || :
 	command -v llm_drain_phase_hooks >/dev/null 2>&1 && llm_drain_phase_hooks || :
 	if [ "${PN_EVENT_USR1:-0}" = 1 ]; then
 		return 131
@@ -531,10 +532,12 @@ _llm_wait_done() {
 }
 
 llm_stream_exec() {
-	rm -f "$PN_BOOT/sse.done" "$PN_BOOT/sse.rc" 2>/dev/null || :
+	[ -n "${PN_BOOT:-}" ] || return 1
+	pn_boot_rm sse.done 2>/dev/null || :
+	pn_boot_rm sse.rc 2>/dev/null || :
 	if command -v mkfifo >/dev/null 2>&1; then
 		_lse_fifo="$PN_BOOT/sse.fifo"
-		rm -f "$_lse_fifo" 2>/dev/null || :
+		pn_safe_rm_f "$_lse_fifo" 2>/dev/null || :
 		if mkfifo "$_lse_fifo" 2>/dev/null; then
 			"$@" > "$_lse_fifo" 2>> "$PN_BOOT/sse.err" &
 			_lse_pid=$!
@@ -584,7 +587,9 @@ llm_stream_exec() {
 				fi
 				wait "$_lse_ppid" 2>/dev/null || :
 				wait "$_lse_pid" 2>/dev/null || :
-				rm -f "$_lse_fifo" "$PN_BOOT/sse.done" "$PN_BOOT/sse.rc" 2>/dev/null || :
+				pn_safe_rm_f "$_lse_fifo" 2>/dev/null || :
+				pn_boot_rm sse.done 2>/dev/null || :
+				pn_boot_rm sse.rc 2>/dev/null || :
 				if [ "${PN_EVENT_KILL:-0}" = 1 ]; then
 					command -v pn_exit_kill >/dev/null 2>&1 && pn_exit_kill
 				fi
@@ -600,7 +605,9 @@ llm_stream_exec() {
 			fi
 			wait "$_lse_ppid" 2>/dev/null || :
 			wait "$_lse_pid" 2>/dev/null || :
-			rm -f "$_lse_fifo" "$PN_BOOT/sse.done" "$PN_BOOT/sse.rc" 2>/dev/null || :
+			pn_safe_rm_f "$_lse_fifo" 2>/dev/null || :
+			pn_boot_rm sse.done 2>/dev/null || :
+			pn_boot_rm sse.rc 2>/dev/null || :
 			return "$_lse_rc"
 		fi
 	fi
@@ -633,7 +640,8 @@ llm_stream_exec() {
 			fi
 		fi
 		wait "$_lse_ppid" 2>/dev/null || :
-		rm -f "$PN_BOOT/sse.done" "$PN_BOOT/sse.rc" 2>/dev/null || :
+		pn_boot_rm sse.done 2>/dev/null || :
+		pn_boot_rm sse.rc 2>/dev/null || :
 		if [ "${PN_EVENT_KILL:-0}" = 1 ]; then
 			command -v pn_exit_kill >/dev/null 2>&1 && pn_exit_kill
 		fi
@@ -643,7 +651,8 @@ llm_stream_exec() {
 		return 130
 	fi
 	wait "$_lse_ppid" 2>/dev/null || :
-	rm -f "$PN_BOOT/sse.done" "$PN_BOOT/sse.rc" 2>/dev/null || :
+	pn_boot_rm sse.done 2>/dev/null || :
+	pn_boot_rm sse.rc 2>/dev/null || :
 	return "$_lse_rc"
 }
 
@@ -653,14 +662,14 @@ _llm_retry_wait() {
 	_lrw_deadline=$((PN_NOW_MS + _lrw_delay * 1000))
 	while :; do
 		if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "${PN_BOOT:-}/sig.usr1" ]; then
-			rm -f "${PN_BOOT:-}/sig.usr1" 2>/dev/null || :
+			pn_boot_rm sig.usr1 2>/dev/null || :
 			PN_SIGNAL_USR1=0
 			PN_EVENT_USR1=1
 			PN_INTERRUPTED=1
 			return 131
 		fi
 		if [ "${PN_SIGNAL_USR2:-0}" = 1 ] || [ -f "${PN_BOOT:-}/sig.usr2" ]; then
-			rm -f "${PN_BOOT:-}/sig.usr2" 2>/dev/null || :
+			pn_boot_rm sig.usr2 2>/dev/null || :
 			PN_SIGNAL_USR2=0
 			pn_event_poll force || :
 		fi
@@ -715,7 +724,7 @@ llm_stream() {
 			130 | 131) return "$_ls_rc" ;;
 		esac
 		if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "${PN_BOOT:-}/sig.usr1" ]; then
-			rm -f "${PN_BOOT:-}/sig.usr1" 2>/dev/null || :
+			pn_boot_rm sig.usr1 2>/dev/null || :
 			PN_SIGNAL_USR1=0
 			PN_EVENT_USR1=1
 			PN_INTERRUPTED=1

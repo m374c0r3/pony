@@ -487,8 +487,9 @@ EOF
 }
 
 agent_run_tools() {
+	[ -n "${PN_BOOT:-}" ] || return 1
 	_ard_root="$PN_BOOT/agent_calls"
-	rm -rf "$_ard_root"
+	pn_safe_rm_rf "$_ard_root" 2>/dev/null || :
 	mkdir -p "$_ard_root" || return 1
 	_ard_plan="$_ard_root/plan"
 	: > "$_ard_plan"
@@ -556,7 +557,7 @@ agent_run_tools() {
 			done < "$_ard_root/pids"
 			[ "$_ard_pending" = 1 ] || break
 			if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "$PN_BOOT/sig.usr1" ]; then
-				rm -f "$PN_BOOT/sig.usr1" 2>/dev/null || :
+				pn_boot_rm sig.usr1 2>/dev/null || :
 				PN_SIGNAL_USR1=0
 				if command -v config_reload >/dev/null 2>&1; then
 					config_reload >/dev/null 2>&1 || :
@@ -564,7 +565,7 @@ agent_run_tools() {
 				tui_note "configuration reloaded"
 			fi
 			if [ "${PN_SIGNAL_USR2:-0}" = 1 ] || [ -f "$PN_BOOT/sig.usr2" ]; then
-				rm -f "$PN_BOOT/sig.usr2" 2>/dev/null || :
+				pn_boot_rm sig.usr2 2>/dev/null || :
 				PN_SIGNAL_USR2=0
 				command -v pn_event_poll >/dev/null 2>&1 && pn_event_poll force || :
 			elif command -v pn_event_poll >/dev/null 2>&1 && command -v pn_poll_due >/dev/null 2>&1 && pn_poll_due; then

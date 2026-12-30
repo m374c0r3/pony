@@ -251,8 +251,9 @@ media_prepare_request() {
 	: > "$_mpr_map" 2>/dev/null || :
 	[ -n "${_mpr_msgs:-}" ] && [ -s "$_mpr_msgs" ] || return 0
 	LC_ALL=C grep -q '"media":' "$_mpr_msgs" 2>/dev/null || return 0
+	[ -n "${PN_BOOT:-}" ] || return 0
 	_mpr_b64dir="$PN_BOOT/media_b64"
-	rm -rf "$_mpr_b64dir" 2>/dev/null || :
+	pn_safe_rm_rf "$_mpr_b64dir" 2>/dev/null || :
 	_mpr_list="$PN_BOOT/media_list.tsv"
 	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/media-collect.awk" "$_mpr_msgs" > "$_mpr_list" 2>/dev/null || :
 	[ -s "$_mpr_list" ] || return 0

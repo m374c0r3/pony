@@ -164,7 +164,7 @@ tui_read_line() {
 		return 0
 	fi
 	_rl_marker="$PN_BOOT/tui_event.hit"
-	rm -f "$_rl_marker" 2>/dev/null || :
+	[ -n "${PN_BOOT:-}" ] && pn_safe_rm_f "$_rl_marker" 2>/dev/null || :
 	_rl_cols=${COLUMNS:-}
 	if _rl_sz=$(stty size 2>/dev/null); then
 		case "$_rl_sz" in
@@ -237,7 +237,7 @@ tui_read_line() {
 	fi
 	if [ -f "$_rl_marker" ]; then
 		printf '\r\033[J' > /dev/tty 2>/dev/null || :
-		rm -f "$_rl_marker" 2>/dev/null || :
+		[ -n "${PN_BOOT:-}" ] && pn_safe_rm_f "$_rl_marker" 2>/dev/null || :
 		_rl_rc=15
 	fi
 	if [ -n "$_rl_saved" ]; then

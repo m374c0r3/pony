@@ -49,12 +49,13 @@ _model_modality_norm() {
 _model_modality_json_list() {
 	_mmjl_obj=$1
 	_mmjl_key=$2
+	[ -n "${PN_BOOT:-}" ] || return 1
 	_mmjl_file="$PN_BOOT/modalities.json.tmp"
 	printf '%s' "$_mmjl_obj" > "$_mmjl_file" 2>/dev/null || return 1
 	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/json-array-strings.awk" \
 		-v KEY="$_mmjl_key" -v INFILE="$_mmjl_file" </dev/null 2>/dev/null | paste -sd, -
 	_mmjl_rc=$?
-	rm -f "$_mmjl_file" 2>/dev/null || :
+	pn_safe_rm_f "$_mmjl_file" 2>/dev/null || :
 	return "$_mmjl_rc"
 }
 

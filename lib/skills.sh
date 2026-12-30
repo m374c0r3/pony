@@ -244,11 +244,11 @@ skill_read() {
 	pn_file_size "$_skrd_path"; _skrd_sz=$PN_SIZE
 	printf 'Skill resource: %s\nPath: %s\n\n' "$_skrd_rel" "$_skrd_path"
 	if [ "$_skrd_sz" -gt "$_skrd_max" ]; then
-		_skrd_tmp="${PN_TOOL_TMP:-$PN_BOOT}/skill_read.out"
+		_skrd_tmp="${PN_TOOL_TMP:-${PN_BOOT:?}}/skill_read.out"
 		if cp "$_skrd_path" "$_skrd_tmp" 2>/dev/null; then
 			pn_trunc "$_skrd_tmp" "$_skrd_max"
 			cat "$_skrd_tmp" 2>/dev/null
-			rm -f "$_skrd_tmp" 2>/dev/null || :
+			pn_safe_rm_f "$_skrd_tmp" 2>/dev/null || :
 		else
 			head -c "$_skrd_max" "$_skrd_path" 2>/dev/null
 		fi
@@ -273,7 +273,7 @@ skill_run() {
 		printf 'skill: script not found: %s\n' "$_skrun_rel"
 		return 1
 	}
-	_skrun_out="${PN_TOOL_TMP:-$PN_BOOT}/skill_run.out"
+	_skrun_out="${PN_TOOL_TMP:-${PN_BOOT:?}}/skill_run.out"
 	(
 		cd "$_skrun_root" || exit 1
 		secrets_export_all 2>/dev/null || :
@@ -312,6 +312,6 @@ skill_run() {
 	else
 		cat "$_skrun_out" 2>/dev/null
 	fi
-	rm -f "$_skrun_out" 2>/dev/null || :
+	pn_safe_rm_f "$_skrun_out" 2>/dev/null || :
 	return "$_skrun_rc"
 }

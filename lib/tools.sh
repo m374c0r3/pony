@@ -351,6 +351,7 @@ tool_edit() {
 
 tool_exec() {
 	_a=$1
+	[ -n "${PN_TOOL_TMP:-${PN_BOOT:-}}" ] || { printf 'exec: temp dir unavailable\n'; return 1; }
 	_tmp="${PN_TOOL_TMP:-$PN_BOOT}"
 	json_get command "$_tmp/tool_cmd" "$_a"
 	if [ ! -s "$_tmp/tool_cmd" ]; then printf 'exec: missing command\n'; return 1; fi
@@ -390,7 +391,7 @@ tool_exec() {
 				cp "$_out" "$_scrub_out" 2>/dev/null || : > "$_scrub_out"
 				secrets_scrub_file "$_scrub_out"
 				head -c "$_max" "$_scrub_out"
-				rm -f "$_scrub_out" 2>/dev/null || :
+				pn_safe_rm_f "$_scrub_out" 2>/dev/null || :
 				printf '\n[command still running after %ss; moved to the background: id=%s]\nIts result will arrive as a <background-result kind="shell" id="%s"> message when it finishes, even after your turn ends. Do other work or end your turn; do not poll or run it again. Use the cancel tool with ids=["%s"] to stop it.\n' \
 					"$_t" "$_job" "$_job" "$_job"
 				return 0
@@ -411,7 +412,7 @@ tool_exec() {
 	if [ "$_rc" -ne 0 ]; then
 		printf '\n[exit code %s]' "$_rc"
 	fi
-	rm -rf "$_jobdir" 2>/dev/null || :
+	pn_safe_rm_rf "$_jobdir" 2>/dev/null || :
 	return "$_rc"
 }
 
@@ -554,7 +555,7 @@ secrets_write() {
 }
 
 bg_dir_set() {
-	PN_BG_DIR_PATH=${PONY_BG_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-${PN_BOOT}}}/bg}
+	PN_BG_DIR_PATH=${PONY_BG_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-${PN_BOOT:?}}}/bg}
 }
 
 bg_prune() {
@@ -567,7 +568,7 @@ bg_prune() {
 	[ -n "$_ls" ] || return 0
 	printf '%s\n' "$_ls" | while IFS= read -r _bp_id; do
 		[ -n "$_bp_id" ] || continue
-		[ -f "$_bp_base/$_bp_id/notified" ] && rm -rf "$_bp_base/$_bp_id" 2>/dev/null
+		[ -f "$_bp_base/$_bp_id/notified" ] && pn_safe_rm_rf "$_bp_base/$_bp_id" 2>/dev/null
 	done
 }
 
@@ -867,6 +868,7 @@ tool_glob() {
 
 tool_patch() {
 	_a=$1
+	[ -n "${PN_TOOL_TMP:-${PN_BOOT:-}}" ] || { printf 'patch: temp dir unavailable\n'; return 1; }
 	_pt_tmp="${PN_TOOL_TMP:-$PN_BOOT}"
 	_pt_file="$_pt_tmp/patch.txt"
 	json_get patchText "$_pt_file" "$_a"
@@ -878,7 +880,7 @@ tool_patch() {
 		return 1
 	fi
 	_pt_out="$_pt_tmp/patch_out"
-	rm -rf "$_pt_out"
+	pn_safe_rm_rf "$_pt_out" 2>/dev/null || :
 	mkdir -p "$_pt_out" || { printf 'patch: cannot create staging dir\n'; return 1; }
 	_pt_man="$_pt_tmp/patch.manifest"
 	_pt_sum="$_pt_tmp/patch.summary"
@@ -902,10 +904,10 @@ tool_patch() {
 				pn_path_dir "$_pt_path"
 				mkdir -p "$PN_DIR" 2>/dev/null || { printf 'patch: cannot create directory for %s\n' "$_pt_path"; return 1; }
 				cat "$_pt_tf" > "$_pt_path" 2>/dev/null || { printf 'patch: cannot write %s\n' "$_pt_path"; return 1; }
-				rm -f "$_pt_tf" 2>/dev/null || :
+				pn_safe_rm_f "$_pt_tf" 2>/dev/null || :
 				;;
 			D)
-				rm -f -- "$_pt_path" 2>/dev/null || { printf 'patch: cannot delete %s\n' "$_pt_path"; return 1; }
+				pn_safe_rm_f "$_pt_path" 2>/dev/null || { printf 'patch: cannot delete %s\n' "$_pt_path"; return 1; }
 				;;
 		esac
 	done < "$_pt_man"
@@ -1381,7 +1383,7 @@ tool_globals() {
 			if [ -f "$PN_BOOT/global_names" ]; then
 				LC_ALL=C awk -v n="$_pg_name" '$0 != n' "$PN_BOOT/global_names" > "$PN_BOOT/global_names.tmp" 2>/dev/null && \
 					mv "$PN_BOOT/global_names.tmp" "$PN_BOOT/global_names" 2>/dev/null || \
-					rm -f "$PN_BOOT/global_names.tmp" 2>/dev/null
+					pn_boot_rm global_names.tmp 2>/dev/null
 			fi
 			pn_state_save_session
 			printf 'unset %s\n' "$_pg_name"

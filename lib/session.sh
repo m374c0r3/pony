@@ -209,13 +209,15 @@ _session_meta_set() {
 	shift
 	[ -n "$_msm_file" ] && [ -f "$_msm_file" ] || return 1
 	[ "$#" -ge 2 ] || return 1
+	[ -n "${PN_BOOT:-}" ] || return 1
 	_msm_dir=$(mktemp -d "${PN_BOOT}/meta.XXXXXX" 2>/dev/null) || return 1
 	_msm_out=$(mktemp "${_msm_file}.meta.XXXXXX" 2>/dev/null) || {
-		rm -rf "$_msm_dir" 2>/dev/null
+		pn_safe_rm_rf "$_msm_dir" 2>/dev/null
 		return 1
 	}
 	: > "$_msm_dir/manifest" || {
-		rm -rf "$_msm_dir" "$_msm_out" 2>/dev/null
+		pn_safe_rm_rf "$_msm_dir" 2>/dev/null
+		pn_safe_rm_f "$_msm_out" 2>/dev/null
 		return 1
 	}
 	_msm_i=0
@@ -223,7 +225,8 @@ _session_meta_set() {
 		_msm_i=$((_msm_i + 1))
 		if ! printf '%s' "$2" > "$_msm_dir/v$_msm_i" ||
 			! printf '%s\t%s\n' "$1" "$_msm_dir/v$_msm_i" >> "$_msm_dir/manifest"; then
-			rm -rf "$_msm_dir" "$_msm_out" 2>/dev/null
+			pn_safe_rm_rf "$_msm_dir" 2>/dev/null
+			pn_safe_rm_f "$_msm_out" 2>/dev/null
 			return 1
 		fi
 		shift 2
@@ -238,8 +241,8 @@ _session_meta_set() {
 		} > "$_msm_out" && mv "$_msm_out" "$_msm_file"
 	) 2>/dev/null
 	_msm_rc=$?
-	[ "$_msm_rc" -eq 0 ] || rm -f "$_msm_out" 2>/dev/null
-	rm -rf "$_msm_dir" 2>/dev/null
+	[ "$_msm_rc" -eq 0 ] || pn_safe_rm_f "$_msm_out" 2>/dev/null
+	pn_safe_rm_rf "$_msm_dir" 2>/dev/null
 	return "$_msm_rc"
 }
 
@@ -728,7 +731,7 @@ session_delete() {
 	_sd_base=${_sd_file%.output.jsonl}
 	_sd_in="${_sd_base}.input.jsonl"
 	_sd_state="${_sd_base}.state"
-	_sd_bg="${PONY_BG_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-}}/bg}"
+	_sd_bg="${PONY_BG_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-${PN_BOOT:?}}}/bg}"
 	if [ -d "$_sd_bg" ]; then
 		for _sd_bgd in "$_sd_bg"/bg_*; do
 			[ -d "$_sd_bgd" ] || continue
@@ -736,16 +739,17 @@ session_delete() {
 			IFS= read -r _sd_bsf < "$_sd_bgd/session_file" 2>/dev/null || :
 			[ "$_sd_bsf" = "$_sd_file" ] || continue
 			command -v pn_bg_stop_dir >/dev/null 2>&1 && pn_bg_stop_dir "$_sd_bgd"
-			rm -rf -- "$_sd_bgd" 2>/dev/null || :
+			pn_safe_rm_rf "$_sd_bgd" 2>/dev/null || :
 		done
 	fi
-	_sd_exp="${PONY_DATA_DIR:-${PONY_HOME:-}}/exports/${_sd_name}.json"
-	rm -f "$_sd_file" "$_sd_in" "$_sd_state" "$_sd_exp" || {
+	_sd_exp="${PONY_DATA_DIR:-${PONY_HOME:-${PN_BOOT:?}}}/exports/${_sd_name}.json"
+	pn_safe_rm_f "$_sd_file" && pn_safe_rm_f "$_sd_in" && \
+		pn_safe_rm_f "$_sd_state" && pn_safe_rm_f "$_sd_exp" || {
 		pn_warn "delete: cannot remove session: $_sd_name"
 		return 1
 	}
 	for _sd_tmp in "$_sd_file".meta.* "$_sd_state".* "$_sd_in".* "$_sd_file".*.tmp; do
-		[ -e "$_sd_tmp" ] && rm -f -- "$_sd_tmp" 2>/dev/null || :
+		[ -e "$_sd_tmp" ] && pn_safe_rm_f "$_sd_tmp" 2>/dev/null || :
 	done
 	pn_hook hook_session delete "$_sd_name"
 	if [ -n "${PN_SESSION_FILE:-}" ] && [ "$_sd_file" = "$PN_SESSION_FILE" ]; then
@@ -826,7 +830,7 @@ session_revert() {
 	msg_count_set
 	pn_state_status idle
 	pn_state_save_session
-	rm -f "${PN_BOOT:-}/req.json" 2>/dev/null || :
+	pn_boot_rm req.json 2>/dev/null || :
 	pn_hook hook_session revert "${PN_SESSION_NAME:-}"
 	printf 'reverted %s message(s), %s remaining\n' "$_rv_n" "$_rv_keep"
 	return 0
@@ -910,9 +914,10 @@ session_import() {
 	session_init
 	session_alloc_name
 	_si_name=$PN_SESSION_NAME
+	[ -n "${PN_BOOT:-}" ] || { pn_warn "import: boot dir unavailable"; return 1; }
 	_si_norm="$PN_BOOT/import.jsonl"
 	_si_imp_state="$PN_BOOT/import.state"
-	rm -f "$_si_imp_state" 2>/dev/null || :
+	pn_safe_rm_f "$_si_imp_state" 2>/dev/null || :
 	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/session-import.awk" \
 		-v INFILE="$_si_file" -v NEWCWD="$_si_cwd" \
 		-v NEWNAME="$_si_name" -v OUT_STATE="$_si_imp_state" \

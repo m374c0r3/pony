@@ -82,6 +82,60 @@ pn_tmp_session_init() {
 	return 0
 }
 
+pn_resolve_rm_path() {
+	PN_SAFE_PATH=""
+	_pcrp=${1:-}
+	[ -n "$_pcrp" ] || return 1
+	while [ "${_pcrp%/}" != "$_pcrp" ]; do
+		_pcrp=${_pcrp%/}
+	done
+	[ -n "$_pcrp" ] || return 1
+	case "$_pcrp" in
+		*/*) _pcrp_dir=${_pcrp%/*}; _pcrp_base=${_pcrp##*/} ;;
+		*)   _pcrp_dir=.; _pcrp_base=$_pcrp ;;
+	esac
+	[ -n "$_pcrp_dir" ] || _pcrp_dir=/
+	case "$_pcrp_base" in '' | . | ..) return 1 ;; esac
+	_pcrp_old=$PWD
+	if ! cd "$_pcrp_dir" 2>/dev/null; then
+		cd "$_pcrp_old" 2>/dev/null || :
+		return 2
+	fi
+	_pcrp_abs=$PWD
+	cd "$_pcrp_old" 2>/dev/null || :
+	PN_SAFE_PATH="${_pcrp_abs%/}/$_pcrp_base"
+	case "$PN_SAFE_PATH" in '' | / | //) PN_SAFE_PATH=""; return 1 ;; esac
+	return 0
+}
+
+pn_safe_rm_f() {
+	PN_SAFE_PATH=""
+	pn_resolve_rm_path "${1:-}"
+	_pcrp_rc=$?
+	[ "$_pcrp_rc" -eq 2 ] && return 0
+	[ "$_pcrp_rc" -eq 0 ] || return 1
+	[ -n "$PN_SAFE_PATH" ] || return 1
+	case "$PN_SAFE_PATH" in / | //) return 1 ;; esac
+	rm -f -- "$PN_SAFE_PATH"
+}
+
+pn_safe_rm_rf() {
+	PN_SAFE_PATH=""
+	pn_resolve_rm_path "${1:-}"
+	_pcrp_rc=$?
+	[ "$_pcrp_rc" -eq 2 ] && return 0
+	[ "$_pcrp_rc" -eq 0 ] || return 1
+	[ -n "$PN_SAFE_PATH" ] || return 1
+	case "$PN_SAFE_PATH" in / | //) return 1 ;; esac
+	rm -rf -- "$PN_SAFE_PATH"
+}
+
+pn_boot_rm() {
+	case "${PN_BOOT:-}" in '' | / | // | ///) return 0 ;; esac
+	[ -d "$PN_BOOT" ] || return 0
+	pn_safe_rm_f "$PN_BOOT/$1"
+}
+
 pn_path_dir() {
 	case "$1" in
 		*/*) PN_DIR=${1%/*}; [ -n "$PN_DIR" ] || PN_DIR=/ ;;
@@ -791,7 +845,7 @@ pn_event_display() {
 pn_wait_until_cont() {
 	while [ "${PN_PAUSED:-0}" = 1 ]; do
 		if [ "${PN_SIGNAL_USR2:-0}" = 1 ] || [ -f "${PN_BOOT:-}/sig.usr2" ]; then
-			rm -f "${PN_BOOT:-}/sig.usr2" 2>/dev/null || :
+			pn_boot_rm sig.usr2 2>/dev/null || :
 			PN_SIGNAL_USR2=0
 			pn_event_poll force || :
 			continue
@@ -982,13 +1036,13 @@ EOF
 pn_process_signals() {
 	_ps_done=0
 	if [ "${PN_SIGNAL_USR2:-0}" = 1 ] || [ -f "${PN_BOOT:-}/sig.usr2" ]; then
-		rm -f "${PN_BOOT:-}/sig.usr2" 2>/dev/null || :
+		pn_boot_rm sig.usr2 2>/dev/null || :
 		PN_SIGNAL_USR2=0
 		pn_event_poll force || :
 		_ps_done=1
 	fi
 	if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "${PN_BOOT:-}/sig.usr1" ]; then
-		rm -f "${PN_BOOT:-}/sig.usr1" 2>/dev/null || :
+		pn_boot_rm sig.usr1 2>/dev/null || :
 		PN_SIGNAL_USR1=0
 		if command -v config_reload >/dev/null 2>&1; then
 			config_reload >/dev/null 2>&1 || :
@@ -1279,7 +1333,7 @@ pn_ps_report() {
 
 pn_cleanup() {
 	[ -n "${PONY_KEEP_TMP:-}" ] && return 0
-	[ -n "${PN_BOOT:-}" ] && [ -d "$PN_BOOT" ] && rm -rf "$PN_BOOT"
-	[ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ] && rm -rf "$PN_TMP"
+	[ -n "${PN_BOOT:-}" ] && [ -d "$PN_BOOT" ] && pn_safe_rm_rf "$PN_BOOT"
+	[ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ] && pn_safe_rm_rf "$PN_TMP"
 	return 0
 }

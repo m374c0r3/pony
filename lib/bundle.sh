@@ -1,4 +1,8 @@
 bundle_create() (
+	[ -n "${PN_BOOT:-}" ] && [ -d "$PN_BOOT" ] || {
+		pn_warn "bundle: boot dir unavailable"
+		exit 1
+	}
 	_b_dest=${1:-./pony}
 	[ -n "$_b_dest" ] || _b_dest=./pony
 	_b_dest_dir=.
@@ -37,7 +41,7 @@ bundle_create() (
 		exit 1
 	}
 	_b_out_tmp=""
-	trap 'rm -rf "$_b_tmp"; [ -n "${_b_out_tmp:-}" ] && rm -f "$_b_out_tmp"' 0 HUP INT TERM
+	trap 'pn_safe_rm_rf "$_b_tmp"; [ -n "${_b_out_tmp:-}" ] && pn_safe_rm_f "$_b_out_tmp"' 0 HUP INT TERM
 
 	if command -v tar >/dev/null 2>&1; then
 		_b_tar() { tar "$@"; }

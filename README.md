@@ -24,20 +24,20 @@ initramfs and swarm deployments. No Node, Python, jq, or build step at runtime.
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.68.34, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.68.35, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.68.34 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.68.35 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
-| CLI startup median | **2.6 ms** | 141.4 ms | 55.0 ms |
-| CLI startup RSS | **1.1 MB** | 100.8 MB | 88.5 MB |
+| CLI startup median | **2.7 ms** | 177.7 ms | 68.8 ms |
+| CLI startup RSS | **1.4 MB** | 101.0 MB | 88.5 MB |
 | Harness footprint (approx.) | **~100 KB** | ~160 MB | ~1.1 GB |
-| One-shot turn median | **77.5 ms** | 210.7 ms | 693.8 ms |
-| One-shot turn RSS | **19.8 MB** | 116.1 MB | 394.8 MB |
+| One-shot turn median | **86.3 ms** | 276.9 ms | 844.3 ms |
+| One-shot turn RSS | **19.7 MB** | 116.3 MB | 403.2 MB |
 | HTTP requests / turn | 1 | 1 | 1 |
 | Request bytes | 8242 | 5477 | 20497 |
 
-Pony is ~54× faster to start than pi and ~21× faster than opencode, with
-~2.7× and ~9.0× faster mock turns respectively. Footprint is approximate:
+Pony is ~66× faster to start than pi and ~25× faster than opencode, with
+~3.2× and ~9.8× faster mock turns respectively. Footprint is approximate:
 pony's **~100 KB** is its self-extracting bundle with 5–10 model connectors;
 pi (~160 MB) and opencode (~1.1 GB) are local installed package sizes. Latency
 excludes real model time; pi runs offline without session/skills/context/MCP,

@@ -48,7 +48,6 @@ pn_warn() { printf 'pony: %s\n' "$1" >&2; }
 pn_die()  { printf 'pony: %s\n' "$1" >&2; exit 1; }
 
 pn_tmp_normalize() {
-	[ -n "${PONY_TMP:-}" ] || PONY_TMP="${PONY_HOME:-${HOME:-$PWD}/.pony}/tmp"
 	case "$PONY_TMP" in
 		/*) ;;
 		*)

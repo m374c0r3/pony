@@ -73,9 +73,6 @@ pn_tmp_session_init() {
 	}
 	export PONY_TMP 2>/dev/null || :
 	_pti_new="${PONY_TMP%/}/pony.$PN_SESSION_ID"
-	if [ -n "${PN_TMP:-}" ] && [ "$PN_TMP" != "$_pti_new" ] && [ -d "$PN_TMP" ]; then
-		rm -rf -- "$PN_TMP" 2>/dev/null || :
-	fi
 	PN_TMP=$_pti_new
 	( umask 077 && mkdir -p "$PN_TMP" ) || {
 		pn_warn "cannot create session temp dir: $PN_TMP"

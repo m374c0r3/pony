@@ -6198,6 +6198,29 @@ else
 	ko "tmp: PN_TMP exported to child commands from PONY_TMP env"
 fi
 
+section "unit: reload temp path preserves old PN_TMP"
+mkdir -p "$T/ptmpres/old/pony.aaaa11" "$T/ptmpres/new" "$T/ptmpres/proj"
+printf 'keep\n' > "$T/ptmpres/old/pony.aaaa11/marker"
+cat > "$T/ptmpres/test.sh" <<'EOF'
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+PN_START_PWD="$T/ptmpres/proj"
+PN_SESSION_ID=aaaa11
+PONY_TMP="$T/ptmpres/old"
+PN_TMP="$PONY_TMP/pony.$PN_SESSION_ID"
+export PN_START_PWD PN_SESSION_ID PONY_TMP PN_TMP
+pn_tmp_session_init || exit 1
+PONY_TMP="$T/ptmpres/new"
+pn_tmp_session_init || exit 1
+[ -f "$T/ptmpres/old/pony.aaaa11/marker" ] && echo 'oldkeep=yes' || echo 'oldkeep=no'
+[ -d "$T/ptmpres/new/pony.aaaa11" ] && echo 'newdir=yes' || echo 'newdir=no'
+[ "$PN_TMP" = "$T/ptmpres/new/pony.aaaa11" ] && echo 'newpath=yes' || echo 'newpath=no'
+EOF
+T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/ptmpres/test.sh" > "$T/ptmpres/out.txt" 2>&1
+assert_contains_fixed "reload tmp: old PN_TMP preserved" "$T/ptmpres/out.txt" "oldkeep=yes"
+assert_contains_fixed "reload tmp: new PN_TMP created" "$T/ptmpres/out.txt" "newdir=yes"
+assert_contains_fixed "reload tmp: PN_TMP switched" "$T/ptmpres/out.txt" "newpath=yes"
+
 section "unit: boot dir and temp dir rebind on session id collision"
 mkdir -p "$T/collide/home/boot/aaaa11" "$T/collide/tmp/pony.aaaa11" \
 	"$T/collide/sessions"

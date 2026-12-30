@@ -49,7 +49,6 @@ pn_die()  { printf 'pony: %s\n' "$1" >&2; exit 1; }
 
 pn_tmp_normalize() {
 	[ -n "${PONY_TMP:-}" ] || PONY_TMP=${TMPDIR:-/tmp}
-	[ -n "$PONY_TMP" ] || PONY_TMP=/tmp
 	case "$PONY_TMP" in
 		/*) ;;
 		*)
@@ -74,11 +73,8 @@ pn_tmp_session_init() {
 	}
 	export PONY_TMP 2>/dev/null || :
 	_pti_new="${PONY_TMP%/}/pony.$PN_SESSION_ID"
-	if [ -n "${PN_TMP:-}" ] && [ "$PN_TMP" != "$_pti_new" ]; then
-		case "$PN_NL${PN_TMP_TRASH:-}$PN_NL" in
-			*"$PN_NL$PN_TMP$PN_NL"*) ;;
-			*) PN_TMP_TRASH="${PN_TMP_TRASH:+$PN_TMP_TRASH$PN_NL}$PN_TMP" ;;
-		esac
+	if [ -n "${PN_TMP:-}" ] && [ "$PN_TMP" != "$_pti_new" ] && [ -d "$PN_TMP" ]; then
+		rm -rf -- "$PN_TMP" 2>/dev/null || :
 	fi
 	PN_TMP=$_pti_new
 	( umask 077 && mkdir -p "$PN_TMP" ) || {
@@ -406,7 +402,7 @@ pn_count_lines() {
 
 pn_debug() {
 	[ -n "${PONY_DEBUG:-}" ] || return 0
-	printf '[%s] %s\n' "$(date +%H:%M:%S)" "$1" >> "${PN_BOOT:-/tmp}/debug.log"
+	printf '[%s] %s\n' "$(date +%H:%M:%S)" "$1" >> "${PN_BOOT}/debug.log"
 }
 
 pn_kill_tree() {
@@ -690,7 +686,7 @@ pn_export_pony_env() {
 		_pe_base=${PN_SESSION_FILE%.output.jsonl}
 		PONY_INPUT_FILE="${_pe_base}.input.jsonl"
 	else
-		PONY_INPUT_FILE=${PONY_INPUT_FILE:-${PN_BOOT:-/tmp}/input.jsonl}
+		PONY_INPUT_FILE=${PONY_INPUT_FILE:-${PN_BOOT}/input.jsonl}
 	fi
 	if [ "${PN_NO_SESSION_INPUT:-0}" != 1 ] && [ "${PONY_INPUT_FILE:-}" != "${PN_INPUT_LAST_PATH:-}" ]; then
 		PN_INPUT_NEXT_POLL_MS=0
@@ -1288,12 +1284,5 @@ pn_cleanup() {
 	[ -n "${PONY_KEEP_TMP:-}" ] && return 0
 	[ -n "${PN_BOOT:-}" ] && [ -d "$PN_BOOT" ] && rm -rf "$PN_BOOT"
 	[ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ] && rm -rf "$PN_TMP"
-	if [ -n "${PN_TMP_TRASH:-}" ]; then
-		while IFS= read -r _pct; do
-			[ -n "$_pct" ] && [ -d "$_pct" ] && rm -rf "$_pct"
-		done <<EOF
-$PN_TMP_TRASH
-EOF
-	fi
 	return 0
 }

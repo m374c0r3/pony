@@ -312,7 +312,7 @@ PN_AWK_CMD=""
 PN_AWK_CMD_SET=""
 llm_awk_cmd() {
 	[ -z "$PN_AWK_CMD_SET" ] || return 0
-	_lea_tmp="${PN_BOOT:-/tmp}/awk.probe.$$"
+	_lea_tmp="${PN_BOOT}/awk.probe.$$"
 	LC_ALL=C awk --version > "$_lea_tmp" 2>&1 || :
 	_lea_ver=""
 	IFS= read -r _lea_ver < "$_lea_tmp" 2>/dev/null || :

@@ -209,7 +209,7 @@ _session_meta_set() {
 	shift
 	[ -n "$_msm_file" ] && [ -f "$_msm_file" ] || return 1
 	[ "$#" -ge 2 ] || return 1
-	_msm_dir=$(mktemp -d "${PN_BOOT:-/tmp}/meta.XXXXXX" 2>/dev/null) || return 1
+	_msm_dir=$(mktemp -d "${PN_BOOT}/meta.XXXXXX" 2>/dev/null) || return 1
 	_msm_out=$(mktemp "${_msm_file}.meta.XXXXXX" 2>/dev/null) || {
 		rm -rf "$_msm_dir" 2>/dev/null
 		return 1

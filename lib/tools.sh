@@ -416,7 +416,7 @@ tool_exec() {
 }
 
 _secrets_paths() {
-	_sp_dir=${PONY_SECRETS_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-${PN_BOOT:-/tmp}}}/secrets}
+	_sp_dir=${PONY_SECRETS_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-${PN_BOOT}}}/secrets}
 	pn_slug_set "$PWD"
 	_sp_global=$_sp_dir/global.env
 	_sp_project=$_sp_dir/project-$PN_SLUG.env
@@ -554,7 +554,7 @@ secrets_write() {
 }
 
 bg_dir_set() {
-	PN_BG_DIR_PATH=${PONY_BG_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-${PN_BOOT:-/tmp}}}/bg}
+	PN_BG_DIR_PATH=${PONY_BG_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-${PN_BOOT}}}/bg}
 }
 
 bg_prune() {

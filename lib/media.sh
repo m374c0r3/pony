@@ -199,7 +199,7 @@ media_resize_image() {
 
 media_attach_add() {
 	_maa_path=${2:-}
-	_maa_out=${3:-${PN_BOOT:-/tmp}/attachments.jsonl}
+	_maa_out=${3:-${PN_BOOT}/attachments.jsonl}
 	if [ -z "$_maa_path" ]; then
 		pn_warn "media: missing file path"
 		return 1

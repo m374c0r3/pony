@@ -32,7 +32,7 @@ bundle_create() (
 	done
 
 	umask 077
-	_b_tmp=$(mktemp -d "${PN_BOOT:-${TMPDIR:-/tmp}}/bundle.XXXXXX") || {
+	_b_tmp=$(mktemp -d "${PN_BOOT}/bundle.XXXXXX") || {
 		pn_warn "bundle: mktemp failed"
 		exit 1
 	}

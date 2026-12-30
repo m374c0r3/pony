@@ -5488,6 +5488,14 @@ if grep -qF 'Manage external harnesses' "$PN_TEST_SRC/prompts/medium.md" && \
 else
 	ko "prompts: medium matches full without skill/extension auto-creation"
 fi
+if grep -qF '$PONY_HOME/skills/<name>/SKILL.md' "$PN_TEST_SRC/prompts/full.md" && \
+	grep -qF '$PONY_HOME/extensions/<name>.sh' "$PN_TEST_SRC/prompts/full.md" && \
+	grep -qF '$PONY_HOME/skills/<name>/SKILL.md' "$PN_TEST_SRC/prompts/medium.md" && \
+	grep -qF '$PONY_HOME/extensions/<name>.sh' "$PN_TEST_SRC/prompts/medium.md"; then
+	ok "prompts: full and medium include skill/extension creation paths"
+else
+	ko "prompts: full and medium missing skill/extension creation paths"
+fi
 if grep -qF 'Manage external harnesses' "$T/prompt-tools/mode-plan.txt" && \
 	grep -qF 'Current mode: PLAN' "$T/prompt-tools/mode-plan.txt" && \
 	grep -qF 'Mode rules override conflicting base-prompt instructions' "$T/prompt-tools/mode-plan.txt"; then

@@ -24,9 +24,9 @@ initramfs and swarm deployments. No Node, Python, jq, or build step at runtime.
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.68.21, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.68.22, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.68.21 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.68.22 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
 | CLI startup median | **2.4 ms** | 126.1 ms | 47.2 ms |
 | CLI startup RSS | **0.7 MB** | 100.9 MB | 85.9 MB |
@@ -548,9 +548,11 @@ See **System prompts** above for presets, custom prompts and state persistence.
 - **Extensions** — drop `*.sh` files into `~/.pony/extensions/`; register
   custom tools (`tool_register` + `tool_NAME`),
   providers/models (`provider_register`, `model_register`), or use hooks:
-  `hook_init`, `hook_tool_pre`, `hook_tool_post`, `hook_model_request`,
-  `hook_model_response`, `hook_model_error`, `hook_stream_phase`,
-  `hook_stream_end`, `hook_session`, `hook_background`, `hook_shutdown`.
+  `hook_init`, `hook_tool_pre`, `hook_tool_post`, `hook_system_prompt`,
+  `hook_model_request`, `hook_model_response`, `hook_model_error`,
+  `hook_stream_phase`, `hook_stream_end`, `hook_session`, `hook_background`,
+  `hook_shutdown`. `hook_system_prompt` may print text to append to the
+  system prompt before AGENTS.md sections.
   Hooks are trusted synchronous shell functions; signatures and core APIs are
   documented in `config/pony.conf` and `extensions/example.sh`.
 - **Skills** — progressive-disclosure `SKILL.md` packages with bounded

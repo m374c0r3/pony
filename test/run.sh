@@ -2000,6 +2000,30 @@ assert_contains_fixed "AGENTS.md: AGENTS.md preferred over AGENT.md" "$T/ag/out.
 assert_contains_fixed "AGENTS.md: tool path registers nearest nested instructions" "$T/ag/out.txt" "dynamic_nested=yes"
 assert_contains_fixed "AGENTS.md: PONY_AGENTS=off disables injection" "$T/ag/out.txt" "off=yes"
 
+# hook_system_prompt appends extension output before AGENTS.md
+mkdir -p "$T/syshook/conf" "$T/syshook/proj" "$T/syshook/tmp"
+printf 'AGENTS-AFTER-HOOK\n' > "$T/syshook/proj/AGENTS.md"
+cat > "$T/syshook/test.sh" <<'EOF'
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+. "$PN_TEST_SRC/lib/llm.sh"
+PN_AWK="$PN_TEST_SRC/lib/awk"; PN_TMP="$T/syshook/tmp"; PN_HOME="$PN_TEST_SRC"
+PONY_HOME="$T/syshook/conf"; PONY_SYSTEM_PROMPT=none; PONY_AGENTS=auto; PONY_AGENTS_MAX=32768
+export PN_AWK PN_TMP PN_HOME PONY_HOME PONY_SYSTEM_PROMPT PONY_AGENTS PONY_AGENTS_MAX
+hook_system_prompt() { printf '\n\nHOOK-SYSTEM-SECTION\n'; }
+cd "$T/syshook/proj" || exit 1
+llm_system_prompt > "$T/syshook/auto.out"
+awk 'index($0,"HOOK-SYSTEM-SECTION"){h=NR} index($0,"AGENTS-AFTER-HOOK"){a=NR} END { print (h>0 && a>h) ? "order=ok" : "order=bad" }' "$T/syshook/auto.out"
+PONY_AGENTS=off llm_system_prompt > "$T/syshook/off.out"
+if grep -qF 'HOOK-SYSTEM-SECTION' "$T/syshook/off.out"; then echo "off_hook=yes"; else echo "off_hook=no"; fi
+if [ "$(grep -cF 'AGENTS-AFTER-HOOK' "$T/syshook/off.out")" = 0 ]; then echo "off_agents=yes"; else echo "off_agents=no"; fi
+EOF
+T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/syshook/test.sh" > "$T/syshook/out.txt" 2>&1
+assert_contains_fixed "hook_system_prompt: appended before AGENTS.md" "$T/syshook/out.txt" "order=ok"
+assert_contains_fixed "hook_system_prompt: still runs with PONY_AGENTS=off" "$T/syshook/out.txt" "off_hook=yes"
+assert_contains_fixed "hook_system_prompt: AGENTS.md still disabled with PONY_AGENTS=off" "$T/syshook/out.txt" "off_agents=yes"
+
 # nested AGENTS.md discovered by a real tool call (background tool subshell)
 mkdir -p "$T/agdyn/conf" "$T/agdyn/proj/sub" "$T/agdyn/mock" "$T/agdyn/tmp" "$T/agdyn/data/sessions"
 cat > "$T/agdyn/conf/pony.conf" <<'EOF'
@@ -5535,6 +5559,7 @@ EOF
 cat > "$T/reload/conf/extensions/ext1.sh" <<'EOF'
 tool_register foo "foo tool" '{"type":"object","properties":{},"required":[]}'
 tool_foo() { printf 'foo\n'; }
+hook_system_prompt() { printf '\n\nRELOAD-HOOK-ONE\n'; }
 EOF
 cat > "$T/reload/pony.conf.new" <<'EOF'
 PONY_PROVIDER="mock"
@@ -5551,6 +5576,7 @@ EOF
 cat > "$T/reload/ext2.sh" <<'EOF'
 tool_register bar "bar tool" '{"type":"object","properties":{},"required":[]}'
 tool_bar() { printf 'bar\n'; }
+hook_system_prompt() { printf '\n\nRELOAD-HOOK-TWO\n'; }
 EOF
 cat > "$T/reload/reload-test.sh" <<'EOF'
 #!/bin/sh
@@ -5568,6 +5594,7 @@ for _f in util json systems config registry tools skills mode llm session compac
 	. "$PN_LIB/$_f.sh"
 done
 config_load
+llm_system_prompt > "$T/reload/hook-before.out"
 tool_enabled pony && printf 'has_pony=yes\n'
 printf 'initial=%s tools0=%s\n' "$PONY_MODEL" "$(tool_names)"
 config_switch_model 1
@@ -5593,6 +5620,7 @@ if config_reload; then
 else
 	printf 'reload_ok=0\n'
 fi
+llm_system_prompt > "$T/reload/hook-after.out"
 printf 'after_model=%s variant=%s mode=%s limit=%s tools=%s\n' \
 	"$PONY_MODEL" "$PONY_VARIANT" "$PONY_MODE" "$PONY_MAX_ITER" "$(tool_names)"
 model_has_variant m2 off && printf 'm2_off=yes\n'
@@ -5661,6 +5689,18 @@ else
 fi
 assert_contains_fixed "reload: new model variants registered" "$T/reload/out.txt" "m2_off=yes"
 assert_contains_fixed "reload: changed model variants registered" "$T/reload/out.txt" "m1_high=yes"
+if grep -qF 'RELOAD-HOOK-ONE' "$T/reload/hook-before.out" && \
+	! grep -qF 'RELOAD-HOOK-TWO' "$T/reload/hook-before.out"; then
+	ok "hook_system_prompt: initial extension hook active"
+else
+	ko "hook_system_prompt: initial extension hook active"
+fi
+if grep -qF 'RELOAD-HOOK-TWO' "$T/reload/hook-after.out" && \
+	! grep -qF 'RELOAD-HOOK-ONE' "$T/reload/hook-after.out"; then
+	ok "hook_system_prompt: reload replaces removed extension hook"
+else
+	ko "hook_system_prompt: reload replaces removed extension hook"
+fi
 assert_contains_fixed "/reload command reports reload" "$T/reload/dispatch-reload.out" "reloaded:"
 assert_contains "/title sets session title" "$T/reload/sess.output.jsonl" '"title":"New Title"'
 assert_contains_fixed "/title with no args shows current title" "$T/reload/title-show.out" "export PONY_TITLE='New Title'"

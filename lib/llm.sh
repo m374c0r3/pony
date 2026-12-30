@@ -141,6 +141,7 @@ llm_system_prompt() {
 	llm_mode_prompt
 	command -v skills_prompt >/dev/null 2>&1 && skills_prompt
 	command -v todos_prompt >/dev/null 2>&1 && todos_prompt
+	pn_hook hook_system_prompt
 
 	case "${PONY_AGENTS:-auto}" in
 		off | no | 0 | false) return 0 ;;

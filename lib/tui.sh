@@ -342,6 +342,26 @@ tui_last_message_md() {
 	[ -s "$PN_BOOT/preview.md" ]
 }
 
+tui_modal_cmd() {
+	_tmc_cmd=$1
+	_tmc_file=$2
+	_tmc_tty=$(stty -g 2>/dev/null) || _tmc_tty=""
+	if [ -t 0 ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
+		/bin/sh -c "exec $_tmc_cmd \"\$1\"" _ "$_tmc_file" < /dev/tty > /dev/tty 2>&1
+	else
+		/bin/sh -c "exec $_tmc_cmd \"\$1\"" _ "$_tmc_file"
+	fi
+	_tmc_rc=$?
+	if [ -n "$_tmc_tty" ]; then
+		stty "$_tmc_tty" 2>/dev/null || stty sane 2>/dev/null
+	else
+		stty sane 2>/dev/null
+	fi
+	PN_INTERRUPTED=0
+	PN_POLL_WAKE=0
+	return "$_tmc_rc"
+}
+
 tui_preview_last() {
 	_tpl_cmd=$(tui_preview_cmd)
 	if [ -z "$_tpl_cmd" ]; then
@@ -353,11 +373,7 @@ tui_preview_last() {
 		return 1
 	fi
 	_tpl_file="$PN_BOOT/preview.md"
-	if [ -t 0 ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
-		/bin/sh -c "$_tpl_cmd \"\$1\"" _ "$_tpl_file" < /dev/tty > /dev/tty 2>&1
-	else
-		/bin/sh -c "$_tpl_cmd \"\$1\"" _ "$_tpl_file"
-	fi || {
+	tui_modal_cmd "$_tpl_cmd" "$_tpl_file" || {
 		pn_warn "preview failed: $_tpl_cmd"
 		return 1
 	}
@@ -373,11 +389,7 @@ tui_edit_message() {
 	fi
 	_tem_file="$PN_BOOT/editor.txt"
 	printf '%s' "$_tem_init" > "$_tem_file" || return 1
-	if [ -t 0 ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
-		/bin/sh -c "$_tem_ed \"\$1\"" _ "$_tem_file" </dev/tty >/dev/tty 2>&1
-	else
-		/bin/sh -c "$_tem_ed \"\$1\"" _ "$_tem_file"
-	fi || {
+	tui_modal_cmd "$_tem_ed" "$_tem_file" || {
 		pn_warn "editor failed: $_tem_ed"
 		return 1
 	}

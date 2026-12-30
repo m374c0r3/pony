@@ -22,10 +22,10 @@ agent_interrupted_finish() {
 	PN_IN_AGENT_TURN=0
 	PN_INTERRUPTED=0
 	agent_state_idle
-	if [ "${PN_ITER:-0}" -gt 0 ] && [ -n "${PN_TMP:-}" ]; then
+	if [ "${PN_ITER:-0}" -gt 0 ] && [ -n "${PN_BOOT:-}" ]; then
 		_aif_last=""
-		[ -s "$PN_TMP/content.txt" ] && _aif_last="$PN_TMP/content.txt"
-		[ -n "$_aif_last" ] || { [ -s "$PN_TMP/thinking.txt" ] && _aif_last="$PN_TMP/thinking.txt"; }
+		[ -s "$PN_BOOT/content.txt" ] && _aif_last="$PN_BOOT/content.txt"
+		[ -n "$_aif_last" ] || { [ -s "$PN_BOOT/thinking.txt" ] && _aif_last="$PN_BOOT/thinking.txt"; }
 		[ -n "$_aif_last" ] && ! pn_ends_nl "$_aif_last" && printf '\n'
 	fi
 	if command -v tui_event >/dev/null 2>&1; then
@@ -44,16 +44,16 @@ agent_state_response() {
 	case "$_sr_nt" in '' | *[!0-9]*) _sr_nt=0 ;; esac
 	PN_STATE_IDLE=0
 	PN_STATE_REASONING=0
-	[ -s "$PN_TMP/thinking.txt" ] && PN_STATE_REASONING=1
+	[ -s "$PN_BOOT/thinking.txt" ] && PN_STATE_REASONING=1
 	PN_STATE_CONTENT=0
-	[ -s "$PN_TMP/content.txt" ] && PN_STATE_CONTENT=1
+	[ -s "$PN_BOOT/content.txt" ] && PN_STATE_CONTENT=1
 	PN_STATE_TOOL=0
 	if [ "$_sr_nt" -gt 0 ]; then
 		PN_STATE_TOOL=1
 		PN_STATE_STATUS=tool
-	elif [ -s "$PN_TMP/content.txt" ]; then
+	elif [ -s "$PN_BOOT/content.txt" ]; then
 		PN_STATE_STATUS=content
-	elif [ -s "$PN_TMP/thinking.txt" ]; then
+	elif [ -s "$PN_BOOT/thinking.txt" ]; then
 		PN_STATE_STATUS=reasoning
 	else
 		PN_STATE_STATUS=content
@@ -163,7 +163,7 @@ agent_turn() {
 		fi
 		llm_build_request
 		unset PN_REQ_MAX_TOKENS 2>/dev/null || :
-		pn_file_size "$PN_TMP/req.json"
+		pn_file_size "$PN_BOOT/req.json"
 		_in_est=$(((PN_SIZE + 3) / 4))
 		PN_LAST_IN_TOKENS=$_in_est
 		pn_limit_num_set "${PONY_MAX_TOKENS_IN:-off}"
@@ -213,8 +213,8 @@ agent_turn() {
 			fi
 			if [ "${PN_INPUT_RECEIVED:-0}" = 1 ]; then
 				if [ "${PN_EVENT_MESSAGE:-0}" = 1 ]; then
-					if [ -s "$PN_TMP/content.txt" ]; then
-						_pmsg_esc=$(json_esc < "$PN_TMP/content.txt")
+					if [ -s "$PN_BOOT/content.txt" ]; then
+						_pmsg_esc=$(json_esc < "$PN_BOOT/content.txt")
 						[ -n "$_pmsg_esc" ] && msg_append "{\"role\":\"assistant\",\"content\":\"$_pmsg_esc\"}"
 					fi
 					PN_EVENT_MESSAGE=0
@@ -248,15 +248,15 @@ agent_turn() {
 		fi
 
 		_fin=""
-		IFS= read -r _fin < "$PN_TMP/finish.txt" 2>/dev/null || :
-		pn_usage_read "$PN_TMP/usage.txt"
+		IFS= read -r _fin < "$PN_BOOT/finish.txt" 2>/dev/null || :
+		pn_usage_read "$PN_BOOT/usage.txt"
 		_pt=$PN_USAGE_IN
 		_ct=$PN_USAGE_OUT
 		if [ "$_pt" -ge 0 ] 2>/dev/null; then
 			_ctu=$_ct
 			[ "$_ctu" -ge 0 ] 2>/dev/null || _ctu=0
 			PN_CONTEXT_TOKENS=$((_pt + _ctu))
-			printf '%s\n' "$PN_CONTEXT_TOKENS" > "$PN_TMP/context_tokens"
+			printf '%s\n' "$PN_CONTEXT_TOKENS" > "$PN_BOOT/context_tokens"
 		else
 			_pt=""
 		fi
@@ -265,9 +265,9 @@ agent_turn() {
 		if [ -n "$_ct" ]; then
 			PN_LAST_OUT_TOKENS=$_ct
 		else
-			pn_file_size "$PN_TMP/content.txt"; _out_sz=$PN_SIZE
-			pn_file_size "$PN_TMP/thinking.txt"; _th_sz=$PN_SIZE
-			pn_file_size "$PN_TMP/toolcalls.jsonl"; _tc_sz=$PN_SIZE
+			pn_file_size "$PN_BOOT/content.txt"; _out_sz=$PN_SIZE
+			pn_file_size "$PN_BOOT/thinking.txt"; _th_sz=$PN_SIZE
+			pn_file_size "$PN_BOOT/toolcalls.jsonl"; _tc_sz=$PN_SIZE
 			PN_LAST_OUT_TOKENS=$(((_out_sz + _th_sz + _tc_sz + 3) / 4))
 		fi
 		case "${PN_LAST_IN_TOKENS:-0}" in '' | *[!0-9]*) PN_LAST_IN_TOKENS=0 ;; esac
@@ -288,19 +288,19 @@ agent_turn() {
 			PN_MAX_TOTAL_TOKENS_OUT_REACHED=1
 		fi
 
-		if [ -s "$PN_TMP/toolcalls.jsonl" ]; then
-			pn_file_lines "$PN_TMP/toolcalls.jsonl"; _nt=$PN_LINES
+		if [ -s "$PN_BOOT/toolcalls.jsonl" ]; then
+			pn_file_lines "$PN_BOOT/toolcalls.jsonl"; _nt=$PN_LINES
 		else
 			_nt=0
 		fi
 
-		_cesc=$(json_esc < "$PN_TMP/content.txt")
+		_cesc=$(json_esc < "$PN_BOOT/content.txt")
 		if [ "$_nt" -gt 0 ]; then
 			_tc=""
 			while IFS= read -r _tcl || [ -n "$_tcl" ]; do
 				[ -n "$_tcl" ] || continue
 				_tc="${_tc:+$_tc,}$_tcl"
-			done < "$PN_TMP/toolcalls.jsonl"
+			done < "$PN_BOOT/toolcalls.jsonl"
 			msg_append "{\"role\":\"assistant\",\"content\":\"$_cesc\",\"tool_calls\":[$_tc]}"
 		else
 			msg_append "{\"role\":\"assistant\",\"content\":\"$_cesc\"}"
@@ -445,9 +445,9 @@ agent_turn() {
 	if pn_is_raw; then
 		:
 	elif pn_is_quiet; then
-		if [ -s "$PN_TMP/content.txt" ]; then
-			cat "$PN_TMP/content.txt"
-			pn_ends_nl "$PN_TMP/content.txt" || printf '\n'
+		if [ -s "$PN_BOOT/content.txt" ]; then
+			cat "$PN_BOOT/content.txt"
+			pn_ends_nl "$PN_BOOT/content.txt" || printf '\n'
 		fi
 	else
 		tui_turn_stats "${PN_TOTAL_MS:-0}" "$PN_ITER"
@@ -487,7 +487,7 @@ EOF
 }
 
 agent_run_tools() {
-	_ard_root="$PN_TMP/agent_calls"
+	_ard_root="$PN_BOOT/agent_calls"
 	rm -rf "$_ard_root"
 	mkdir -p "$_ard_root" || return 1
 	_ard_plan="$_ard_root/plan"
@@ -506,7 +506,7 @@ agent_run_tools() {
 		IFS= read -r _ard_name < "$_ard_dir/name.txt" 2>/dev/null || :
 		[ -s "$_ard_dir/args.json" ] || printf '{}' > "$_ard_dir/args.json"
 		printf '%s\t%s\t%s\n' "$_ard_n" "$_ard_name" "$_ard_dir" >> "$_ard_plan"
-	done < "$PN_TMP/toolcalls.jsonl"
+	done < "$PN_BOOT/toolcalls.jsonl"
 
 	_ard_pids=""
 	: > "$_ard_root/pids"
@@ -555,16 +555,16 @@ agent_run_tools() {
 				fi
 			done < "$_ard_root/pids"
 			[ "$_ard_pending" = 1 ] || break
-			if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "$PN_TMP/sig.usr1" ]; then
-				rm -f "$PN_TMP/sig.usr1" 2>/dev/null || :
+			if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "$PN_BOOT/sig.usr1" ]; then
+				rm -f "$PN_BOOT/sig.usr1" 2>/dev/null || :
 				PN_SIGNAL_USR1=0
 				if command -v config_reload >/dev/null 2>&1; then
 					config_reload >/dev/null 2>&1 || :
 				fi
 				tui_note "configuration reloaded"
 			fi
-			if [ "${PN_SIGNAL_USR2:-0}" = 1 ] || [ -f "$PN_TMP/sig.usr2" ]; then
-				rm -f "$PN_TMP/sig.usr2" 2>/dev/null || :
+			if [ "${PN_SIGNAL_USR2:-0}" = 1 ] || [ -f "$PN_BOOT/sig.usr2" ]; then
+				rm -f "$PN_BOOT/sig.usr2" 2>/dev/null || :
 				PN_SIGNAL_USR2=0
 				command -v pn_event_poll >/dev/null 2>&1 && pn_event_poll force || :
 			elif command -v pn_event_poll >/dev/null 2>&1 && command -v pn_poll_due >/dev/null 2>&1 && pn_poll_due; then
@@ -625,11 +625,11 @@ agent_run_tools() {
 }
 
 agent_rollback() {
-	head -n "$1" "$PN_TMP/messages.jsonl" > "$PN_TMP/messages.rb" \
-		&& mv "$PN_TMP/messages.rb" "$PN_TMP/messages.jsonl"
+	head -n "$1" "$PN_BOOT/messages.jsonl" > "$PN_BOOT/messages.rb" \
+		&& mv "$PN_BOOT/messages.rb" "$PN_BOOT/messages.jsonl"
 	if [ -n "${PN_SESSION_FILE:-}" ] && [ -f "${PN_SESSION_FILE:-/nonexistent}" ]; then
-		head -n "$2" "$PN_SESSION_FILE" > "$PN_TMP/session.rb" \
-			&& mv "$PN_TMP/session.rb" "$PN_SESSION_FILE"
+		head -n "$2" "$PN_SESSION_FILE" > "$PN_BOOT/session.rb" \
+			&& mv "$PN_BOOT/session.rb" "$PN_SESSION_FILE"
 	fi
 	compact_reset
 	msg_count_set

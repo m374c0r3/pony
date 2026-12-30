@@ -76,7 +76,8 @@ config_defaults() {
 	: "${PONY_HOME:=$HOME/.pony}"
 	: "${PONY_DATA_DIR:=$PONY_HOME}"
 	: "${PONY_SESSIONS_DIR:=$PONY_DATA_DIR/sessions}"
-	: "${PONY_INPUT_FILE:=${PN_TMP:-/tmp}/input.jsonl}"
+	: "${PONY_TMP:=${TMPDIR:-/tmp}}"
+	: "${PONY_INPUT_FILE:=${PN_BOOT:-/tmp}/input.jsonl}"
 	: "${PONY_INPUT_POLL_INTERVAL:=10}"
 
 	: "${PONY_MODE:=build}"
@@ -205,7 +206,7 @@ config_defaults() {
 	: "${PONY_MOCK_DIR:=}"
 }
 
-_PN_ENV_VARS="PONY_HOME PONY_DATA_DIR PONY_SESSIONS_DIR PONY_INPUT_FILE PONY_INPUT_POLL_INTERVAL
+_PN_ENV_VARS="PONY_HOME PONY_DATA_DIR PONY_TMP PONY_SESSIONS_DIR PONY_INPUT_FILE PONY_INPUT_POLL_INTERVAL
 	PONY_MODE PONY_PLAN_PROMPT_FILE PONY_PLAN_DISABLE_TOOLS
 	PONY_BTW_PROMPT_FILE
 	PONY_PROVIDER PONY_MODEL PONY_VARIANT PONY_API_BASE PONY_API_KEY
@@ -353,15 +354,15 @@ config_reload() {
 	unset -f hook_init hook_tool_pre hook_tool_post hook_system_prompt hook_model_request hook_model_error \
 		hook_model_response hook_stream_end hook_stream_phase hook_session hook_background \
 		hook_shutdown 2>/dev/null || :
-	: > "$PN_TMP/toolreg"
-	: > "$PN_TMP/provreg"
-	: > "$PN_TMP/modelreg"
-	: > "$PN_TMP/modeltune.tsv"
-	: > "$PN_TMP/modalities.tsv"
-	: > "$PN_TMP/tools.enabled"
-	: > "$PN_TMP/tools.schemas.jsonl"
-	: > "$PN_TMP/skills.tsv"
-	: > "$PN_TMP/skills.dirs"
+	: > "$PN_BOOT/toolreg"
+	: > "$PN_BOOT/provreg"
+	: > "$PN_BOOT/modelreg"
+	: > "$PN_BOOT/modeltune.tsv"
+	: > "$PN_BOOT/modalities.tsv"
+	: > "$PN_BOOT/tools.enabled"
+	: > "$PN_BOOT/tools.schemas.jsonl"
+	: > "$PN_BOOT/skills.tsv"
+	: > "$PN_BOOT/skills.dirs"
 
 	PN_RT_MODE_SET=""
 	PN_RT_MODEL_SET=""
@@ -379,6 +380,9 @@ config_reload() {
 	PN_RT_SYSTEM_SET=""
 
 	config_load || return 1
+	if [ -n "${PN_SESSION_ID:-}" ]; then
+		pn_tmp_session_init || return 1
+	fi
 
 	if [ -n "$_rr_system_set" ]; then
 		if systems_target_to_id "$_rr_system"; then
@@ -493,6 +497,7 @@ config_load() {
 	fi
 	[ -n "${PN_CLI_MOCK_DIR:-}"   ] && PONY_MOCK_DIR="$PN_CLI_MOCK_DIR"
 	[ -n "${PN_CLI_MODE:-}"       ] && PONY_MODE="$PN_CLI_MODE"
+	pn_tmp_normalize
 	if [ -n "${PN_CLI_SYSTEM_PROMPT:-}" ]; then
 		if ! systems_target_to_id "$PN_CLI_SYSTEM_PROMPT"; then
 			printf 'pony: unknown system prompt: %s\n' "$PN_CLI_SYSTEM_PROMPT" >&2

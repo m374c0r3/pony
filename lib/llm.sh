@@ -105,8 +105,8 @@ agents_register_path() {
 					PN_AGENTS_EXTRA_FILES="${PN_AGENTS_EXTRA_FILES:+$PN_AGENTS_EXTRA_FILES$PN_NL}$_ar_f"
 					;;
 			esac
-			if [ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ]; then
-				printf '%s\n' "$_ar_f" >> "$PN_TMP/agents.extra" 2>/dev/null || :
+			if [ -n "${PN_BOOT:-}" ] && [ -d "$PN_BOOT" ]; then
+				printf '%s\n' "$_ar_f" >> "$PN_BOOT/agents.extra" 2>/dev/null || :
 			fi
 			return 0
 		fi
@@ -153,8 +153,8 @@ llm_system_prompt() {
 		pn_file_size "$_lea_file"; _lea_sz=$PN_SIZE
 		printf '\n\n## Instructions from %s\n\n' "$_lea_file"
 		if [ "$_lea_sz" -gt "$_ag_max" ] 2>/dev/null; then
-			if [ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ]; then
-				_lea_tmp="$PN_TMP/agents.cut"
+			if [ -n "${PN_BOOT:-}" ] && [ -d "$PN_BOOT" ]; then
+				_lea_tmp="$PN_BOOT/agents.cut"
 				if cp "$_lea_file" "$_lea_tmp" 2>/dev/null; then
 					pn_trunc "$_lea_tmp" "$_ag_max"
 					cat "$_lea_tmp" 2>/dev/null
@@ -202,8 +202,8 @@ llm_system_prompt() {
 $_lsp_ag_stack
 EOF
 	_lsp_ag_extra_src=""
-	if [ -n "${PN_TMP:-}" ] && [ -f "$PN_TMP/agents.extra" ]; then
-		_lsp_ag_extra_src=$(cat "$PN_TMP/agents.extra" 2>/dev/null)
+	if [ -n "${PN_BOOT:-}" ] && [ -f "$PN_BOOT/agents.extra" ]; then
+		_lsp_ag_extra_src=$(cat "$PN_BOOT/agents.extra" 2>/dev/null)
 	fi
 	_lsp_ag_extra_all="${PN_AGENTS_EXTRA_FILES:-}"
 	[ -n "$_lsp_ag_extra_src" ] && _lsp_ag_extra_all="${_lsp_ag_extra_all:+$_lsp_ag_extra_all$PN_NL}$_lsp_ag_extra_src"
@@ -244,13 +244,13 @@ llm_req_env_restore() {
 }
 
 llm_build_request() {
-	_req_msgs="${PN_REQ_MSGS:-$PN_TMP/messages.jsonl}"
+	_req_msgs="${PN_REQ_MSGS:-$PN_BOOT/messages.jsonl}"
 	if [ "${PN_REQ_TOOLS+set}" = set ]; then
 		_req_tools=$PN_REQ_TOOLS
 	else
-		_req_tools="$PN_TMP/tools.schemas.jsonl"
+		_req_tools="$PN_BOOT/tools.schemas.jsonl"
 	fi
-	_req_sys_file="$PN_TMP/sys.txt"
+	_req_sys_file="$PN_BOOT/sys.txt"
 	if [ -n "${PN_REQ_SYS_FILE:-}" ]; then
 		cp "$PN_REQ_SYS_FILE" "$_req_sys_file"
 	elif [ "${PN_REQ_SYS+set}" = set ]; then
@@ -276,8 +276,8 @@ llm_build_request() {
 	if [ "$_req_force" = 0 ] && [ "$_req_flavor" = anthropic ]; then
 		_req_max=8192
 	fi
-	model_params_write "$PN_TMP/params.json" 2>/dev/null || printf '{}\n' > "$PN_TMP/params.json"
-	_media_map="$PN_TMP/media.map"
+	model_params_write "$PN_BOOT/params.json" 2>/dev/null || printf '{}\n' > "$PN_BOOT/params.json"
+	_media_map="$PN_BOOT/media.map"
 	: > "$_media_map" 2>/dev/null || :
 	if command -v media_prepare_request >/dev/null 2>&1; then
 		media_prepare_request "$_req_msgs" "$_media_map" 2>/dev/null || :
@@ -289,11 +289,11 @@ llm_build_request() {
 		-v FORCE_MAX="$_req_force" \
 		-v TOOLS_FILE="$_req_tools" \
 		-v SYS_FILE="$_req_sys_file" \
-		-v PARAMS_FILE="$PN_TMP/params.json" \
+		-v PARAMS_FILE="$PN_BOOT/params.json" \
 		-v MEDIA_MAP="$_media_map" \
-		"$_req_msgs" > "$PN_TMP/req.json"
+		"$_req_msgs" > "$PN_BOOT/req.json"
 	if [ -n "${PONY_DEBUG:-}" ]; then
-		pn_file_size "$PN_TMP/req.json"
+		pn_file_size "$PN_BOOT/req.json"
 		pn_debug "request built: $PN_SIZE bytes, model=$_req_model"
 	fi
 }
@@ -312,7 +312,7 @@ PN_AWK_CMD=""
 PN_AWK_CMD_SET=""
 llm_awk_cmd() {
 	[ -z "$PN_AWK_CMD_SET" ] || return 0
-	_lea_tmp="${PN_TMP:-/tmp}/awk.probe.$$"
+	_lea_tmp="${PN_BOOT:-/tmp}/awk.probe.$$"
 	LC_ALL=C awk --version > "$_lea_tmp" 2>&1 || :
 	_lea_ver=""
 	IFS= read -r _lea_ver < "$_lea_tmp" 2>/dev/null || :
@@ -367,36 +367,36 @@ llm_parse() {
 	esac
 	if [ "$_lp_bg" = 1 ]; then
 		LC_ALL=C exec $PN_AWK_CMD -f "$PN_AWK/jsonlib.awk" -f "$_lp_parser" \
-			-v OUT_CONTENT="$PN_TMP/content.txt" \
-			-v OUT_THINK="$PN_TMP/thinking.txt" \
-			-v OUT_TOOLS="$PN_TMP/toolcalls.jsonl" \
-			-v OUT_FINISH="$PN_TMP/finish.txt" \
-			-v OUT_USAGE="$PN_TMP/usage.txt" \
-			-v OUT_RAW="$PN_TMP/sse.raw" \
+			-v OUT_CONTENT="$PN_BOOT/content.txt" \
+			-v OUT_THINK="$PN_BOOT/thinking.txt" \
+			-v OUT_TOOLS="$PN_BOOT/toolcalls.jsonl" \
+			-v OUT_FINISH="$PN_BOOT/finish.txt" \
+			-v OUT_USAGE="$PN_BOOT/usage.txt" \
+			-v OUT_RAW="$PN_BOOT/sse.raw" \
 			-v LIVE="$_live" \
 			-v RAWOUT="$_rawout" \
 			-v FLUSH="$PN_HAVE_FFLUSH" \
 			-v THINK_OPEN="$_th_open" \
 			-v THINK_CLOSE="$_th_close" \
-			-v OUT_PHASE="$PN_TMP/stream.phases" \
-			-v OUT_DONE="$PN_TMP/sse.done" \
-			-v OUT_RC="$PN_TMP/sse.rc" \
+			-v OUT_PHASE="$PN_BOOT/stream.phases" \
+			-v OUT_DONE="$PN_BOOT/sse.done" \
+			-v OUT_RC="$PN_BOOT/sse.rc" \
 			-v SIGNAL_PID="$$" \
-			-v SPIN_MARKER="$PN_TMP/llm.spin"
+			-v SPIN_MARKER="$PN_BOOT/llm.spin"
 	fi
 	LC_ALL=C $PN_AWK_CMD -f "$PN_AWK/jsonlib.awk" -f "$_lp_parser" \
-		-v OUT_CONTENT="$PN_TMP/content.txt" \
-		-v OUT_THINK="$PN_TMP/thinking.txt" \
-		-v OUT_TOOLS="$PN_TMP/toolcalls.jsonl" \
-		-v OUT_FINISH="$PN_TMP/finish.txt" \
-		-v OUT_USAGE="$PN_TMP/usage.txt" \
-		-v OUT_RAW="$PN_TMP/sse.raw" \
+		-v OUT_CONTENT="$PN_BOOT/content.txt" \
+		-v OUT_THINK="$PN_BOOT/thinking.txt" \
+		-v OUT_TOOLS="$PN_BOOT/toolcalls.jsonl" \
+		-v OUT_FINISH="$PN_BOOT/finish.txt" \
+		-v OUT_USAGE="$PN_BOOT/usage.txt" \
+		-v OUT_RAW="$PN_BOOT/sse.raw" \
 		-v LIVE="$_live" \
 		-v RAWOUT="$_rawout" \
 		-v FLUSH="$PN_HAVE_FFLUSH" \
 		-v THINK_OPEN="$_th_open" \
 		-v THINK_CLOSE="$_th_close" \
-		-v OUT_PHASE="$PN_TMP/stream.phases"
+		-v OUT_PHASE="$PN_BOOT/stream.phases"
 }
 
 llm_write_curl_cfg() {
@@ -417,7 +417,7 @@ llm_write_curl_cfg() {
 }
 
 llm_drain_phase_hooks() {
-	[ -s "$PN_TMP/stream.phases" ] || return 0
+	[ -s "$PN_BOOT/stream.phases" ] || return 0
 	while IFS= read -r _ldp_phase || [ -n "$_ldp_phase" ]; do
 		[ -n "$_ldp_phase" ] || continue
 		case " ${_LS_PHASE_HOOKED:-} " in
@@ -425,27 +425,27 @@ llm_drain_phase_hooks() {
 		esac
 		_LS_PHASE_HOOKED="${_LS_PHASE_HOOKED:+$_LS_PHASE_HOOKED }$_ldp_phase"
 		pn_hook hook_stream_phase "$_ldp_phase"
-	done < "$PN_TMP/stream.phases"
+	done < "$PN_BOOT/stream.phases"
 	return 0
 }
 
 _llm_wait_done() {
 	_lwd_stop=0
 	_lwd_spin=1
-	: > "$PN_TMP/llm.spin" 2>/dev/null || :
+	: > "$PN_BOOT/llm.spin" 2>/dev/null || :
 	pn_now_ms_set
 	_lwd_start=$PN_NOW_MS
-	while [ ! -f "$PN_TMP/sse.done" ]; do
-		if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "$PN_TMP/sig.usr1" ]; then
-			rm -f "$PN_TMP/sig.usr1" 2>/dev/null || :
+	while [ ! -f "$PN_BOOT/sse.done" ]; do
+		if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "$PN_BOOT/sig.usr1" ]; then
+			rm -f "$PN_BOOT/sig.usr1" 2>/dev/null || :
 			PN_SIGNAL_USR1=0
 			PN_EVENT_USR1=1
 			PN_INTERRUPTED=1
 			_lwd_stop=1
 			break
 		fi
-		if [ "${PN_SIGNAL_USR2:-0}" = 1 ] || [ -f "$PN_TMP/sig.usr2" ]; then
-			rm -f "$PN_TMP/sig.usr2" 2>/dev/null || :
+		if [ "${PN_SIGNAL_USR2:-0}" = 1 ] || [ -f "$PN_BOOT/sig.usr2" ]; then
+			rm -f "$PN_BOOT/sig.usr2" 2>/dev/null || :
 			PN_SIGNAL_USR2=0
 			command -v llm_drain_phase_hooks >/dev/null 2>&1 && llm_drain_phase_hooks || :
 			pn_event_poll force || :
@@ -456,8 +456,8 @@ _llm_wait_done() {
 		fi
 		if [ "${PN_PAUSED:-0}" = 1 ]; then
 			pn_wait_until_cont
-			if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "$PN_TMP/sig.usr1" ]; then
-				rm -f "$PN_TMP/sig.usr1" 2>/dev/null || :
+			if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "$PN_BOOT/sig.usr1" ]; then
+				rm -f "$PN_BOOT/sig.usr1" 2>/dev/null || :
 				PN_SIGNAL_USR1=0
 				PN_EVENT_USR1=1
 				PN_INTERRUPTED=1
@@ -469,7 +469,7 @@ _llm_wait_done() {
 				break
 			fi
 			if [ "${PN_PAUSED:-0}" = 1 ]; then
-				rm -f "$PN_TMP/llm.spin" 2>/dev/null || :
+				rm -f "$PN_BOOT/llm.spin" 2>/dev/null || :
 				pn_poll_sleep
 				continue
 			fi
@@ -495,7 +495,7 @@ _llm_wait_done() {
 				break
 			fi
 		fi
-		if [ -n "${_lse_ppid:-}" ] && ! kill -0 "$_lse_ppid" 2>/dev/null && [ ! -f "$PN_TMP/sse.done" ]; then
+		if [ -n "${_lse_ppid:-}" ] && ! kill -0 "$_lse_ppid" 2>/dev/null && [ ! -f "$PN_BOOT/sse.done" ]; then
 			_lwd_stop=1
 			break
 		fi
@@ -505,7 +505,7 @@ _llm_wait_done() {
 				continue
 			fi
 			_lwd_spin=0
-			rm -f "$PN_TMP/llm.spin" 2>/dev/null || :
+			rm -f "$PN_BOOT/llm.spin" 2>/dev/null || :
 		fi
 		if command -v pn_poll_sleep >/dev/null 2>&1; then
 			pn_poll_sleep
@@ -513,7 +513,7 @@ _llm_wait_done() {
 			sleep 10 2>/dev/null || sleep 10
 		fi
 	done
-	rm -f "$PN_TMP/llm.spin" 2>/dev/null || :
+	rm -f "$PN_BOOT/llm.spin" 2>/dev/null || :
 	command -v llm_drain_phase_hooks >/dev/null 2>&1 && llm_drain_phase_hooks || :
 	if [ "${PN_EVENT_USR1:-0}" = 1 ]; then
 		return 131
@@ -525,20 +525,20 @@ _llm_wait_done() {
 		pn_event_poll || :
 	fi
 	_lwd_rc=""
-	[ -f "$PN_TMP/sse.rc" ] && IFS= read -r _lwd_rc < "$PN_TMP/sse.rc" 2>/dev/null || :
+	[ -f "$PN_BOOT/sse.rc" ] && IFS= read -r _lwd_rc < "$PN_BOOT/sse.rc" 2>/dev/null || :
 	case "$_lwd_rc" in '' | *[!0-9]*) _lwd_rc=1 ;; esac
 	return "$_lwd_rc"
 }
 
 llm_stream_exec() {
-	rm -f "$PN_TMP/sse.done" "$PN_TMP/sse.rc" 2>/dev/null || :
+	rm -f "$PN_BOOT/sse.done" "$PN_BOOT/sse.rc" 2>/dev/null || :
 	if command -v mkfifo >/dev/null 2>&1; then
-		_lse_fifo="$PN_TMP/sse.fifo"
+		_lse_fifo="$PN_BOOT/sse.fifo"
 		rm -f "$_lse_fifo" 2>/dev/null || :
 		if mkfifo "$_lse_fifo" 2>/dev/null; then
-			"$@" > "$_lse_fifo" 2>> "$PN_TMP/sse.err" &
+			"$@" > "$_lse_fifo" 2>> "$PN_BOOT/sse.err" &
 			_lse_pid=$!
-			llm_parse bg < "$_lse_fifo" 2>> "$PN_TMP/sse.err" &
+			llm_parse bg < "$_lse_fifo" 2>> "$PN_BOOT/sse.err" &
 			_lse_ppid=$!
 			_llm_wait_done
 			_lse_rc=$?
@@ -570,11 +570,11 @@ llm_stream_exec() {
 						kill -KILL "$_lse_pid" 2>/dev/null || :
 					fi
 					_lse_w=0
-					while kill -0 "$_lse_ppid" 2>/dev/null && [ ! -f "$PN_TMP/sse.done" ] && [ "$_lse_w" -lt 40 ]; do
+					while kill -0 "$_lse_ppid" 2>/dev/null && [ ! -f "$PN_BOOT/sse.done" ] && [ "$_lse_w" -lt 40 ]; do
 						sleep 0.05 2>/dev/null || sleep 1
 						_lse_w=$((_lse_w + 1))
 					done
-					if kill -0 "$_lse_ppid" 2>/dev/null && [ ! -f "$PN_TMP/sse.done" ]; then
+					if kill -0 "$_lse_ppid" 2>/dev/null && [ ! -f "$PN_BOOT/sse.done" ]; then
 						if command -v pn_kill_tree >/dev/null 2>&1; then
 							pn_kill_tree "$_lse_ppid" KILL 2>/dev/null || :
 						else
@@ -584,7 +584,7 @@ llm_stream_exec() {
 				fi
 				wait "$_lse_ppid" 2>/dev/null || :
 				wait "$_lse_pid" 2>/dev/null || :
-				rm -f "$_lse_fifo" "$PN_TMP/sse.done" "$PN_TMP/sse.rc" 2>/dev/null || :
+				rm -f "$_lse_fifo" "$PN_BOOT/sse.done" "$PN_BOOT/sse.rc" 2>/dev/null || :
 				if [ "${PN_EVENT_KILL:-0}" = 1 ]; then
 					command -v pn_exit_kill >/dev/null 2>&1 && pn_exit_kill
 				fi
@@ -600,15 +600,15 @@ llm_stream_exec() {
 			fi
 			wait "$_lse_ppid" 2>/dev/null || :
 			wait "$_lse_pid" 2>/dev/null || :
-			rm -f "$_lse_fifo" "$PN_TMP/sse.done" "$PN_TMP/sse.rc" 2>/dev/null || :
+			rm -f "$_lse_fifo" "$PN_BOOT/sse.done" "$PN_BOOT/sse.rc" 2>/dev/null || :
 			return "$_lse_rc"
 		fi
 	fi
 	(
-		"$@" 2>> "$PN_TMP/sse.err" | llm_parse 2>> "$PN_TMP/sse.err"
+		"$@" 2>> "$PN_BOOT/sse.err" | llm_parse 2>> "$PN_BOOT/sse.err"
 		_lse_prc=$?
-		printf '%s\n' "$_lse_prc" > "$PN_TMP/sse.rc"
-		: > "$PN_TMP/sse.done"
+		printf '%s\n' "$_lse_prc" > "$PN_BOOT/sse.rc"
+		: > "$PN_BOOT/sse.done"
 		kill -USR2 "$$" 2>/dev/null || :
 	) &
 	_lse_ppid=$!
@@ -633,7 +633,7 @@ llm_stream_exec() {
 			fi
 		fi
 		wait "$_lse_ppid" 2>/dev/null || :
-		rm -f "$PN_TMP/sse.done" "$PN_TMP/sse.rc" 2>/dev/null || :
+		rm -f "$PN_BOOT/sse.done" "$PN_BOOT/sse.rc" 2>/dev/null || :
 		if [ "${PN_EVENT_KILL:-0}" = 1 ]; then
 			command -v pn_exit_kill >/dev/null 2>&1 && pn_exit_kill
 		fi
@@ -643,7 +643,7 @@ llm_stream_exec() {
 		return 130
 	fi
 	wait "$_lse_ppid" 2>/dev/null || :
-	rm -f "$PN_TMP/sse.done" "$PN_TMP/sse.rc" 2>/dev/null || :
+	rm -f "$PN_BOOT/sse.done" "$PN_BOOT/sse.rc" 2>/dev/null || :
 	return "$_lse_rc"
 }
 
@@ -652,15 +652,15 @@ _llm_retry_wait() {
 	pn_now_ms_set
 	_lrw_deadline=$((PN_NOW_MS + _lrw_delay * 1000))
 	while :; do
-		if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "${PN_TMP:-}/sig.usr1" ]; then
-			rm -f "${PN_TMP:-}/sig.usr1" 2>/dev/null || :
+		if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "${PN_BOOT:-}/sig.usr1" ]; then
+			rm -f "${PN_BOOT:-}/sig.usr1" 2>/dev/null || :
 			PN_SIGNAL_USR1=0
 			PN_EVENT_USR1=1
 			PN_INTERRUPTED=1
 			return 131
 		fi
-		if [ "${PN_SIGNAL_USR2:-0}" = 1 ] || [ -f "${PN_TMP:-}/sig.usr2" ]; then
-			rm -f "${PN_TMP:-}/sig.usr2" 2>/dev/null || :
+		if [ "${PN_SIGNAL_USR2:-0}" = 1 ] || [ -f "${PN_BOOT:-}/sig.usr2" ]; then
+			rm -f "${PN_BOOT:-}/sig.usr2" 2>/dev/null || :
 			PN_SIGNAL_USR2=0
 			pn_event_poll force || :
 		fi
@@ -714,8 +714,8 @@ llm_stream() {
 			0) return 0 ;;
 			130 | 131) return "$_ls_rc" ;;
 		esac
-		if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "${PN_TMP:-}/sig.usr1" ]; then
-			rm -f "${PN_TMP:-}/sig.usr1" 2>/dev/null || :
+		if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "${PN_BOOT:-}/sig.usr1" ]; then
+			rm -f "${PN_BOOT:-}/sig.usr1" 2>/dev/null || :
 			PN_SIGNAL_USR1=0
 			PN_EVENT_USR1=1
 			PN_INTERRUPTED=1
@@ -727,11 +727,11 @@ llm_stream() {
 		if [ -z "${PN_MODEL_ERROR_CODE:-}" ]; then
 			PN_MODEL_ERROR_CODE=request_error
 			PN_MODEL_ERROR_DETAIL=""
-			if [ -s "$PN_TMP/stream.error" ]; then
-				IFS= read -r PN_MODEL_ERROR_DETAIL < "$PN_TMP/stream.error" 2>/dev/null || :
+			if [ -s "$PN_BOOT/stream.error" ]; then
+				IFS= read -r PN_MODEL_ERROR_DETAIL < "$PN_BOOT/stream.error" 2>/dev/null || :
 			fi
-			if [ -z "$PN_MODEL_ERROR_DETAIL" ] && [ -s "$PN_TMP/sse.err" ]; then
-				IFS= read -r PN_MODEL_ERROR_DETAIL < "$PN_TMP/sse.err" 2>/dev/null || :
+			if [ -z "$PN_MODEL_ERROR_DETAIL" ] && [ -s "$PN_BOOT/sse.err" ]; then
+				IFS= read -r PN_MODEL_ERROR_DETAIL < "$PN_BOOT/sse.err" 2>/dev/null || :
 			fi
 			[ -n "$PN_MODEL_ERROR_DETAIL" ] || PN_MODEL_ERROR_DETAIL="stream error"
 			PN_MODEL_ERROR_HTTP=${PN_MODEL_ERROR_HTTP:-0}
@@ -747,11 +747,11 @@ llm_stream() {
 		if command -v tui_stream_error >/dev/null 2>&1; then
 			tui_stream_error
 		fi
-		: > "$PN_TMP/content.txt"
-		: > "$PN_TMP/thinking.txt"
-		: > "$PN_TMP/toolcalls.jsonl"
-		: > "$PN_TMP/finish.txt"
-		: > "$PN_TMP/usage.txt"
+		: > "$PN_BOOT/content.txt"
+		: > "$PN_BOOT/thinking.txt"
+		: > "$PN_BOOT/toolcalls.jsonl"
+		: > "$PN_BOOT/finish.txt"
+		: > "$PN_BOOT/usage.txt"
 		_llm_retry_wait "$_ls_delay"
 		_ls_wrc=$?
 		case "$_ls_wrc" in
@@ -770,17 +770,17 @@ llm_stream() {
 _llm_stream_once() {
 	llm_awk_cmd
 	llm_have_fflush
-	: > "$PN_TMP/content.txt"
-	: > "$PN_TMP/thinking.txt"
-	: > "$PN_TMP/toolcalls.jsonl"
-	: > "$PN_TMP/finish.txt"
-	: > "$PN_TMP/usage.txt"
-	: > "$PN_TMP/sse.raw"
-	: > "$PN_TMP/sse.err"
-	: > "$PN_TMP/headers.h"
-	: > "$PN_TMP/stream.error"
-	: > "$PN_TMP/tool_content"
-	: > "$PN_TMP/stream.phases"
+	: > "$PN_BOOT/content.txt"
+	: > "$PN_BOOT/thinking.txt"
+	: > "$PN_BOOT/toolcalls.jsonl"
+	: > "$PN_BOOT/finish.txt"
+	: > "$PN_BOOT/usage.txt"
+	: > "$PN_BOOT/sse.raw"
+	: > "$PN_BOOT/sse.err"
+	: > "$PN_BOOT/headers.h"
+	: > "$PN_BOOT/stream.error"
+	: > "$PN_BOOT/tool_content"
+	: > "$PN_BOOT/stream.phases"
 	PN_MODEL_ERROR_CODE=""
 	PN_MODEL_ERROR_HTTP=""
 	PN_MODEL_ERROR_DETAIL=""
@@ -792,10 +792,10 @@ _llm_stream_once() {
 	case "$_provider" in
 	mock)
 		_turn=0
-		[ -f "$PN_TMP/mock_turn" ] && { IFS= read -r _turn < "$PN_TMP/mock_turn" 2>/dev/null || :; }
+		[ -f "$PN_BOOT/mock_turn" ] && { IFS= read -r _turn < "$PN_BOOT/mock_turn" 2>/dev/null || :; }
 		case "$_turn" in '' | *[!0-9]*) _turn=0 ;; esac
 		_turn=$((_turn + 1))
-		printf '%s' "$_turn" > "$PN_TMP/mock_turn"
+		printf '%s' "$_turn" > "$PN_BOOT/mock_turn"
 		_mfile=""
 		for _ext in sse txt; do
 			_cand="$PONY_MOCK_DIR/$(printf '%03d' "$_turn").$_ext"
@@ -823,11 +823,11 @@ _llm_stream_once() {
 		pn_limit_num_set "${PONY_STREAM_IDLE_TIMEOUT:-300}"
 		_idle=$PN_LIMIT_NUM
 		if pn_have curl; then
-			llm_write_curl_cfg "$PN_TMP/curl.cfg" "$_mode" "$_key"
+			llm_write_curl_cfg "$PN_BOOT/curl.cfg" "$_mode" "$_key"
 			set -- -sS -N -X POST "$_url" \
-				-K "$PN_TMP/curl.cfg" \
-				--data-binary "@$PN_TMP/req.json" \
-				-D "$PN_TMP/headers.h"
+				-K "$PN_BOOT/curl.cfg" \
+				--data-binary "@$PN_BOOT/req.json" \
+				-D "$PN_BOOT/headers.h"
 			pn_limit_num_set "${PONY_CONNECT_TIMEOUT:-30}"
 			_connect=$PN_LIMIT_NUM
 			[ "$_connect" -gt 0 ] && set -- "$@" --connect-timeout "$_connect"
@@ -851,7 +851,7 @@ _llm_stream_once() {
 					--header='content-type: application/json' \
 					--header="authorization: Bearer $_key"
 			fi
-			set -- "$@" --post-file="$PN_TMP/req.json" "$_url"
+			set -- "$@" --post-file="$PN_BOOT/req.json" "$_url"
 			llm_stream_exec wget "$@"
 		else
 			pn_die "no curl or wget found"
@@ -859,46 +859,46 @@ _llm_stream_once() {
 		;;
 	esac
 
-	[ -f "$PN_TMP/toolcalls.jsonl" ] || : > "$PN_TMP/toolcalls.jsonl"
+	[ -f "$PN_BOOT/toolcalls.jsonl" ] || : > "$PN_BOOT/toolcalls.jsonl"
 
-	if [ -s "$PN_TMP/headers.h" ]; then
+	if [ -s "$PN_BOOT/headers.h" ]; then
 		_http=""
-		IFS=' ' read -r _proto _http _hrest < "$PN_TMP/headers.h" 2>/dev/null || :
+		IFS=' ' read -r _proto _http _hrest < "$PN_BOOT/headers.h" 2>/dev/null || :
 		case "$_http" in
 			4[0-9][0-9] | 5[0-9][0-9])
 				PN_MODEL_ERROR_CODE="http_${_http}"
 				PN_MODEL_ERROR_HTTP=$_http
 				PN_MODEL_ERROR_DETAIL="HTTP $_http"
-				printf 'HTTP %s\n' "$_http" > "$PN_TMP/stream.error"
+				printf 'HTTP %s\n' "$_http" > "$PN_BOOT/stream.error"
 				return 1
 				;;
 		esac
 	fi
 
-	if [ ! -s "$PN_TMP/finish.txt" ] && [ ! -s "$PN_TMP/content.txt" ] \
-		&& [ ! -s "$PN_TMP/toolcalls.jsonl" ]; then
+	if [ ! -s "$PN_BOOT/finish.txt" ] && [ ! -s "$PN_BOOT/content.txt" ] \
+		&& [ ! -s "$PN_BOOT/toolcalls.jsonl" ]; then
 		PN_MODEL_ERROR_CODE="empty_stream"
 		PN_MODEL_ERROR_HTTP=0
 		PN_MODEL_ERROR_DETAIL="empty stream (no finish/content)"
-		printf 'empty stream (no finish/content)\n' > "$PN_TMP/stream.error"
+		printf 'empty stream (no finish/content)\n' > "$PN_BOOT/stream.error"
 		return 1
 	fi
 
-	if [ ! -s "$PN_TMP/finish.txt" ]; then
+	if [ ! -s "$PN_BOOT/finish.txt" ]; then
 		PN_MODEL_ERROR_CODE="missing_finish"
 		PN_MODEL_ERROR_HTTP=0
 		PN_MODEL_ERROR_DETAIL="stream ended without finish_reason"
-		printf 'stream ended without finish_reason\n' > "$PN_TMP/stream.error"
+		printf 'stream ended without finish_reason\n' > "$PN_BOOT/stream.error"
 		return 1
 	fi
 	_finish_val=""
-	IFS= read -r _finish_val < "$PN_TMP/finish.txt" 2>/dev/null || :
+	IFS= read -r _finish_val < "$PN_BOOT/finish.txt" 2>/dev/null || :
 	case "$_finish_val" in
 		error)
 			PN_MODEL_ERROR_CODE="finish_error"
 			PN_MODEL_ERROR_HTTP=0
 			PN_MODEL_ERROR_DETAIL="stream error (finish_reason=error)"
-			printf 'stream error (finish_reason=error)\n' > "$PN_TMP/stream.error"
+			printf 'stream error (finish_reason=error)\n' > "$PN_BOOT/stream.error"
 			return 1
 			;;
 	esac

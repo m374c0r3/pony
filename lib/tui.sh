@@ -132,18 +132,18 @@ tui_btw_stats() {
 }
 
 tui_stream_error() {
-	if [ -s "$PN_TMP/stream.error" ]; then
-		printf '%s  error: %s%s\n' "$PN_C_RED" "$(cat "$PN_TMP/stream.error")" "$PN_C_RESET" >&2
+	if [ -s "$PN_BOOT/stream.error" ]; then
+		printf '%s  error: %s%s\n' "$PN_C_RED" "$(cat "$PN_BOOT/stream.error")" "$PN_C_RESET" >&2
 	fi
 	printf '%s\n' "${PN_C_RED}  last response:${PN_C_RESET}" >&2
-	if [ -s "$PN_TMP/headers.h" ]; then
-		head -3 "$PN_TMP/headers.h" | sed 's/^/  /' >&2
+	if [ -s "$PN_BOOT/headers.h" ]; then
+		head -3 "$PN_BOOT/headers.h" | sed 's/^/  /' >&2
 	fi
-	if [ -s "$PN_TMP/sse.err" ]; then
-		tail -5 "$PN_TMP/sse.err" | sed 's/^/  /' >&2
+	if [ -s "$PN_BOOT/sse.err" ]; then
+		tail -5 "$PN_BOOT/sse.err" | sed 's/^/  /' >&2
 	fi
-	if [ -s "$PN_TMP/sse.raw" ]; then
-		tail -5 "$PN_TMP/sse.raw" | cut -c1-200 | sed 's/^/  /' >&2
+	if [ -s "$PN_BOOT/sse.raw" ]; then
+		tail -5 "$PN_BOOT/sse.raw" | cut -c1-200 | sed 's/^/  /' >&2
 	fi
 }
 
@@ -163,7 +163,7 @@ tui_read_line() {
 		printf '%s' "$_rl_init$_rl_line"
 		return 0
 	fi
-	_rl_marker="$PN_TMP/tui_event.hit"
+	_rl_marker="$PN_BOOT/tui_event.hit"
 	rm -f "$_rl_marker" 2>/dev/null || :
 	_rl_cols=${COLUMNS:-}
 	if _rl_sz=$(stty size 2>/dev/null); then
@@ -186,8 +186,8 @@ tui_read_line() {
 			_rl_new=0
 			if [ -n "${PONY_INPUT_FILE:-}" ] && [ -f "$PONY_INPUT_FILE" ]; then
 				_rl_meta=$(stat -c '%s:%i:%y' "$PONY_INPUT_FILE" 2>/dev/null) || _rl_meta=""
-				_rl_last=""; [ -f "$PN_TMP/input.meta" ] && { IFS= read -r _rl_last < "$PN_TMP/input.meta" 2>/dev/null || :; }
-				_rl_off=0; [ -f "$PN_TMP/input.offset" ] && { IFS= read -r _rl_off < "$PN_TMP/input.offset" 2>/dev/null || :; }
+				_rl_last=""; [ -f "$PN_BOOT/input.meta" ] && { IFS= read -r _rl_last < "$PN_BOOT/input.meta" 2>/dev/null || :; }
+				_rl_off=0; [ -f "$PN_BOOT/input.offset" ] && { IFS= read -r _rl_off < "$PN_BOOT/input.offset" 2>/dev/null || :; }
 				case "$_rl_off" in '' | *[!0-9]*) _rl_off=0 ;; esac
 				_rl_sz=${_rl_meta%%:*}
 				case "$_rl_sz" in '' | *[!0-9]*) _rl_sz=0 ;; esac
@@ -203,7 +203,7 @@ tui_read_line() {
 				[ "${PN_BG_READY:-0}" = 1 ] && _rl_new=1
 				[ "${PN_BG_PENDING:-0}" = 1 ] && _rl_bg_active=1
 			fi
-			if [ "$_rl_new" = 1 ] || [ -f "$PN_TMP/sig.usr1" ] || [ -f "$PN_TMP/sig.usr2" ]; then
+			if [ "$_rl_new" = 1 ] || [ -f "$PN_BOOT/sig.usr1" ] || [ -f "$PN_BOOT/sig.usr2" ]; then
 				: > "$_rl_marker" 2>/dev/null || :
 				kill -TERM "$_rl_awk" 2>/dev/null || :
 				break
@@ -333,13 +333,13 @@ tui_preview_cmd() {
 }
 
 tui_last_message_md() {
-	[ -s "$PN_TMP/messages.jsonl" ] || return 1
+	[ -s "$PN_BOOT/messages.jsonl" ] || return 1
 	(
 		umask 077
 		LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/last-message.awk" \
-			"$PN_TMP/messages.jsonl" > "$PN_TMP/preview.md"
+			"$PN_BOOT/messages.jsonl" > "$PN_BOOT/preview.md"
 	) 2>/dev/null || return 1
-	[ -s "$PN_TMP/preview.md" ]
+	[ -s "$PN_BOOT/preview.md" ]
 }
 
 tui_preview_last() {
@@ -352,7 +352,7 @@ tui_preview_last() {
 		pn_warn "no message content to preview"
 		return 1
 	fi
-	_tpl_file="$PN_TMP/preview.md"
+	_tpl_file="$PN_BOOT/preview.md"
 	if [ -t 0 ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
 		/bin/sh -c "$_tpl_cmd \"\$1\"" _ "$_tpl_file" < /dev/tty > /dev/tty 2>&1
 	else
@@ -371,7 +371,7 @@ tui_edit_message() {
 		pn_warn "no editor: set VISUAL or EDITOR (or PONY_EDITOR)"
 		return 1
 	fi
-	_tem_file="$PN_TMP/editor.txt"
+	_tem_file="$PN_BOOT/editor.txt"
 	printf '%s' "$_tem_init" > "$_tem_file" || return 1
 	if [ -t 0 ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
 		/bin/sh -c "$_tem_ed \"\$1\"" _ "$_tem_file" </dev/tty >/dev/tty 2>&1
@@ -393,14 +393,14 @@ tui_btw() {
 		pn_warn "btw: empty question"
 		return 1
 	fi
-	cp "$PN_TMP/messages.jsonl" "$PN_TMP/btw_msgs.jsonl" 2>/dev/null || : > "$PN_TMP/btw_msgs.jsonl"
+	cp "$PN_BOOT/messages.jsonl" "$PN_BOOT/btw_msgs.jsonl" 2>/dev/null || : > "$PN_BOOT/btw_msgs.jsonl"
 	_tb_esc=$(printf '%s' "$_tb_q" | json_esc)
 	_tb_att=""
 	if command -v media_pending_field >/dev/null 2>&1; then
 		_tb_att=$(media_pending_field)
 	fi
 	printf '{"role":"user","content":"[Side question about the conversation above. Answer it briefly; do not call tools or modify files. This exchange is not saved to the session.]\\n%s"%s}\n' \
-		"$_tb_esc" "$_tb_att" >> "$PN_TMP/btw_msgs.jsonl"
+		"$_tb_esc" "$_tb_att" >> "$PN_BOOT/btw_msgs.jsonl"
 	[ -n "$_tb_att" ] && command -v media_pending_reset >/dev/null 2>&1 && media_pending_reset
 	if ! pn_is_quiet && ! pn_is_raw; then
 		printf '%s[bwt]%s\n' "$PN_C_GRAY" "$PN_C_RESET"
@@ -408,7 +408,7 @@ tui_btw() {
 	_tb_live=1
 	pn_is_quiet && _tb_live=0
 	llm_req_env_save
-	PN_REQ_MSGS="$PN_TMP/btw_msgs.jsonl"
+	PN_REQ_MSGS="$PN_BOOT/btw_msgs.jsonl"
 	PN_REQ_TOOLS=""
 	PN_LIVE="$_tb_live"
 	unset PN_REQ_MAX_TOKENS 2>/dev/null || :
@@ -427,26 +427,26 @@ tui_btw() {
 	else
 		unset PN_TOOLS_ENABLED 2>/dev/null || :
 	fi
-	pn_file_size "$PN_TMP/req.json"
+	pn_file_size "$PN_BOOT/req.json"
 	_tb_in=$(((PN_SIZE + 3) / 4))
 	llm_stream
 	_tb_rc=$?
 	pn_now_ms_set
 	_tb_ms=$((PN_NOW_MS - _tb_t0))
 	llm_req_env_restore
-	pn_usage_read "$PN_TMP/usage.txt"
+	pn_usage_read "$PN_BOOT/usage.txt"
 	[ "$PN_USAGE_IN" -ge 0 ] 2>/dev/null && _tb_in=$PN_USAGE_IN
 	if [ "$PN_USAGE_OUT" -ge 0 ] 2>/dev/null; then
 		_tb_out=$PN_USAGE_OUT
 	else
-		pn_file_size "$PN_TMP/content.txt"; _tb_out=$PN_SIZE
-		pn_file_size "$PN_TMP/thinking.txt"; _tb_out=$((_tb_out + PN_SIZE))
+		pn_file_size "$PN_BOOT/content.txt"; _tb_out=$PN_SIZE
+		pn_file_size "$PN_BOOT/thinking.txt"; _tb_out=$((_tb_out + PN_SIZE))
 		_tb_out=$(((_tb_out + 3) / 4))
 	fi
 	if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
 		PN_INTERRUPTED=0
-		if [ -n "${PN_TMP:-}" ] && [ -s "$PN_TMP/content.txt" ] && \
-			! pn_ends_nl "$PN_TMP/content.txt"; then
+		if [ -n "${PN_BOOT:-}" ] && [ -s "$PN_BOOT/content.txt" ] && \
+			! pn_ends_nl "$PN_BOOT/content.txt"; then
 			printf '\n'
 		fi
 		if command -v tui_event >/dev/null 2>&1; then
@@ -457,9 +457,9 @@ tui_btw() {
 		return 130
 	fi
 	if pn_is_quiet; then
-		if [ "$_tb_rc" -eq 0 ] && [ -s "$PN_TMP/content.txt" ]; then
-			cat "$PN_TMP/content.txt"
-			pn_ends_nl "$PN_TMP/content.txt" || printf '\n'
+		if [ "$_tb_rc" -eq 0 ] && [ -s "$PN_BOOT/content.txt" ]; then
+			cat "$PN_BOOT/content.txt"
+			pn_ends_nl "$PN_BOOT/content.txt" || printf '\n'
 		fi
 		return "$_tb_rc"
 	fi
@@ -605,9 +605,9 @@ tui_cmd_reload() {
 	if ! config_reload; then
 		return 1
 	fi
-	_rl_m=$(pn_count_lines "$PN_TMP/modelreg")
-	_rl_p=$(pn_count_lines "$PN_TMP/provreg")
-	_rl_s=$(pn_count_lines "$PN_TMP/skills.tsv")
+	_rl_m=$(pn_count_lines "$PN_BOOT/modelreg")
+	_rl_p=$(pn_count_lines "$PN_BOOT/provreg")
+	_rl_s=$(pn_count_lines "$PN_BOOT/skills.tsv")
 	set -- $PN_TOOLS_ENABLED
 	_rl_t=$#
 	printf '%sreloaded: models=%s providers=%s tools=%s skills=%s%s\n' \
@@ -654,8 +654,8 @@ tui_cmd_revert() {
 		if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; then
 			printf '\033[H\033[2J'
 		fi
-		if [ -s "$PN_TMP/messages.jsonl" ]; then
-			session_render_file "$PN_TMP/messages.jsonl" 0 "${PONY_RESUME_TOOL_MAX:-400}"
+		if [ -s "$PN_BOOT/messages.jsonl" ]; then
+			session_render_file "$PN_BOOT/messages.jsonl" 0 "${PONY_RESUME_TOOL_MAX:-400}"
 		fi
 	fi
 	[ -n "$_tr_out" ] && printf '%s\n' "$_tr_out"
@@ -890,7 +890,7 @@ tui_dispatch_line() {
 		/ls)                  session_list cwd ;;
 		/new)
 			session_new
-			: > "$PN_TMP/attachments.jsonl" 2>/dev/null || :
+			: > "$PN_BOOT/attachments.jsonl" 2>/dev/null || :
 			printf '%snew session: %s%s\n' "$PN_C_DIM" "$PN_SESSION_NAME" "$PN_C_RESET"
 			;;
 		/clear)

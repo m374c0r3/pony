@@ -96,14 +96,14 @@ goal_clear() {
 goal_review() {
 	{
 		printf 'GOAL:\n%s\n\n<conversation>\n' "$PN_GOAL"
-		session_render_file "$PN_TMP/messages.jsonl" 0 "${PONY_GOAL_TOOL_MAX:-8192}"
+		session_render_file "$PN_BOOT/messages.jsonl" 0 "${PONY_GOAL_TOOL_MAX:-8192}"
 		printf '</conversation>\n'
-	} > "$PN_TMP/goal_judge_prompt.txt"
-	_gr_esc=$(json_esc < "$PN_TMP/goal_judge_prompt.txt")
-	printf '{"role":"user","content":"%s"}\n' "$_gr_esc" > "$PN_TMP/goal_judge_msgs.jsonl"
+	} > "$PN_BOOT/goal_judge_prompt.txt"
+	_gr_esc=$(json_esc < "$PN_BOOT/goal_judge_prompt.txt")
+	printf '{"role":"user","content":"%s"}\n' "$_gr_esc" > "$PN_BOOT/goal_judge_msgs.jsonl"
 
 	llm_req_env_save
-	PN_REQ_MSGS="$PN_TMP/goal_judge_msgs.jsonl"
+	PN_REQ_MSGS="$PN_BOOT/goal_judge_msgs.jsonl"
 	PN_REQ_SYS_FILE="${PONY_GOAL_JUDGE_FILE:-$PN_HOME/prompts/goal-judge.md}"
 	PN_REQ_TOOLS=""
 	PN_REQ_MAX_TOKENS="${PONY_GOAL_JUDGE_MAX_TOKENS:-1024}"
@@ -112,7 +112,7 @@ goal_review() {
 	llm_stream
 	_gr_rc=$?
 	llm_req_env_restore
-	if [ "$_gr_rc" -ne 0 ] || [ ! -s "$PN_TMP/content.txt" ]; then
+	if [ "$_gr_rc" -ne 0 ] || [ ! -s "$PN_BOOT/content.txt" ]; then
 		PN_GOAL_STATUS=paused
 		PN_GOAL_REASON="reviewer failed"
 		PN_GOAL_NEXT=""
@@ -120,17 +120,17 @@ goal_review() {
 		return 1
 	fi
 
-	: > "$PN_TMP/goal.verdict"
-	: > "$PN_TMP/goal.reason"
-	: > "$PN_TMP/goal.next"
+	: > "$PN_BOOT/goal.verdict"
+	: > "$PN_BOOT/goal.reason"
+	: > "$PN_BOOT/goal.next"
 	LC_ALL=C awk -f "$PN_AWK/goal-verdict.awk" \
-		-v OUT_V="$PN_TMP/goal.verdict" \
-		-v OUT_R="$PN_TMP/goal.reason" \
-		-v OUT_N="$PN_TMP/goal.next" \
-		"$PN_TMP/content.txt" 2>/dev/null
-	_gv=$(cat "$PN_TMP/goal.verdict" 2>/dev/null)
-	PN_GOAL_REASON=$(cat "$PN_TMP/goal.reason" 2>/dev/null)
-	PN_GOAL_NEXT=$(cat "$PN_TMP/goal.next" 2>/dev/null)
+		-v OUT_V="$PN_BOOT/goal.verdict" \
+		-v OUT_R="$PN_BOOT/goal.reason" \
+		-v OUT_N="$PN_BOOT/goal.next" \
+		"$PN_BOOT/content.txt" 2>/dev/null
+	_gv=$(cat "$PN_BOOT/goal.verdict" 2>/dev/null)
+	PN_GOAL_REASON=$(cat "$PN_BOOT/goal.reason" 2>/dev/null)
+	PN_GOAL_NEXT=$(cat "$PN_BOOT/goal.next" 2>/dev/null)
 	case "$_gv" in
 		done)     PN_GOAL_STATUS=achieved ;;
 		continue) PN_GOAL_STATUS=active ;;

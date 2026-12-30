@@ -56,11 +56,51 @@ session_state_set_path() {
 	return 0
 }
 
+_session_boot_rebind() {
+	_sbr_id=$1
+	if [ -n "${PN_BOOT:-}" ] && [ -d "$PN_BOOT" ]; then
+		_sbr_new="${PN_BOOT%/*}/$_sbr_id"
+		if [ "$PN_BOOT" != "$_sbr_new" ]; then
+			[ ! -e "$_sbr_new" ] || return 1
+			mv "$PN_BOOT" "$_sbr_new" || return 1
+			PN_BOOT=$_sbr_new
+		fi
+	fi
+	if [ -n "${PN_TMP:-}" ] && [ -n "${PONY_TMP:-}" ]; then
+		_sbr_newtmp="${PONY_TMP%/}/pony.$_sbr_id"
+		if [ "$PN_TMP" != "$_sbr_newtmp" ] && [ -d "$PN_TMP" ]; then
+			[ ! -e "$_sbr_newtmp" ] || return 1
+			mv "$PN_TMP" "$_sbr_newtmp" || return 1
+			PN_TMP=$_sbr_newtmp
+			export PN_TMP 2>/dev/null || :
+		fi
+	fi
+	PN_SESSION_ID=$_sbr_id
+	return 0
+}
+
 session_alloc_name() {
+	_san_pre=0
+	if [ -n "${PN_SESSION_ID:-}" ]; then
+		_san_id=$PN_SESSION_ID
+		if [ ! -e "$PONY_SESSIONS_DIR/$_san_id.output.jsonl" ]; then
+			PN_SESSION_NAME=$_san_id
+			PN_SESSION_FILE="$PONY_SESSIONS_DIR/$PN_SESSION_NAME.output.jsonl"
+			return 0
+		fi
+		_san_pre=1
+	fi
 	_san_try=0
 	while :; do
 		_san_id=$(pn_rand_id)
 		if [ ! -e "$PONY_SESSIONS_DIR/$_san_id.output.jsonl" ]; then
+			if [ "$_san_pre" = 1 ]; then
+				if ! _session_boot_rebind "$_san_id"; then
+					_san_try=$((_san_try + 1))
+					continue
+				fi
+				_san_pre=0
+			fi
 			PN_SESSION_NAME=$_san_id
 			PN_SESSION_FILE="$PONY_SESSIONS_DIR/$PN_SESSION_NAME.output.jsonl"
 			return 0
@@ -75,6 +115,13 @@ session_alloc_name() {
 				printf "%s", out
 			}')
 			if [ ! -e "$PONY_SESSIONS_DIR/$_san_id.output.jsonl" ]; then
+				if [ "$_san_pre" = 1 ]; then
+					if ! _session_boot_rebind "$_san_id"; then
+						_san_try=0
+						continue
+					fi
+					_san_pre=0
+				fi
 				PN_SESSION_NAME=$_san_id
 				PN_SESSION_FILE="$PONY_SESSIONS_DIR/$PN_SESSION_NAME.output.jsonl"
 				return 0
@@ -111,11 +158,11 @@ session_new() {
 	session_alloc_name
 	PN_SESSION_TITLE_SET=0
 	PN_AGENTS_EXTRA_FILES=""
-	[ -n "${PN_TMP:-}" ] && : > "$PN_TMP/agents.extra" 2>/dev/null || :
+	[ -n "${PN_BOOT:-}" ] && : > "$PN_BOOT/agents.extra" 2>/dev/null || :
 	PONY_TITLE=""
 	session_ensure_file || pn_die "cannot create session file: $PN_SESSION_FILE"
 	session_state_set_path
-	: > "$PN_TMP/messages.jsonl"
+	: > "$PN_BOOT/messages.jsonl"
 	compact_reset
 	PN_LAST_IN_TOKENS=0
 	PN_LAST_OUT_TOKENS=0
@@ -138,7 +185,7 @@ session_new() {
 	PN_INPUT_META=""
 	PN_INPUT_SIG=""
 	pn_input_state_mirror
-	: > "$PN_TMP/todos.json" 2>/dev/null || :
+	: > "$PN_BOOT/todos.json" 2>/dev/null || :
 	session_pid_register
 	pn_export_pony_env
 	command -v pn_input_init >/dev/null 2>&1 && pn_input_init
@@ -151,7 +198,7 @@ _session_meta_set() {
 	shift
 	[ -n "$_msm_file" ] && [ -f "$_msm_file" ] || return 1
 	[ "$#" -ge 2 ] || return 1
-	_msm_dir=$(mktemp -d "${PN_TMP:-/tmp}/meta.XXXXXX" 2>/dev/null) || return 1
+	_msm_dir=$(mktemp -d "${PN_BOOT:-/tmp}/meta.XXXXXX" 2>/dev/null) || return 1
 	_msm_out=$(mktemp "${_msm_file}.meta.XXXXXX" 2>/dev/null) || {
 		rm -rf "$_msm_dir" 2>/dev/null
 		return 1
@@ -288,14 +335,14 @@ session_print_recent() {
 	_spr_n=${1:-${PONY_RESUME_TAIL:-6}}
 	case "$_spr_n" in '' | *[!0-9]*) _spr_n=6 ;; esac
 	[ "$_spr_n" -gt 0 ] || return 0
-	[ -f "${PN_TMP:-}/messages.jsonl" ] && [ -s "$PN_TMP/messages.jsonl" ] || return 0
+	[ -f "${PN_BOOT:-}/messages.jsonl" ] && [ -s "$PN_BOOT/messages.jsonl" ] || return 0
 	_spr_total=$(msg_count)
 	_spr_shown=$_spr_n
 	[ "$_spr_total" -lt "$_spr_shown" ] && _spr_shown=$_spr_total
 	printf '\n--- session %s: last %s of %s messages ---\n' \
 		"${PN_SESSION_NAME:-?}" "$_spr_shown" "$_spr_total"
-	tail -n "$_spr_n" "$PN_TMP/messages.jsonl" > "$PN_TMP/recent.jsonl"
-	session_render_file "$PN_TMP/recent.jsonl"
+	tail -n "$_spr_n" "$PN_BOOT/messages.jsonl" > "$PN_BOOT/recent.jsonl"
+	session_render_file "$PN_BOOT/recent.jsonl"
 	printf '%s\n' '--- end of recent history ---'
 	return 0
 }
@@ -319,7 +366,7 @@ session_refresh() {
 		return 1
 	fi
 	_sr_before=$(msg_count)
-	tail -n +2 "$PN_SESSION_FILE" > "$PN_TMP/messages.jsonl"
+	tail -n +2 "$PN_SESSION_FILE" > "$PN_BOOT/messages.jsonl"
 	compact_reset
 	msg_count_set
 	command -v goal_load >/dev/null 2>&1 && goal_load
@@ -328,8 +375,8 @@ session_refresh() {
 		if [ "$_sr_after" -gt "$_sr_before" ]; then
 			_sr_new=$((_sr_after - _sr_before))
 			_session_refresh_note "[refreshed] ${PN_SESSION_NAME} (+$_sr_new new, $_sr_after msgs)"
-			tail -n +"$((_sr_before + 1))" "$PN_TMP/messages.jsonl" > "$PN_TMP/refresh_tail.jsonl"
-			session_render_file "$PN_TMP/refresh_tail.jsonl"
+			tail -n +"$((_sr_before + 1))" "$PN_BOOT/messages.jsonl" > "$PN_BOOT/refresh_tail.jsonl"
+			session_render_file "$PN_BOOT/refresh_tail.jsonl"
 		else
 			_session_refresh_note "[refreshed] ${PN_SESSION_NAME} (${_sr_after} msgs, no new)"
 		fi
@@ -351,17 +398,17 @@ session_follow() {
 		[ "$_sf_disk" -lt 0 ] && _sf_disk=0
 		if [ "$_sf_disk" -lt "$_sf_seen" ]; then
 			_sf_seen=0
-			: > "$PN_TMP/messages.jsonl"
+			: > "$PN_BOOT/messages.jsonl"
 			compact_reset
 		fi
 		if [ "$_sf_disk" -gt "$_sf_seen" ]; then
-			tail -n +"$((_sf_seen + 2))" "$PN_SESSION_FILE" >> "$PN_TMP/messages.jsonl"
+			tail -n +"$((_sf_seen + 2))" "$PN_SESSION_FILE" >> "$PN_BOOT/messages.jsonl"
 			_sf_added=$((_sf_disk - _sf_seen))
 			_sf_seen=$_sf_disk
 			if ! pn_is_quiet; then
 				printf '\n--- +%s new message(s) ---\n' "$_sf_added"
-				tail -n +"$((_sf_seen - _sf_added + 2))" "$PN_SESSION_FILE" > "$PN_TMP/follow_tail.jsonl"
-				session_render_file "$PN_TMP/follow_tail.jsonl"
+				tail -n +"$((_sf_seen - _sf_added + 2))" "$PN_SESSION_FILE" > "$PN_BOOT/follow_tail.jsonl"
+				session_render_file "$PN_BOOT/follow_tail.jsonl"
 			fi
 		fi
 		sleep "$_sf_interval" 2>/dev/null || sleep 1
@@ -453,7 +500,7 @@ session_resume() {
 	session_state_set_path
 	PN_SESSION_TITLE_SET=1
 	PN_AGENTS_EXTRA_FILES=""
-	[ -n "${PN_TMP:-}" ] && : > "$PN_TMP/agents.extra" 2>/dev/null || :
+	[ -n "${PN_BOOT:-}" ] && : > "$PN_BOOT/agents.extra" 2>/dev/null || :
 	json_bind_first "$PN_SESSION_FILE" \
 		_rs_model model s _rs_provider provider s _rs_variant variant s \
 		_rs_cwd cwd s _rs_title title s _rs_todos todos s \
@@ -479,6 +526,8 @@ session_resume() {
 	PN_GOAL_ROUNDS=${_rs_goal_rounds:-0}
 	case "$PN_GOAL_ROUNDS" in '' | -* | *[!0-9]*) PN_GOAL_ROUNDS=0 ;; esac
 	PN_GOAL_NEXT=""
+	_rs_cur_ptmp=${PONY_TMP:-}
+	_rs_cur_tmp=${PN_TMP:-}
 	_rs_state_loaded=0
 	_rs_st_base=""
 	_rs_st_ctx=""
@@ -604,7 +653,7 @@ session_resume() {
 	if command -v mode_validate >/dev/null 2>&1 && ! mode_validate "${PONY_MODE:-build}"; then
 		PONY_MODE=build
 	fi
-	if command -v tools_finalize >/dev/null 2>&1 && [ -s "${PN_TMP:-}/toolreg" ]; then
+	if command -v tools_finalize >/dev/null 2>&1 && [ -s "${PN_BOOT:-}/toolreg" ]; then
 		tools_finalize
 	fi
 	if [ -n "$_rs_cwd" ]; then
@@ -615,12 +664,12 @@ session_resume() {
 			pn_warn "session: launch dir not found: $_rs_cwd"
 		fi
 	fi
-	tail -n +2 "$PN_SESSION_FILE" > "$PN_TMP/messages.jsonl"
+	tail -n +2 "$PN_SESSION_FILE" > "$PN_BOOT/messages.jsonl"
 	compact_reset
 	msg_count_set
 	if [ "$_rs_state_loaded" = 1 ]; then
 		PN_CONTEXT_TOKENS=$_rs_loaded_ctx
-		printf '%s\n' "$PN_CONTEXT_TOKENS" > "$PN_TMP/context_tokens" 2>/dev/null || :
+		printf '%s\n' "$PN_CONTEXT_TOKENS" > "$PN_BOOT/context_tokens" 2>/dev/null || :
 		[ -z "$_rs_title" ] && _rs_title=${PONY_TITLE:-}
 	else
 		PN_GOAL=$_rs_goal
@@ -632,14 +681,16 @@ session_resume() {
 	fi
 	_session_title_refresh "$_rs_title"
 	if [ -n "$_rs_todos" ]; then
-		printf '%s' "$_rs_todos" > "$PN_TMP/todos.json" 2>/dev/null || :
+		printf '%s' "$_rs_todos" > "$PN_BOOT/todos.json" 2>/dev/null || :
 	else
-		: > "$PN_TMP/todos.json" 2>/dev/null || :
+		: > "$PN_BOOT/todos.json" 2>/dev/null || :
 	fi
 	_rs_input="${PN_SESSION_FILE%.output.jsonl}.input.jsonl"
 	PN_INPUT_LAST_PATH=$_rs_input
 	PN_INPUT_NEXT_POLL_MS=0
 	pn_input_state_load "$_rs_input"
+	[ -n "$_rs_cur_ptmp" ] && PONY_TMP=$_rs_cur_ptmp
+	[ -n "$_rs_cur_tmp" ] && PN_TMP=$_rs_cur_tmp
 	pn_export_pony_env
 	command -v pn_input_init >/dev/null 2>&1 && pn_input_init
 	PN_STATE_LOADING=0
@@ -650,7 +701,7 @@ session_resume() {
 		pn_hook hook_session resume "$PN_SESSION_NAME"
 	fi
 	if [ -n "${PONY_DEBUG:-}" ]; then
-		pn_file_lines "$PN_TMP/messages.jsonl"
+		pn_file_lines "$PN_BOOT/messages.jsonl"
 		pn_debug "session resume: $PN_SESSION_FILE ($PN_LINES msgs)"
 	fi
 	return 0
@@ -708,8 +759,8 @@ session_list() {
 		[ -n "$_f" ] || continue
 		_sl_idx=$((_sl_idx + 1))
 		LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/session-list.awk" \
-			-v WIDTH=15 -v PAD=15 "$_f" > "$PN_TMP/session.slrow" 2>/dev/null
-		IFS="$PN_US" read -r _raw_cwd _sl_created _sl_n _sl_prev < "$PN_TMP/session.slrow" 2>/dev/null || :
+			-v WIDTH=15 -v PAD=15 "$_f" > "$PN_BOOT/session.slrow" 2>/dev/null
+		IFS="$PN_US" read -r _raw_cwd _sl_created _sl_n _sl_prev < "$PN_BOOT/session.slrow" 2>/dev/null || :
 		if [ "$_sl_mode" = cwd ] && [ "$_raw_cwd" != "$PWD" ]; then
 			continue
 		fi
@@ -745,12 +796,12 @@ session_revert() {
 	fi
 	[ "$_rv_n" -gt "$_rv_total" ] && _rv_n=$_rv_total
 	_rv_keep=$((_rv_total - _rv_n))
-	head -n "$_rv_keep" "$PN_TMP/messages.jsonl" > "$PN_TMP/messages.rev" && \
-		mv "$PN_TMP/messages.rev" "$PN_TMP/messages.jsonl" || return 1
+	head -n "$_rv_keep" "$PN_BOOT/messages.jsonl" > "$PN_BOOT/messages.rev" && \
+		mv "$PN_BOOT/messages.rev" "$PN_BOOT/messages.jsonl" || return 1
 	if [ -n "${PN_SESSION_FILE:-}" ] && [ -f "$PN_SESSION_FILE" ]; then
-		head -n 1 "$PN_SESSION_FILE" > "$PN_TMP/session.rev" || return 1
-		cat "$PN_TMP/messages.jsonl" >> "$PN_TMP/session.rev" && \
-			mv "$PN_TMP/session.rev" "$PN_SESSION_FILE" || return 1
+		head -n 1 "$PN_SESSION_FILE" > "$PN_BOOT/session.rev" || return 1
+		cat "$PN_BOOT/messages.jsonl" >> "$PN_BOOT/session.rev" && \
+			mv "$PN_BOOT/session.rev" "$PN_SESSION_FILE" || return 1
 	fi
 	compact_reset
 	PN_LAST_IN_TOKENS=0
@@ -764,20 +815,20 @@ session_revert() {
 	msg_count_set
 	pn_state_status idle
 	pn_state_save_session
-	rm -f "${PN_TMP:-}/req.json" 2>/dev/null || :
+	rm -f "${PN_BOOT:-}/req.json" 2>/dev/null || :
 	pn_hook hook_session revert "${PN_SESSION_NAME:-}"
 	printf 'reverted %s message(s), %s remaining\n' "$_rv_n" "$_rv_keep"
 	return 0
 }
 
 session_clear() {
-	: > "$PN_TMP/messages.jsonl"
+	: > "$PN_BOOT/messages.jsonl"
 	[ -n "${PN_SESSION_FILE:-}" ] && session_ensure_file || :
 	if [ -n "${PN_SESSION_FILE:-}" ] && [ -f "${PN_SESSION_FILE:-/nonexistent}" ]; then
-		head -1 "$PN_SESSION_FILE" > "$PN_TMP/session.rb" \
-			&& mv "$PN_TMP/session.rb" "$PN_SESSION_FILE"
+		head -1 "$PN_SESSION_FILE" > "$PN_BOOT/session.rb" \
+			&& mv "$PN_BOOT/session.rb" "$PN_SESSION_FILE"
 	fi
-	: > "$PN_TMP/todos.json" 2>/dev/null || :
+	: > "$PN_BOOT/todos.json" 2>/dev/null || :
 	if command -v session_meta_set >/dev/null 2>&1; then
 		session_meta_set todos "" 2>/dev/null || :
 	fi
@@ -848,16 +899,16 @@ session_import() {
 	session_init
 	session_alloc_name
 	_si_name=$PN_SESSION_NAME
-	_si_norm="$PN_TMP/import.jsonl"
-	_si_imp_state="$PN_TMP/import.state"
+	_si_norm="$PN_BOOT/import.jsonl"
+	_si_imp_state="$PN_BOOT/import.state"
 	rm -f "$_si_imp_state" 2>/dev/null || :
 	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/session-import.awk" \
 		-v INFILE="$_si_file" -v NEWCWD="$_si_cwd" \
 		-v NEWNAME="$_si_name" -v OUT_STATE="$_si_imp_state" \
-		</dev/null > "$_si_norm" 2> "$PN_TMP/import.err"
+		</dev/null > "$_si_norm" 2> "$PN_BOOT/import.err"
 	_si_rc=$?
 	if [ "$_si_rc" -ne 0 ] || [ ! -s "$_si_norm" ]; then
-		_si_err=$(cat "$PN_TMP/import.err" 2>/dev/null)
+		_si_err=$(cat "$PN_BOOT/import.err" 2>/dev/null)
 		pn_warn "import: ${_si_err:-invalid session file: $_si_file}"
 		return 1
 	fi
@@ -961,7 +1012,7 @@ session_send_event() {
 }
 
 msg_append() {
-	printf '%s\n' "$1" >> "$PN_TMP/messages.jsonl"
+	printf '%s\n' "$1" >> "$PN_BOOT/messages.jsonl"
 	if [ -n "${PN_SESSION_FILE:-}" ] && [ -f "${PN_SESSION_FILE:-/nonexistent}" ]; then
 		printf '%s\n' "$1" >> "$PN_SESSION_FILE"
 	fi
@@ -969,8 +1020,8 @@ msg_append() {
 }
 
 msg_count_set() {
-	if [ -f "$PN_TMP/messages.jsonl" ]; then
-		pn_file_lines "$PN_TMP/messages.jsonl"
+	if [ -f "$PN_BOOT/messages.jsonl" ]; then
+		pn_file_lines "$PN_BOOT/messages.jsonl"
 		PN_MSG_COUNT=$PN_LINES
 	else
 		PN_MSG_COUNT=0

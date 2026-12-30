@@ -24,9 +24,9 @@ initramfs and swarm deployments. No Node, Python, jq, or build step at runtime.
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.68.22, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.68.23, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.68.22 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.68.23 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
 | CLI startup median | **2.4 ms** | 126.1 ms | 47.2 ms |
 | CLI startup RSS | **0.7 MB** | 100.9 MB | 85.9 MB |
@@ -171,10 +171,10 @@ best writable directory from `PATH`, preferring `~/.local/bin` or `~/bin`.
 `--init` creates `~/.pony` with private permissions (`700` directories,
 `600` config/history files): `pony.conf`, `providers.conf`, `models.conf`,
 `AGENTS.md`, `extensions/`, `skills/`, `systems/`, `secrets/`, `sessions/`, `bg/`,
-`exports/`, `cache/`, and `history`. Existing files are preserved; permissions
+`exports/`, `cache/`, `boot/`, and `history`. Existing files are preserved; permissions
 are repaired and every path is reported as `<path> (created|exist|fixed)`.
 `--clean` removes runtime data (`sessions/`, `bg/`, `exports/`, `cache/`,
-`history`) and stops running background jobs, while keeping configuration,
+`boot/`, `history`, and `$PONY_TMP/pony.*`) and stops running background jobs, while keeping configuration,
 extensions, skills, systems, secrets and `AGENTS.md`. `--purge` removes the entire
 `$PONY_HOME` layout as well as configured data/secrets directories and any
 `pony` symlink in `PATH` pointing to this installation, returning to the
@@ -182,7 +182,9 @@ state from before `--init`.
 
 Run without installing via `./bin/pony` or, on minimal systems, `busybox sh
 ./bin/pony`. `PONY_HOME` is the unified config/state directory (`~/.pony` by
-default); `PONY_DATA_DIR` defaults to it.
+default); `PONY_DATA_DIR` defaults to it. `PONY_TMP` defaults to `${TMPDIR:-/tmp}`;
+agent sessions receive `PN_TMP=$PONY_TMP/pony.<session-id>` as their temporary
+directory.
 
 ## Bundles
 
@@ -312,7 +314,7 @@ the selected base prompt and append the mode prompt after it as overriding rules
   prints the same runtime snapshot that is written to `<id>.state`.
 
 Multiple tool calls in one assistant message run in parallel with isolated
-`${PN_TOOL_TMP:-$PN_TMP}` scratch directories; results are stored in original
+`${PN_TOOL_TMP:-$PN_BOOT}` scratch directories; results are stored in original
 call order. `pony` runs inline so runtime switches persist.
 
 ## Modes

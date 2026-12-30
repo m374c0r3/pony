@@ -26,7 +26,7 @@ pn_restore_sigint() {
 }
 pn_restore_sigint "$@"
 
-PN_VERSION="0.68.22"
+PN_VERSION="0.68.23"
 PONY_VERSION="$PN_VERSION"
 PONY_PID="$$"
 case "${1:-}" in
@@ -115,7 +115,7 @@ ttitle<id> <title>titleset a session title (\"\" = auto title)
 vrvariant<name>value:PN_CLI_VARIANTselect a model variant (or -m MODEL#VARIANT)
 vversionaction:versionprint version and exit
 bundle[file]bundlecreate self-extracting executable bundle (default ./pony)
-cleanflag:PN_CLEANremove runtime files in \$PONY_HOME (sessions, bg, exports, cache, history), then exit
+cleanflag:PN_CLEANremove runtime files in \$PONY_HOME (sessions, bg, exports, cache, boot, history) and \$PONY_TMP/pony.*, then exit
 directory<dir>value:PN_CLI_DIRdirectory stored as meta.cwd by --import (default: cwd)
 exec<cmd>execrun a shell command and exit (no session created)
 export[id]exportexport session as JSON to stdout (default: latest)
@@ -253,6 +253,7 @@ config: \$PONY_HOME/pony.conf, -c <file>, \$PONY_HOME/extensions/*.sh,
   \$PONY_HOME/models.conf, \$PONY_HOME/providers.conf
 sessions: ${PONY_SESSIONS_DIR:-\$PONY_HOME/sessions}/<id>.output.jsonl,
   <id>.input.jsonl, <id>.state
+temp: \$PN_TMP (agent temp directory under \$PONY_TMP/pony.<id>)
 EOF
 }
 
@@ -449,17 +450,44 @@ if [ -n "${PN_CLI_GOAL_MAX_ROUNDS:-}" ]; then
 	esac
 fi
 
-PN_TMP=$(mktemp -d "${TMPDIR:-/tmp}/pony.XXXXXX") || \
-	pn_die "mktemp failed"
-: > "$PN_TMP/toolreg"
-: > "$PN_TMP/provreg"
-: > "$PN_TMP/modelreg"
-: > "$PN_TMP/modalities.tsv"
-: > "$PN_TMP/attachments.jsonl"
-: > "$PN_TMP/messages.jsonl"
-: > "$PN_TMP/mock_turn"
-: > "$PN_TMP/agents.extra"
-printf '0\n' > "$PN_TMP/context_tokens"
+PN_START_PWD=$PWD
+if [ -n "${PONY_TMP:-}" ]; then
+	pn_tmp_normalize
+fi
+_boot_home=${PONY_HOME:-${HOME:-}/.pony}
+case "$_boot_home" in
+	/*) ;;
+	*) _boot_home="${PWD%/}/$_boot_home" ;;
+esac
+( umask 077 && mkdir -p "$_boot_home/boot" ) || \
+	pn_die "cannot create boot dir: $_boot_home/boot"
+chmod 700 "$_boot_home/boot" 2>/dev/null || :
+PN_SESSION_ID=""
+PN_BOOT=""
+_boot_try=0
+while :; do
+	_boot_id=$(pn_rand_id)
+	case "$_boot_id" in
+		[0-9a-z][0-9a-z][0-9a-z][0-9a-z][0-9a-z][0-9a-z]) ;;
+		*) pn_die "cannot generate session id" ;;
+	esac
+	if ( umask 077 && mkdir "$_boot_home/boot/$_boot_id" 2>/dev/null ); then
+		PN_SESSION_ID=$_boot_id
+		PN_BOOT="$_boot_home/boot/$_boot_id"
+		break
+	fi
+	_boot_try=$((_boot_try + 1))
+	[ "$_boot_try" -lt 100 ] || pn_die "cannot create session boot dir"
+done
+: > "$PN_BOOT/toolreg"
+: > "$PN_BOOT/provreg"
+: > "$PN_BOOT/modelreg"
+: > "$PN_BOOT/modalities.tsv"
+: > "$PN_BOOT/attachments.jsonl"
+: > "$PN_BOOT/messages.jsonl"
+: > "$PN_BOOT/mock_turn"
+: > "$PN_BOOT/agents.extra"
+printf '0\n' > "$PN_BOOT/context_tokens"
 PN_STATE_FILE=""
 PN_STATE_LOADING=0
 PN_INPUT_LAST_PATH=""
@@ -471,10 +499,11 @@ PN_POLL_WAKE=0
 trap 'PN_INTERRUPTED=1; PN_POLL_WAKE=1; [ -n "${PN_POLL_PID:-}" ] && kill "$PN_POLL_PID" 2>/dev/null' INT
 PN_SIGNAL_USR1=0
 PN_SIGNAL_USR2=0
-trap 'PN_SIGNAL_USR1=1; : > "$PN_TMP/sig.usr1"; PN_POLL_WAKE=1; [ -n "${PN_POLL_PID:-}" ] && kill "$PN_POLL_PID" 2>/dev/null' USR1
-trap 'if [ -f "$PN_TMP/sse.done" ]; then :; else PN_SIGNAL_USR2=1; : > "$PN_TMP/sig.usr2"; fi; PN_POLL_WAKE=1; [ -n "${PN_POLL_PID:-}" ] && kill "$PN_POLL_PID" 2>/dev/null' USR2
+trap 'PN_SIGNAL_USR1=1; : > "$PN_BOOT/sig.usr1"; PN_POLL_WAKE=1; [ -n "${PN_POLL_PID:-}" ] && kill "$PN_POLL_PID" 2>/dev/null' USR1
+trap 'if [ -f "$PN_BOOT/sse.done" ]; then :; else PN_SIGNAL_USR2=1; : > "$PN_BOOT/sig.usr2"; fi; PN_POLL_WAKE=1; [ -n "${PN_POLL_PID:-}" ] && kill "$PN_POLL_PID" 2>/dev/null' USR2
 
 config_load
+pn_tmp_session_init || exit 1
 pn_input_init
 [ -n "${PN_CLI_QUIET:-}" ] && PONY_QUIET=1
 [ -n "${PN_CLI_RAW:-}" ] && PONY_RAW=1
@@ -561,7 +590,14 @@ if [ -n "${PN_PURGE:-}" ] || [ -n "${PN_CLEAN:-}" ]; then
 			pn_bg_stop_dir "$_purge_bgd"
 		done
 	fi
-	for _purge_path in "$PONY_SESSIONS_DIR" "$_purge_bg" "$_purge_data/exports" "$_purge_data/cache" "${PONY_HISTORY_FILE:-}"; do
+	if [ -n "${PONY_TMP:-}" ] && [ -d "$PONY_TMP" ]; then
+		for _purge_tmp in "$PONY_TMP"/pony.*; do
+			[ -e "$_purge_tmp" ] || [ -L "$_purge_tmp" ] || continue
+			rm -rf -- "$_purge_tmp" || pn_die "purge: cannot remove $_purge_tmp"
+			printf 'purged: %s\n' "$_purge_tmp"
+		done
+	fi
+	for _purge_path in "$PONY_SESSIONS_DIR" "$_purge_bg" "$_purge_data/exports" "$_purge_data/cache" "${PONY_HOME:-}/boot" "${PONY_HISTORY_FILE:-}"; do
 		[ -n "$_purge_path" ] || continue
 		[ "$_purge_path" = "/" ] && continue
 		if [ -e "$_purge_path" ] || [ -L "$_purge_path" ]; then
@@ -806,7 +842,7 @@ elif [ -n "${PN_NO_SESSION_OUTPUT:-}" ] || \
 	PN_AGENTS_EXTRA_FILES=""
 	PONY_TITLE=""
 	PN_SESSION_FILE=""
-	: > "$PN_TMP/messages.jsonl"
+	: > "$PN_BOOT/messages.jsonl"
 	compact_reset
 	command -v goal_load >/dev/null 2>&1 && goal_load
 	command -v todos_load >/dev/null 2>&1 && todos_load

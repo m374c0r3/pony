@@ -3,9 +3,9 @@ provider_register() {
 	case "$_pr_note" in
 		*"$PN_TAB"* | *"$PN_NL"* | *"$PN_CR"*) _pr_note=$(printf '%s' "$_pr_note" | tr '\t\n\r' '   ') ;;
 	esac
-	pn_reg_remove "$PN_TMP/provreg" "$1"
+	pn_reg_remove "$PN_BOOT/provreg" "$1"
 	printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
-		"$1" "$2" "${3:-}" "${4:-}" "${5:-0}" "$_pr_note" >> "$PN_TMP/provreg"
+		"$1" "$2" "${3:-}" "${4:-}" "${5:-0}" "$_pr_note" >> "$PN_BOOT/provreg"
 }
 
 model_register() {
@@ -13,9 +13,9 @@ model_register() {
 	case "$_mr_note" in
 		*"$PN_TAB"* | *"$PN_NL"* | *"$PN_CR"*) _mr_note=$(printf '%s' "$_mr_note" | tr '\t\n\r' '   ') ;;
 	esac
-	pn_reg_remove "$PN_TMP/modelreg" "$1"
+	pn_reg_remove "$PN_BOOT/modelreg" "$1"
 	printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
-		"$1" "${2:-}" "${3:-}" "${4:-0}" "${5:-0}" "$_mr_note" >> "$PN_TMP/modelreg"
+		"$1" "${2:-}" "${3:-}" "${4:-0}" "${5:-0}" "$_mr_note" >> "$PN_BOOT/modelreg"
 	if [ "$#" -ge 7 ] && [ -n "${7:-}" ]; then
 		model_modalities "$1" "$7" "${8:-text}" || return 1
 	fi
@@ -49,7 +49,7 @@ _model_modality_norm() {
 _model_modality_json_list() {
 	_mmjl_obj=$1
 	_mmjl_key=$2
-	_mmjl_file="$PN_TMP/modalities.json.tmp"
+	_mmjl_file="$PN_BOOT/modalities.json.tmp"
 	printf '%s' "$_mmjl_obj" > "$_mmjl_file" 2>/dev/null || return 1
 	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/json-array-strings.awk" \
 		-v KEY="$_mmjl_key" -v INFILE="$_mmjl_file" </dev/null 2>/dev/null | paste -sd, -
@@ -93,8 +93,8 @@ model_modalities() {
 		pn_warn "model_modalities: empty or invalid modality list"
 		return 1
 	fi
-	pn_reg_remove "$PN_TMP/modalities.tsv" "$_mm_name"
-	printf '%s\t%s\t%s\n' "$_mm_name" "$_mm_in_norm" "$_mm_out_norm" >> "$PN_TMP/modalities.tsv"
+	pn_reg_remove "$PN_BOOT/modalities.tsv" "$_mm_name"
+	printf '%s\t%s\t%s\n' "$_mm_name" "$_mm_in_norm" "$_mm_out_norm" >> "$PN_BOOT/modalities.tsv"
 	return 0
 }
 
@@ -102,7 +102,7 @@ model_capabilities() { model_modalities "$@"; }
 
 model_modalities_input() {
 	_mmi_model=${1:-}
-	if [ -n "$_mmi_model" ] && pn_reg_row "$PN_TMP/modalities.tsv" "$_mmi_model"; then
+	if [ -n "$_mmi_model" ] && pn_reg_row "$PN_BOOT/modalities.tsv" "$_mmi_model"; then
 		pn_tsv_col "$PN_REG_ROW" 2
 		printf '%s' "$PN_TSV_VAL"
 		return 0
@@ -141,7 +141,7 @@ config_apply_provider() {
 	_cp_base=""
 	_cp_key=""
 	_cp_tmo=0
-	if pn_reg_row "$PN_TMP/provreg" "$_cp_name"; then
+	if pn_reg_row "$PN_BOOT/provreg" "$_cp_name"; then
 		pn_tsv_col "$PN_REG_ROW" 2; _cp_kind=$PN_TSV_VAL
 		pn_tsv_col "$PN_REG_ROW" 3; _cp_base=$PN_TSV_VAL
 		pn_tsv_col "$PN_REG_ROW" 4; _cp_key=$PN_TSV_VAL
@@ -181,7 +181,7 @@ config_apply_model() {
 	_cm_wire=""
 	_cm_ctx=0
 	_cm_out=0
-	if pn_reg_row "$PN_TMP/modelreg" "$_cm_name"; then
+	if pn_reg_row "$PN_BOOT/modelreg" "$_cm_name"; then
 		pn_tsv_col "$PN_REG_ROW" 2; PN_MODEL_PROVIDER=$PN_TSV_VAL
 		pn_tsv_col "$PN_REG_ROW" 3; _cm_wire=$PN_TSV_VAL
 		pn_tsv_col "$PN_REG_ROW" 4; _cm_ctx=$PN_TSV_VAL
@@ -280,20 +280,20 @@ config_apply_cli_selection() {
 }
 
 _models_sorted() {
-	[ -f "$PN_TMP/modelreg" ] || return 0
-	LC_ALL=C sort -f -t "$PN_TAB" -k1,1 "$PN_TMP/modelreg" 2>/dev/null
+	[ -f "$PN_BOOT/modelreg" ] || return 0
+	LC_ALL=C sort -f -t "$PN_TAB" -k1,1 "$PN_BOOT/modelreg" 2>/dev/null
 }
 
 config_model_by_index() {
 	case "${1:-}" in '' | *[!0-9]*) return 1 ;; esac
-	[ -f "$PN_TMP/modelreg" ] || return 1
+	[ -f "$PN_BOOT/modelreg" ] || return 1
 	_models_sorted | LC_ALL=C awk -F "$PN_TAB" -v n="$1" 'NR == n { print $1; found = 1; exit } END { exit !found }'
 }
 
 config_provider_by_index() {
 	case "${1:-}" in '' | *[!0-9]*) return 1 ;; esac
 	_n=0
-	if [ -f "$PN_TMP/provreg" ]; then
+	if [ -f "$PN_BOOT/provreg" ]; then
 		while IFS="$PN_TAB" read -r _pn _rest; do
 			[ -n "$_pn" ] || continue
 			_n=$((_n + 1))
@@ -301,7 +301,7 @@ config_provider_by_index() {
 				printf '%s' "$_pn"
 				return 0
 			fi
-		done < "$PN_TMP/provreg"
+		done < "$PN_BOOT/provreg"
 	fi
 	for _pn in openai anthropic mock; do
 		_n=$((_n + 1))
@@ -314,13 +314,13 @@ config_provider_by_index() {
 }
 
 config_first_model() {
-	[ -s "$PN_TMP/modelreg" ] || return 1
+	[ -s "$PN_BOOT/modelreg" ] || return 1
 	_models_sorted | LC_ALL=C awk -F "$PN_TAB" 'NR == 1 { print $1; found = 1; exit } END { exit !found }'
 }
 
 config_first_variant() {
 	_cfv_model=${1:-$PONY_MODEL}
-	[ -f "$PN_TMP/modeltune.tsv" ] || return 1
+	[ -f "$PN_BOOT/modeltune.tsv" ] || return 1
 	_cfv_best=""
 	_cfv_rank=99
 	_cfv_custom=0
@@ -340,7 +340,7 @@ config_first_variant() {
 			_cfv_best=$_cfv_v
 		fi
 		[ "$_cfv_r" -eq 10 ] && _cfv_custom=1
-	done < "$PN_TMP/modeltune.tsv"
+	done < "$PN_BOOT/modeltune.tsv"
 	if [ "$_cfv_rank" -lt 10 ]; then
 		printf '%s' "$_cfv_best"
 		return 0
@@ -352,8 +352,8 @@ config_first_variant() {
 }
 
 config_prepare_new_session() {
-	if [ "${PONY_MODEL:-gpt-4o-mini}" = "gpt-4o-mini" ] && [ -s "$PN_TMP/modelreg" ]; then
-		if ! pn_reg_row "$PN_TMP/modelreg" "gpt-4o-mini"; then
+	if [ "${PONY_MODEL:-gpt-4o-mini}" = "gpt-4o-mini" ] && [ -s "$PN_BOOT/modelreg" ]; then
+		if ! pn_reg_row "$PN_BOOT/modelreg" "gpt-4o-mini"; then
 			_cpn_model=$(config_first_model 2>/dev/null) || _cpn_model=""
 			if [ -n "$_cpn_model" ]; then
 				config_apply_model "$_cpn_model" 2>/dev/null || :
@@ -441,7 +441,7 @@ _model_tune_set() {
 	esac
 	[ -n "$_mt_json" ] || _mt_json='{}'
 	printf '%s\t%s\t%s\t%s\n' "$_mt_model" "$_mt_var" "$_mt_kind" "$_mt_json" \
-		>> "$PN_TMP/modeltune.tsv"
+		>> "$PN_BOOT/modeltune.tsv"
 }
 
 model_settings() {
@@ -495,7 +495,7 @@ model_variant_effort() {
 }
 
 model_variant_ids() {
-	[ -f "$PN_TMP/modeltune.tsv" ] || return 0
+	[ -f "$PN_BOOT/modeltune.tsv" ] || return 0
 	LC_ALL=C awk -F "$PN_TAB" -v m="${1:-}" '
 		function rank(v) {
 			if (v == "low") return 1
@@ -521,22 +521,22 @@ model_variant_ids() {
 				}
 			for (i = 1; i <= n; i++) print val[i]
 		}
-	' "$PN_TMP/modeltune.tsv" 2>/dev/null
+	' "$PN_BOOT/modeltune.tsv" 2>/dev/null
 }
 
 model_has_variant() {
-	[ -f "$PN_TMP/modeltune.tsv" ] || return 1
+	[ -f "$PN_BOOT/modeltune.tsv" ] || return 1
 	_mhv_m=$1
 	_mhv_v=$2
 	while IFS="$PN_TAB" read -r _mhv_1 _mhv_2 _mhv_rest || [ -n "$_mhv_1" ]; do
 		[ "$_mhv_1" = "$_mhv_m" ] && [ "$_mhv_2" = "$_mhv_v" ] && return 0
-	done < "$PN_TMP/modeltune.tsv"
+	done < "$PN_BOOT/modeltune.tsv"
 	return 1
 }
 
 model_params_write() {
 	_mpw_out=$1
-	if [ ! -s "$PN_TMP/modeltune.tsv" ]; then
+	if [ ! -s "$PN_BOOT/modeltune.tsv" ]; then
 		printf '{}\n' > "$_mpw_out"
 		return 0
 	fi
@@ -545,7 +545,7 @@ model_params_write() {
 		*) _mpw_format=openai ;;
 	esac
 	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/model-params.awk" \
-		-v TUNE="$PN_TMP/modeltune.tsv" \
+		-v TUNE="$PN_BOOT/modeltune.tsv" \
 		-v MODEL="${PONY_MODEL:-}" \
 		-v VARIANT="${PONY_VARIANT:-}" \
 		-v FORMAT="$_mpw_format" \
@@ -653,7 +653,7 @@ EOF
 }
 
 config_list_models() {
-	if [ ! -s "$PN_TMP/modelreg" ]; then
+	if [ ! -s "$PN_BOOT/modelreg" ]; then
 		printf '%s\n' "(no registered models)"
 		return 0
 	fi
@@ -664,14 +664,14 @@ config_list_models() {
 
 config_list_providers() {
 	_pl_n=0
-	if [ -s "$PN_TMP/provreg" ]; then
+	if [ -s "$PN_BOOT/provreg" ]; then
 		while IFS="$PN_TAB" read -r _pl_name _pl_kind _pl_base _pl_key _pl_tmo _pl_note; do
 			[ -n "$_pl_name" ] || continue
 			_pl_n=$((_pl_n + 1))
 			[ -n "${_pl_note:-}" ] || _pl_note="-"
 			printf '%d | %s | %s | %s | %s | %s\n' \
 				"$_pl_n" "$_pl_name" "$_pl_kind" "$_pl_base" "${_pl_tmo:-0}" "$_pl_note"
-		done < "$PN_TMP/provreg"
+		done < "$PN_BOOT/provreg"
 	fi
 	for _pl_name in openai anthropic mock; do
 		_pl_n=$((_pl_n + 1))

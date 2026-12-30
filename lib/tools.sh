@@ -58,8 +58,8 @@ tool_register() {
 		*"$PN_NL"* | *"$PN_TAB"* | *"$PN_CR"*) _tr_params=$(printf '%s' "$3" | json_compact) ;;
 		*) _tr_params=$3 ;;
 	esac
-	pn_reg_remove "$PN_TMP/toolreg" "$_tr_name"
-	printf '%s\t%s\t%s\n' "$_tr_name" "$_tr_desc" "$_tr_params" >> "$PN_TMP/toolreg"
+	pn_reg_remove "$PN_BOOT/toolreg" "$_tr_name"
+	printf '%s\t%s\t%s\n' "$_tr_name" "$_tr_desc" "$_tr_params" >> "$PN_BOOT/toolreg"
 	PN_TOOLS_REV=$((${PN_TOOLS_REV:-0} + 1))
 }
 
@@ -73,11 +73,11 @@ tool_enabled() {
 tool_names() { printf '%s' "$PN_TOOLS_ENABLED"; }
 
 tools_schemas_file() {
-	: > "$PN_TMP/tools.schemas.jsonl"
-	[ -s "$PN_TMP/toolreg" ] || return 0
+	: > "$PN_BOOT/tools.schemas.jsonl"
+	[ -s "$PN_BOOT/toolreg" ] || return 0
 	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/tools-schemas.awk" \
-		-F "$PN_TAB" -v ENABLED_FILE="$PN_TMP/tools.enabled" \
-		"$PN_TMP/toolreg" >> "$PN_TMP/tools.schemas.jsonl"
+		-F "$PN_TAB" -v ENABLED_FILE="$PN_BOOT/tools.enabled" \
+		"$PN_BOOT/toolreg" >> "$PN_BOOT/tools.schemas.jsonl"
 }
 
 tool_invoke() {
@@ -181,7 +181,7 @@ tools_register_builtins() {
 tools_finalize() {
 	if [ "${PONY_MODE:-build}" = btw ]; then
 		PN_TOOLS_ENABLED=""
-		: > "$PN_TMP/tools.enabled"
+		: > "$PN_BOOT/tools.enabled"
 		tools_schemas_file
 		pn_debug "tools: (btw mode: none)"
 		return 0
@@ -191,7 +191,7 @@ tools_finalize() {
 		_disabled="$_disabled ${PONY_PLAN_DISABLE_TOOLS:-write edit}"
 	fi
 	PN_TOOLS_ENABLED=""
-	: > "$PN_TMP/tools.enabled"
+	: > "$PN_BOOT/tools.enabled"
 	while IFS="$PN_TAB" read -r _n _d _p; do
 		[ -n "$_n" ] || continue
 		if [ -n "${PONY_TOOLS_ENABLE:-}" ]; then
@@ -204,8 +204,8 @@ tools_finalize() {
 			*" $_n "*) continue ;;
 		esac
 		PN_TOOLS_ENABLED="${PN_TOOLS_ENABLED:+$PN_TOOLS_ENABLED }$_n"
-		printf '%s\n' "$_n" >> "$PN_TMP/tools.enabled"
-	done < "$PN_TMP/toolreg"
+		printf '%s\n' "$_n" >> "$PN_BOOT/tools.enabled"
+	done < "$PN_BOOT/toolreg"
 
 	tools_schemas_file
 	pn_debug "tools: $PN_TOOLS_ENABLED"
@@ -222,7 +222,7 @@ tool_read() {
 		_rcat=$(media_category_of_mime "$_rmime")
 		case "$_rcat" in
 			image|audio|video|pdf)
-				_rout="${PN_TOOL_TMP:-$PN_TMP}/attachments.jsonl"
+				_rout="${PN_TOOL_TMP:-$PN_BOOT}/attachments.jsonl"
 				if command -v media_attach_add >/dev/null 2>&1 && \
 					media_attach_add "$_rcat" "$_p" "$_rout"; then
 					pn_file_size "$_p"
@@ -248,7 +248,7 @@ tool_write() {
 	if [ -z "$_p" ]; then printf 'write: missing path\n'; return 1; fi
 	if [ -d "$_p" ]; then printf 'write: is a directory: %s\n' "$_p"; return 1; fi
 	_tool_agents_path "$_p"
-	json_get content "${PN_TOOL_TMP:-$PN_TMP}/tool_content" "$_a"
+	json_get content "${PN_TOOL_TMP:-$PN_BOOT}/tool_content" "$_a"
 	pn_path_dir "$_p"; _d=$PN_DIR
 	[ -d "$_d" ] || mkdir -p "$_d"
 	_tmpf=$(mktemp "$_d/.pony-write.XXXXXX") || {
@@ -256,7 +256,7 @@ tool_write() {
 		return 1
 	}
 	if [ -f "$_p" ]; then cp -p "$_p" "$_tmpf" 2>/dev/null || :; fi
-	if ! cp "${PN_TOOL_TMP:-$PN_TMP}/tool_content" "$_tmpf"; then
+	if ! cp "${PN_TOOL_TMP:-$PN_BOOT}/tool_content" "$_tmpf"; then
 		rm -f "$_tmpf"
 		printf 'write: failed to copy content\n'
 		return 1
@@ -276,26 +276,26 @@ tool_edit() {
 	json_bind "$_a" _p path s _ra replace_all f
 	if [ -z "$_p" ]; then printf 'edit: missing path\n'; return 1; fi
 	_tool_agents_path "$_p"
-	json_get old_text "${PN_TOOL_TMP:-$PN_TMP}/tool_old" "$_a"
-	json_get new_text "${PN_TOOL_TMP:-$PN_TMP}/tool_new" "$_a"
+	json_get old_text "${PN_TOOL_TMP:-$PN_BOOT}/tool_old" "$_a"
+	json_get new_text "${PN_TOOL_TMP:-$PN_BOOT}/tool_new" "$_a"
 	if [ "$_ra" = 1 ]; then _all=true; else _all=false; fi
 	if [ ! -f "$_p" ]; then printf 'edit: not a file: %s\n' "$_p"; return 1; fi
-	if [ ! -s "${PN_TOOL_TMP:-$PN_TMP}/tool_old" ]; then
+	if [ ! -s "${PN_TOOL_TMP:-$PN_BOOT}/tool_old" ]; then
 		printf 'edit: old_text is empty\n'
 		return 1
 	fi
 	_tnl=0
 	pn_ends_nl "$_p" && _tnl=1
 	_onl=0
-	pn_ends_nl "${PN_TOOL_TMP:-$PN_TMP}/tool_old" && _onl=1
+	pn_ends_nl "${PN_TOOL_TMP:-$PN_BOOT}/tool_old" && _onl=1
 	_nnl=0
-	pn_ends_nl "${PN_TOOL_TMP:-$PN_TMP}/tool_new" && _nnl=1
+	pn_ends_nl "${PN_TOOL_TMP:-$PN_BOOT}/tool_new" && _nnl=1
 	_tmpf=$(mktemp "${_p}.XXXXXX") || {
 		printf 'edit: cannot create temp file for %s\n' "$_p"
 		return 1
 	}
 	cp -p "$_p" "$_tmpf" 2>/dev/null || :
-	if ! LC_ALL=C awk -v P="$_p" -v OUTF="$_tmpf" -v OF_="${PN_TOOL_TMP:-$PN_TMP}/tool_old" -v NF_="${PN_TOOL_TMP:-$PN_TMP}/tool_new" \
+	if ! LC_ALL=C awk -v P="$_p" -v OUTF="$_tmpf" -v OF_="${PN_TOOL_TMP:-$PN_BOOT}/tool_old" -v NF_="${PN_TOOL_TMP:-$PN_BOOT}/tool_new" \
 		-v ALL="$_all" -v TNL="$_tnl" -v ONL="$_onl" -v NNL="$_nnl" '
 		function slurp(f,   line, s, first) {
 			s = ""; first = 1
@@ -351,7 +351,7 @@ tool_edit() {
 
 tool_exec() {
 	_a=$1
-	_tmp="${PN_TOOL_TMP:-$PN_TMP}"
+	_tmp="${PN_TOOL_TMP:-$PN_BOOT}"
 	json_get command "$_tmp/tool_cmd" "$_a"
 	if [ ! -s "$_tmp/tool_cmd" ]; then printf 'exec: missing command\n'; return 1; fi
 	_cmd=$(cat "$_tmp/tool_cmd")
@@ -386,7 +386,7 @@ tool_exec() {
 			if [ $((PN_NOW_MS - _t0)) -ge "$_tms" ]; then
 				_out="$_jobdir/out"
 				[ -f "$_out" ] || : > "$_out"
-				_scrub_out="${PN_TOOL_TMP:-$PN_TMP}/exec_timeout_out"
+				_scrub_out="${PN_TOOL_TMP:-$PN_BOOT}/exec_timeout_out"
 				cp "$_out" "$_scrub_out" 2>/dev/null || : > "$_scrub_out"
 				secrets_scrub_file "$_scrub_out"
 				head -c "$_max" "$_scrub_out"
@@ -416,7 +416,7 @@ tool_exec() {
 }
 
 _secrets_paths() {
-	_sp_dir=${PONY_SECRETS_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-${PN_TMP:-/tmp}}}/secrets}
+	_sp_dir=${PONY_SECRETS_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-${PN_BOOT:-/tmp}}}/secrets}
 	pn_slug_set "$PWD"
 	_sp_global=$_sp_dir/global.env
 	_sp_project=$_sp_dir/project-$PN_SLUG.env
@@ -554,7 +554,7 @@ secrets_write() {
 }
 
 bg_dir_set() {
-	PN_BG_DIR_PATH=${PONY_BG_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-${PN_TMP:-/tmp}}}/bg}
+	PN_BG_DIR_PATH=${PONY_BG_DIR:-${PONY_DATA_DIR:-${PONY_HOME:-${PN_BOOT:-/tmp}}}/bg}
 }
 
 bg_prune() {
@@ -867,7 +867,7 @@ tool_glob() {
 
 tool_patch() {
 	_a=$1
-	_pt_tmp="${PN_TOOL_TMP:-$PN_TMP}"
+	_pt_tmp="${PN_TOOL_TMP:-$PN_BOOT}"
 	_pt_file="$_pt_tmp/patch.txt"
 	json_get patchText "$_pt_file" "$_a"
 	if [ ! -s "$_pt_file" ]; then printf 'patch: missing patchText\n'; return 1; fi
@@ -915,7 +915,7 @@ tool_patch() {
 
 tool_todowrite() {
 	_a=$1
-	_td_tmp="${PN_TOOL_TMP:-$PN_TMP}"
+	_td_tmp="${PN_TOOL_TMP:-$PN_BOOT}"
 	_td_json="$_td_tmp/todos.json"
 	_td_msg="$_td_tmp/todos.msg"
 	_td_err="$_td_tmp/todos.err"
@@ -930,7 +930,7 @@ tool_todowrite() {
 	fi
 	_td_norm=""
 	IFS= read -r _td_norm < "$_td_json" 2>/dev/null || :
-	printf '%s' "$_td_norm" > "$PN_TMP/todos.json"
+	printf '%s' "$_td_norm" > "$PN_BOOT/todos.json"
 	if command -v session_meta_set >/dev/null 2>&1; then
 		session_meta_set todos "$_td_norm" 2>/dev/null || :
 	fi
@@ -939,18 +939,18 @@ tool_todowrite() {
 }
 
 todos_load() {
-	: > "$PN_TMP/todos.json" 2>/dev/null || :
+	: > "$PN_BOOT/todos.json" 2>/dev/null || :
 	[ -n "${PN_SESSION_FILE:-}" ] && [ -f "$PN_SESSION_FILE" ] || return 0
 	_tl_js=""
 	json_bind_first "$PN_SESSION_FILE" _tl_js todos s
-	[ -n "$_tl_js" ] && printf '%s' "$_tl_js" > "$PN_TMP/todos.json"
+	[ -n "$_tl_js" ] && printf '%s' "$_tl_js" > "$PN_BOOT/todos.json"
 	return 0
 }
 
 todos_prompt() {
-	[ -s "$PN_TMP/todos.json" ] || return 0
+	[ -s "$PN_BOOT/todos.json" ] || return 0
 	_tp_lines=$(LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/todos.awk" \
-		-v MODE=show -v INFILE="$PN_TMP/todos.json" </dev/null 2>/dev/null)
+		-v MODE=show -v INFILE="$PN_BOOT/todos.json" </dev/null 2>/dev/null)
 	[ -n "$_tp_lines" ] || return 0
 	printf '\n\n## Todos\n\nCurrent todo list (update with todowrite when status changes):\n\n%s\n' "$_tp_lines"
 }
@@ -1008,7 +1008,7 @@ tool_webfetch() {
 	[ "$_wf_t" -lt 1 ] 2>/dev/null && _wf_t="${PONY_WEBFETCH_TIMEOUT:-30}"
 	[ "$_wf_t" -gt 120 ] && _wf_t=120
 	_wf_max="${PONY_WEBFETCH_MAX:-131072}"
-	_wf_tmp="${PN_TOOL_TMP:-$PN_TMP}"
+	_wf_tmp="${PN_TOOL_TMP:-$PN_BOOT}"
 	_wf_out="$_wf_tmp/webfetch.out"
 	_wf_err="$_wf_tmp/webfetch.err"
 	case "$_wf_fmt" in
@@ -1065,7 +1065,7 @@ tool_websearch() {
 	_ws_max="${PONY_WEBSEARCH_MAX:-5}"
 	case "$_ws_max" in '' | *[!0-9]* | 0) _ws_max=5 ;; esac
 	[ "$_ws_max" -gt 20 ] && _ws_max=20
-	_ws_tmp="${PN_TOOL_TMP:-$PN_TMP}"
+	_ws_tmp="${PN_TOOL_TMP:-$PN_BOOT}"
 	_ws_out="$_ws_tmp/websearch.html"
 	_ws_err="$_ws_tmp/websearch.err"
 	_ws_cap="${PONY_WEBSEARCH_MAX_BYTES:-1048576}"
@@ -1093,7 +1093,7 @@ tool_websearch() {
 
 tool_cancel() {
 	_a=$1
-	_tmp="${PN_TOOL_TMP:-$PN_TMP}"
+	_tmp="${PN_TOOL_TMP:-$PN_BOOT}"
 	_ids=$(LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/json-array-strings.awk" \
 		-v KEY=ids -v INFILE="$_a" </dev/null 2>/dev/null)
 	if [ -z "$_ids" ]; then
@@ -1156,7 +1156,7 @@ tool_session_search() {
 		[ "$_ss_lim" -ge 1 ] 2>/dev/null || _ss_lim=20
 		[ "$_ss_lim" -gt 100 ] && _ss_lim=100
 	fi
-	_ss_tmp="${PN_TOOL_TMP:-$PN_TMP}"
+	_ss_tmp="${PN_TOOL_TMP:-$PN_BOOT}"
 	_ss_list="$_ss_tmp/session_list.txt"
 	: > "$_ss_list"
 	_ss_files="$_ss_tmp/session_files.txt"
@@ -1250,7 +1250,7 @@ tool_session_read() {
 	case "$_sr_dir" in around | before | after) ;; *) printf 'session_read: invalid direction: %s\n' "$_sr_dir"; return 1 ;; esac
 	[ "$_sr_lim" -ge 1 ] 2>/dev/null || _sr_lim="${PONY_SESSION_READ_LIMIT:-7}"
 	[ "$_sr_lim" -gt 50 ] && _sr_lim=50
-	_sr_tmp="${PN_TOOL_TMP:-$PN_TMP}"
+	_sr_tmp="${PN_TOOL_TMP:-$PN_BOOT}"
 	pn_file_size "$_sr_file"; _sr_fsz=$PN_SIZE
 	_sr_fmax="${PONY_SESSION_READ_MAX_BYTES:-16777216}"
 	if [ "$_sr_fsz" -gt "$_sr_fmax" ]; then
@@ -1321,7 +1321,7 @@ tool_globals() {
 		list)
 			{
 				pn_print_exported_pony_env
-				if [ -f "$PN_TMP/global_names" ]; then
+				if [ -f "$PN_BOOT/global_names" ]; then
 					while IFS= read -r _pg_n; do
 						[ -n "$_pg_n" ] || continue
 						[ "$_pg_n" = PONY_API_KEY ] && continue
@@ -1329,7 +1329,7 @@ tool_globals() {
 						[ "$_pg_s" = x ] || continue
 						eval "_pg_v=\${$_pg_n-}"
 						pn_export_line "$_pg_n" "$_pg_v"
-					done < "$PN_TMP/global_names"
+					done < "$PN_BOOT/global_names"
 				fi
 			} | LC_ALL=C sort -u
 			;;
@@ -1366,9 +1366,9 @@ tool_globals() {
 					export "$_pg_name" 2>/dev/null || :
 					;;
 			esac
-			if [ "$_pg_name" != PONY_API_KEY ] && [ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ]; then
-				grep -Fxq -- "$_pg_name" "$PN_TMP/global_names" 2>/dev/null || \
-					printf '%s\n' "$_pg_name" >> "$PN_TMP/global_names" 2>/dev/null || :
+			if [ "$_pg_name" != PONY_API_KEY ] && [ -n "${PN_BOOT:-}" ] && [ -d "$PN_BOOT" ]; then
+				grep -Fxq -- "$_pg_name" "$PN_BOOT/global_names" 2>/dev/null || \
+					printf '%s\n' "$_pg_name" >> "$PN_BOOT/global_names" 2>/dev/null || :
 			fi
 			eval "_pg_out=\${$_pg_name-}"
 			pn_state_save_session
@@ -1378,10 +1378,10 @@ tool_globals() {
 			[ -n "$_pg_nm" ] || { printf 'globals: missing name\n'; return 1; }
 			_globals_name_norm "$_pg_nm" || return 1
 			unset "$_pg_name" 2>/dev/null || :
-			if [ -f "$PN_TMP/global_names" ]; then
-				LC_ALL=C awk -v n="$_pg_name" '$0 != n' "$PN_TMP/global_names" > "$PN_TMP/global_names.tmp" 2>/dev/null && \
-					mv "$PN_TMP/global_names.tmp" "$PN_TMP/global_names" 2>/dev/null || \
-					rm -f "$PN_TMP/global_names.tmp" 2>/dev/null
+			if [ -f "$PN_BOOT/global_names" ]; then
+				LC_ALL=C awk -v n="$_pg_name" '$0 != n' "$PN_BOOT/global_names" > "$PN_BOOT/global_names.tmp" 2>/dev/null && \
+					mv "$PN_BOOT/global_names.tmp" "$PN_BOOT/global_names" 2>/dev/null || \
+					rm -f "$PN_BOOT/global_names.tmp" 2>/dev/null
 			fi
 			pn_state_save_session
 			printf 'unset %s\n' "$_pg_name"
@@ -1459,9 +1459,9 @@ tool_pony() {
 			fi
 			set -- $PN_TOOLS_ENABLED
 			printf 'reloaded: models=%s providers=%s tools=%s skills=%s\n' \
-				"$(pn_count_lines "$PN_TMP/modelreg")" \
-				"$(pn_count_lines "$PN_TMP/provreg")" \
-				"$#" "$(pn_count_lines "$PN_TMP/skills.tsv")"
+				"$(pn_count_lines "$PN_BOOT/modelreg")" \
+				"$(pn_count_lines "$PN_BOOT/provreg")" \
+				"$#" "$(pn_count_lines "$PN_BOOT/skills.tsv")"
 			;;
 		model)
 			if [ -z "$_val" ]; then printf 'pony: missing value for model\n'; return 1; fi
@@ -1581,10 +1581,10 @@ tool_pony() {
 		variants)  config_list_variants ;;
 		skills)    skills_list ;;
 		params)
-			model_params_write "${PN_TOOL_TMP:-$PN_TMP}/tool_params.json" 2>/dev/null || printf '{}\n' > "${PN_TOOL_TMP:-$PN_TMP}/tool_params.json"
+			model_params_write "${PN_TOOL_TMP:-$PN_BOOT}/tool_params.json" 2>/dev/null || printf '{}\n' > "${PN_TOOL_TMP:-$PN_BOOT}/tool_params.json"
 			printf 'model: %s%s\nparams: %s\n' \
 				"$PONY_MODEL" "${PONY_VARIANT:+#$PONY_VARIANT}" \
-				"$(cat "${PN_TOOL_TMP:-$PN_TMP}/tool_params.json" 2>/dev/null)"
+				"$(cat "${PN_TOOL_TMP:-$PN_BOOT}/tool_params.json" 2>/dev/null)"
 			;;
 		*)
 			printf 'pony: unknown action: %s\n' "${_act:-<empty>}"
@@ -1658,7 +1658,7 @@ tool_grep() {
 	if [ -z "$_pat" ]; then printf 'grep: missing pattern\n'; return 1; fi
 	[ -n "$_p" ] || _p="."
 	_tool_agents_path "$_p"
-	_tmp="${PN_TOOL_TMP:-$PN_TMP}"
+	_tmp="${PN_TOOL_TMP:-$PN_BOOT}"
 	_max="${PONY_TOOL_RESULT_MAX:-262144}"
 	_rcfile="$_tmp/grep.rc"
 	_resfile="$_tmp/tool_result"

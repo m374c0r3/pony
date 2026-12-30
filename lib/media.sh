@@ -199,7 +199,7 @@ media_resize_image() {
 
 media_attach_add() {
 	_maa_path=${2:-}
-	_maa_out=${3:-${PN_TMP:-/tmp}/attachments.jsonl}
+	_maa_out=${3:-${PN_BOOT:-/tmp}/attachments.jsonl}
 	if [ -z "$_maa_path" ]; then
 		pn_warn "media: missing file path"
 		return 1
@@ -235,14 +235,14 @@ media_attach_add() {
 }
 
 media_pending_field() {
-	[ -n "${PN_TMP:-}" ] && [ -s "$PN_TMP/attachments.jsonl" ] || return 0
-	_pf_media=$(paste -sd, "$PN_TMP/attachments.jsonl" 2>/dev/null || \
-		LC_ALL=C awk 'BEGIN{RS=""} { gsub(/\n/, ",", $0); print $0 }' "$PN_TMP/attachments.jsonl")
+	[ -n "${PN_BOOT:-}" ] && [ -s "$PN_BOOT/attachments.jsonl" ] || return 0
+	_pf_media=$(paste -sd, "$PN_BOOT/attachments.jsonl" 2>/dev/null || \
+		LC_ALL=C awk 'BEGIN{RS=""} { gsub(/\n/, ",", $0); print $0 }' "$PN_BOOT/attachments.jsonl")
 	[ -n "$_pf_media" ] && printf ',"media":[%s]' "$_pf_media"
 }
 
 media_pending_reset() {
-	[ -n "${PN_TMP:-}" ] && : > "$PN_TMP/attachments.jsonl" 2>/dev/null || :
+	[ -n "${PN_BOOT:-}" ] && : > "$PN_BOOT/attachments.jsonl" 2>/dev/null || :
 }
 
 media_prepare_request() {
@@ -251,9 +251,9 @@ media_prepare_request() {
 	: > "$_mpr_map" 2>/dev/null || :
 	[ -n "${_mpr_msgs:-}" ] && [ -s "$_mpr_msgs" ] || return 0
 	LC_ALL=C grep -q '"media":' "$_mpr_msgs" 2>/dev/null || return 0
-	_mpr_b64dir="$PN_TMP/media_b64"
+	_mpr_b64dir="$PN_BOOT/media_b64"
 	rm -rf "$_mpr_b64dir" 2>/dev/null || :
-	_mpr_list="$PN_TMP/media_list.tsv"
+	_mpr_list="$PN_BOOT/media_list.tsv"
 	LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/media-collect.awk" "$_mpr_msgs" > "$_mpr_list" 2>/dev/null || :
 	[ -s "$_mpr_list" ] || return 0
 	_mpr_i=0

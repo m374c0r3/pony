@@ -15,9 +15,9 @@ systems_id_valid() {
 }
 
 systems_scan() {
-	[ -n "${PN_BOOT:-}" ] || return 0
-	: > "$PN_BOOT/systems.tsv"
-	_ss_tmp="$PN_BOOT/systems.custom"
+	[ -n "${PN_CACHE:-}" ] || return 0
+	: > "$PN_CACHE/systems.tsv"
+	_ss_tmp="$PN_CACHE/systems.custom"
 	: > "$_ss_tmp"
 	if [ -d "${PONY_HOME:-}/systems" ]; then
 		for _ss_f in "$PONY_HOME/systems"/*.md; do
@@ -41,13 +41,13 @@ systems_scan() {
 			_ss_kind=builtin
 		fi
 		[ -f "$_ss_path" ] || continue
-		printf '%s\t%s\t%s\n' "$_ss_id" "$_ss_kind" "$_ss_path" >> "$PN_BOOT/systems.tsv"
+		printf '%s\t%s\t%s\n' "$_ss_id" "$_ss_kind" "$_ss_path" >> "$PN_CACHE/systems.tsv"
 	done
 	if [ -s "$_ss_tmp" ]; then
 		while IFS="$PN_TAB" read -r _ss_id _ss_kind _ss_path; do
 			[ -n "$_ss_id" ] || continue
 			systems_is_builtin_id "$_ss_id" && continue
-			printf '%s\t%s\t%s\n' "$_ss_id" "$_ss_kind" "$_ss_path" >> "$PN_BOOT/systems.tsv"
+			printf '%s\t%s\t%s\n' "$_ss_id" "$_ss_kind" "$_ss_path" >> "$PN_CACHE/systems.tsv"
 		done < "$_ss_tmp"
 	fi
 	rm -f "$_ss_tmp" 2>/dev/null || :
@@ -79,7 +79,7 @@ systems_target_to_id() {
 			;;
 	esac
 	systems_scan
-	_stt_id=$(LC_ALL=C awk -F "$PN_TAB" -v n="$_stt" 'NR == n + 1 { print $1; found = 1; exit } END { exit !found }' "$PN_BOOT/systems.tsv")
+	_stt_id=$(LC_ALL=C awk -F "$PN_TAB" -v n="$_stt" 'NR == n + 1 { print $1; found = 1; exit } END { exit !found }' "$PN_CACHE/systems.tsv")
 	[ -n "$_stt_id" ] || return 1
 	PN_SYSTEM_ID=$_stt_id
 	return 0
@@ -87,9 +87,9 @@ systems_target_to_id() {
 
 systems_list() {
 	systems_scan
-	if [ ! -s "$PN_BOOT/systems.tsv" ]; then
+	if [ ! -s "$PN_CACHE/systems.tsv" ]; then
 		printf 'systems: none\n'
 		return 0
 	fi
-	LC_ALL=C awk -F "$PN_TAB" '{ printf "%d | %s | %s | %s\n", NR - 1, $1, $2, $3 }' "$PN_BOOT/systems.tsv"
+	LC_ALL=C awk -F "$PN_TAB" '{ printf "%d | %s | %s | %s\n", NR - 1, $1, $2, $3 }' "$PN_CACHE/systems.tsv"
 }

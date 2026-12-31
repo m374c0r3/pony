@@ -129,10 +129,10 @@ pn_safe_rm_rf() {
 	rm -rf -- "$PN_SAFE_PATH"
 }
 
-pn_boot_rm() {
-	case "${PN_BOOT:-}" in '' | / | // | ///) return 0 ;; esac
-	[ -d "$PN_BOOT" ] || return 0
-	pn_safe_rm_f "$PN_BOOT/$1"
+pn_cache_rm() {
+	case "${PN_CACHE:-}" in '' | / | // | ///) return 0 ;; esac
+	[ -d "$PN_CACHE" ] || return 0
+	pn_safe_rm_f "$PN_CACHE/$1"
 }
 
 pn_path_dir() {
@@ -452,7 +452,7 @@ pn_count_lines() {
 
 pn_debug() {
 	[ -n "${PONY_DEBUG:-}" ] || return 0
-	printf '[%s] %s\n' "$(date +%H:%M:%S)" "$1" >> "${PN_BOOT}/debug.log"
+	printf '[%s] %s\n' "$(date +%H:%M:%S)" "$1" >> "${PN_CACHE}/debug.log"
 }
 
 pn_kill_tree() {
@@ -532,9 +532,9 @@ pn_exit_kill() {
 
 pn_umask_enter() {
 	_PN_UMASK_OLD=""
-	if [ -n "${PN_BOOT:-}" ] && [ -d "$PN_BOOT" ]; then
-		umask > "$PN_BOOT/.umask" 2>/dev/null || :
-		IFS= read -r _PN_UMASK_OLD < "$PN_BOOT/.umask" 2>/dev/null || :
+	if [ -n "${PN_CACHE:-}" ] && [ -d "$PN_CACHE" ]; then
+		umask > "$PN_CACHE/.umask" 2>/dev/null || :
+		IFS= read -r _PN_UMASK_OLD < "$PN_CACHE/.umask" 2>/dev/null || :
 	fi
 	[ -n "$_PN_UMASK_OLD" ] || _PN_UMASK_OLD=$(umask 2>/dev/null)
 	umask 077
@@ -573,16 +573,16 @@ pn_state_status() {
 }
 
 pn_input_state_mirror() {
-	[ -n "${PN_BOOT:-}" ] && [ -d "$PN_BOOT" ] || return 0
-	printf '%s\n' "${PN_INPUT_OFFSET:-0}" > "$PN_BOOT/input.offset" 2>/dev/null || :
-	printf '%s' "${PN_INPUT_META:-}" > "$PN_BOOT/input.meta" 2>/dev/null || :
-	printf '%s' "${PN_INPUT_SIG:-}" > "$PN_BOOT/input.sig" 2>/dev/null || :
+	[ -n "${PN_CACHE:-}" ] && [ -d "$PN_CACHE" ] || return 0
+	printf '%s\n' "${PN_INPUT_OFFSET:-0}" > "$PN_CACHE/input.offset" 2>/dev/null || :
+	printf '%s' "${PN_INPUT_META:-}" > "$PN_CACHE/input.meta" 2>/dev/null || :
+	printf '%s' "${PN_INPUT_SIG:-}" > "$PN_CACHE/input.sig" 2>/dev/null || :
 	return 0
 }
 
 pn_input_state_load() {
 	_pisl_f=${1:-}
-	[ -n "${PN_BOOT:-}" ] && [ -d "$PN_BOOT" ] || return 0
+	[ -n "${PN_CACHE:-}" ] && [ -d "$PN_CACHE" ] || return 0
 	if [ "${PN_INPUT_LAST_PATH:-}" != "$_pisl_f" ]; then
 		PN_INPUT_LAST_PATH=$_pisl_f
 		PN_INPUT_OFFSET=0
@@ -607,8 +607,8 @@ pn_input_state_save() {
 
 pn_state_emit() {
 	_pse_ctx=""
-	if [ -n "${PN_BOOT:-}" ] && [ -f "$PN_BOOT/context_tokens" ]; then
-		IFS= read -r _pse_ctx < "$PN_BOOT/context_tokens" 2>/dev/null || :
+	if [ -n "${PN_CACHE:-}" ] && [ -f "$PN_CACHE/context_tokens" ]; then
+		IFS= read -r _pse_ctx < "$PN_CACHE/context_tokens" 2>/dev/null || :
 		case "$_pse_ctx" in '' | *[!0-9]*) _pse_ctx="" ;; esac
 	fi
 	printf '# pony session state v1\n'
@@ -671,14 +671,14 @@ pn_state_emit() {
 		esac
 		pn_var_line "$_pss_n" "$_pss_v"
 	done
-	if [ -n "${PN_BOOT:-}" ] && [ -f "$PN_BOOT/global_names" ]; then
+	if [ -n "${PN_CACHE:-}" ] && [ -f "$PN_CACHE/global_names" ]; then
 		while IFS= read -r _pss_gn; do
 			case "$_pss_gn" in '' | PONY_API_KEY) continue ;; PONY_*) ;; *) continue ;; esac
 			eval "_pss_gset=\${$_pss_gn+x}"
 			[ "$_pss_gset" = x ] || continue
 			eval "_pss_gval=\${$_pss_gn-}"
 			pn_export_line "$_pss_gn" "$_pss_gval"
-		done < "$PN_BOOT/global_names"
+		done < "$PN_CACHE/global_names"
 	fi
 	return 0
 }
@@ -736,7 +736,7 @@ pn_export_pony_env() {
 		_pe_base=${PN_SESSION_FILE%.output.jsonl}
 		PONY_INPUT_FILE="${_pe_base}.input.jsonl"
 	else
-		PONY_INPUT_FILE=${PONY_INPUT_FILE:-${PN_BOOT}/input.jsonl}
+		PONY_INPUT_FILE=${PONY_INPUT_FILE:-${PN_CACHE}/input.jsonl}
 	fi
 	if [ "${PN_NO_SESSION_INPUT:-0}" != 1 ] && [ "${PONY_INPUT_FILE:-}" != "${PN_INPUT_LAST_PATH:-}" ]; then
 		PN_INPUT_NEXT_POLL_MS=0
@@ -843,8 +843,8 @@ pn_event_display() {
 
 pn_wait_until_cont() {
 	while [ "${PN_PAUSED:-0}" = 1 ]; do
-		if [ "${PN_SIGNAL_USR2:-0}" = 1 ] || [ -f "${PN_BOOT:-}/sig.usr2" ]; then
-			pn_boot_rm sig.usr2 2>/dev/null || :
+		if [ "${PN_SIGNAL_USR2:-0}" = 1 ] || [ -f "${PN_CACHE:-}/sig.usr2" ]; then
+			pn_cache_rm sig.usr2 2>/dev/null || :
 			PN_SIGNAL_USR2=0
 			pn_event_poll force || :
 			continue
@@ -853,7 +853,7 @@ pn_wait_until_cont() {
 			[ "${PN_EVENT_INT:-0}" = 1 ] || [ "${PN_INPUT_RECEIVED:-0}" = 1 ]; then
 			break
 		fi
-		if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "${PN_BOOT:-}/sig.usr1" ]; then
+		if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "${PN_CACHE:-}/sig.usr1" ]; then
 			break
 		fi
 		pn_event_poll force || :
@@ -867,7 +867,7 @@ pn_event_poll() {
 	_evp_force=${1:-0}
 	_evp_f=${PONY_INPUT_FILE:-}
 	[ -n "$_evp_f" ] && [ -f "$_evp_f" ] || return 1
-	[ -n "${PN_BOOT:-}" ] || return 1
+	[ -n "${PN_CACHE:-}" ] || return 1
 	if [ "${PN_INPUT_LAST_PATH:-}" != "$_evp_f" ]; then
 		PN_INPUT_NEXT_POLL_MS=0
 		pn_input_state_load "$_evp_f"
@@ -934,7 +934,7 @@ EOF
 		fi
 		return 1
 	fi
-	_evp_table="$PN_BOOT/input.table.$$"
+	_evp_table="$PN_CACHE/input.table.$$"
 	_evp_chunk_size=$((_evp_size - _evp_off))
 	tail -c +"$((_evp_off + 1))" "$_evp_f" 2>/dev/null | \
 		LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/events-parse.awk" > "$_evp_table" 2>/dev/null
@@ -1034,14 +1034,14 @@ EOF
 
 pn_process_signals() {
 	_ps_done=0
-	if [ "${PN_SIGNAL_USR2:-0}" = 1 ] || [ -f "${PN_BOOT:-}/sig.usr2" ]; then
-		pn_boot_rm sig.usr2 2>/dev/null || :
+	if [ "${PN_SIGNAL_USR2:-0}" = 1 ] || [ -f "${PN_CACHE:-}/sig.usr2" ]; then
+		pn_cache_rm sig.usr2 2>/dev/null || :
 		PN_SIGNAL_USR2=0
 		pn_event_poll force || :
 		_ps_done=1
 	fi
-	if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "${PN_BOOT:-}/sig.usr1" ]; then
-		pn_boot_rm sig.usr1 2>/dev/null || :
+	if [ "${PN_SIGNAL_USR1:-0}" = 1 ] || [ -f "${PN_CACHE:-}/sig.usr1" ]; then
+		pn_cache_rm sig.usr1 2>/dev/null || :
 		PN_SIGNAL_USR1=0
 		if command -v config_reload >/dev/null 2>&1; then
 			config_reload >/dev/null 2>&1 || :
@@ -1111,7 +1111,7 @@ pn_var_line() {
 }
 
 pn_file_size() {
-	_wn_dir=${PN_TOOL_TMP:-${PN_BOOT:-}}
+	_wn_dir=${PN_TOOL_TMP:-${PN_CACHE:-}}
 	if [ -n "$_wn_dir" ] && [ -d "$_wn_dir" ]; then
 		wc -c < "$1" > "$_wn_dir/.wnum" 2>/dev/null || :
 		PN_SIZE=""
@@ -1124,7 +1124,7 @@ pn_file_size() {
 }
 
 pn_file_lines() {
-	_wn_dir=${PN_TOOL_TMP:-${PN_BOOT:-}}
+	_wn_dir=${PN_TOOL_TMP:-${PN_CACHE:-}}
 	if [ -n "$_wn_dir" ] && [ -d "$_wn_dir" ]; then
 		wc -l < "$1" > "$_wn_dir/.wnum" 2>/dev/null || :
 		PN_LINES=""
@@ -1332,7 +1332,7 @@ pn_ps_report() {
 
 pn_cleanup() {
 	[ -n "${PONY_KEEP_TMP:-}" ] && return 0
-	[ -n "${PN_BOOT:-}" ] && [ -d "$PN_BOOT" ] && pn_safe_rm_rf "$PN_BOOT"
+	[ -n "${PN_CACHE:-}" ] && [ -d "$PN_CACHE" ] && pn_safe_rm_rf "$PN_CACHE"
 	[ -n "${PN_TMP:-}" ] && [ -d "$PN_TMP" ] && pn_safe_rm_rf "$PN_TMP"
 	return 0
 }

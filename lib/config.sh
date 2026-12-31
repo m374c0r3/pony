@@ -77,7 +77,7 @@ config_defaults() {
 	: "${PONY_DATA_DIR:=$PONY_HOME}"
 	: "${PONY_SESSIONS_DIR:=$PONY_DATA_DIR/sessions}"
 	: "${PONY_TMP:=$PONY_HOME/tmp}"
-	: "${PONY_INPUT_FILE:=${PN_BOOT}/input.jsonl}"
+	: "${PONY_INPUT_FILE:=${PN_CACHE}/input.jsonl}"
 	: "${PONY_INPUT_POLL_INTERVAL:=10}"
 
 	: "${PONY_MODE:=build}"
@@ -354,15 +354,15 @@ config_reload() {
 	unset -f hook_init hook_tool_pre hook_tool_post hook_system_prompt hook_model_request hook_model_error \
 		hook_model_response hook_stream_end hook_stream_phase hook_session hook_background \
 		hook_shutdown 2>/dev/null || :
-	: > "$PN_BOOT/toolreg"
-	: > "$PN_BOOT/provreg"
-	: > "$PN_BOOT/modelreg"
-	: > "$PN_BOOT/modeltune.tsv"
-	: > "$PN_BOOT/modalities.tsv"
-	: > "$PN_BOOT/tools.enabled"
-	: > "$PN_BOOT/tools.schemas.jsonl"
-	: > "$PN_BOOT/skills.tsv"
-	: > "$PN_BOOT/skills.dirs"
+	: > "$PN_CACHE/toolreg"
+	: > "$PN_CACHE/provreg"
+	: > "$PN_CACHE/modelreg"
+	: > "$PN_CACHE/modeltune.tsv"
+	: > "$PN_CACHE/modalities.tsv"
+	: > "$PN_CACHE/tools.enabled"
+	: > "$PN_CACHE/tools.schemas.jsonl"
+	: > "$PN_CACHE/skills.tsv"
+	: > "$PN_CACHE/skills.dirs"
 
 	PN_RT_MODE_SET=""
 	PN_RT_MODEL_SET=""

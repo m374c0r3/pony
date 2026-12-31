@@ -1,6 +1,6 @@
 skills_scan() {
-	: > "$PN_BOOT/skills.tsv"
-	: > "$PN_BOOT/skills.dirs"
+	: > "$PN_CACHE/skills.tsv"
+	: > "$PN_CACHE/skills.dirs"
 	case "${PONY_SKILLS:-auto}" in
 		off | no | 0 | false) return 0 ;;
 	esac
@@ -27,12 +27,12 @@ skills_scan() {
 		[ -n "$_sd_dir" ] || continue
 		[ -d "$_sd_dir" ] || continue
 		_skills_scan_dir "$_sd_dir" 1
-	done < "$PN_BOOT/skills.dirs"
+	done < "$PN_CACHE/skills.dirs"
 }
 
 _skills_add_dir() {
 	[ -n "$1" ] && [ -d "$1" ] || return 0
-	printf '%s\n' "$1" >> "$PN_BOOT/skills.dirs"
+	printf '%s\n' "$1" >> "$PN_CACHE/skills.dirs"
 }
 
 _skills_scan_dir() {
@@ -71,13 +71,13 @@ _skills_add() {
 	_sa_row=$(LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/skill-parse.awk" \
 		-v MODE=list -v ID="$_sa_id" -v PATH_="$_sa_file" "$_sa_file" 2>/dev/null)
 	[ -n "$_sa_row" ] || return 0
-	pn_reg_remove "$PN_BOOT/skills.tsv" "$_sa_id"
-	printf '%s\n' "$_sa_row" >> "$PN_BOOT/skills.tsv"
+	pn_reg_remove "$PN_CACHE/skills.tsv" "$_sa_id"
+	printf '%s\n' "$_sa_row" >> "$PN_CACHE/skills.tsv"
 }
 
 _skills_sorted() {
-	[ -s "$PN_BOOT/skills.tsv" ] || return 0
-	LC_ALL=C sort -f -t "$PN_TAB" -k1,1 "$PN_BOOT/skills.tsv" 2>/dev/null
+	[ -s "$PN_CACHE/skills.tsv" ] || return 0
+	LC_ALL=C sort -f -t "$PN_TAB" -k1,1 "$PN_CACHE/skills.tsv" 2>/dev/null
 }
 
 skill_id_by_index() {
@@ -93,7 +93,7 @@ _skill_lookup() {
 		pn_warn "skill: empty id"
 		return 1
 	fi
-	[ -s "$PN_BOOT/skills.tsv" ] || skills_scan
+	[ -s "$PN_CACHE/skills.tsv" ] || skills_scan
 	case "$_skl_id" in
 		'' | *[!0-9]*) ;;
 		*)
@@ -102,7 +102,7 @@ _skill_lookup() {
 			fi
 			;;
 	esac
-	pn_reg_row "$PN_BOOT/skills.tsv" "$_skl_id" || {
+	pn_reg_row "$PN_CACHE/skills.tsv" "$_skl_id" || {
 		pn_warn "skill not found: $_skl_id"
 		return 1
 	}
@@ -182,7 +182,7 @@ _skill_resource_path() {
 
 skills_list() {
 	skills_scan
-	if [ ! -s "$PN_BOOT/skills.tsv" ]; then
+	if [ ! -s "$PN_CACHE/skills.tsv" ]; then
 		printf 'skills: none\n'
 		return 0
 	fi
@@ -190,7 +190,7 @@ skills_list() {
 }
 
 skills_prompt() {
-	[ -s "$PN_BOOT/skills.tsv" ] || return 0
+	[ -s "$PN_CACHE/skills.tsv" ] || return 0
 	printf '\n\n## Skills\n\n'
 	printf 'Available skills (call the `skill` tool with {"id":"<id>"} to load SKILL.md when a task matches; use action "list"/"read"/"run" for bundled resources only when needed):\n\n'
 	while IFS="$PN_TAB" read -r _sp_id _sp_name _sp_desc _sp_path; do
@@ -203,7 +203,7 @@ skills_prompt() {
 			printf ': %s' "$_sp_desc"
 		fi
 		printf '\n'
-	done < "$PN_BOOT/skills.tsv"
+	done < "$PN_CACHE/skills.tsv"
 }
 
 skill_get() {
@@ -243,7 +243,7 @@ skill_read() {
 	pn_file_size "$_skrd_path"; _skrd_sz=$PN_SIZE
 	printf 'Skill resource: %s\nPath: %s\n\n' "$_skrd_rel" "$_skrd_path"
 	if [ "$_skrd_sz" -gt "$_skrd_max" ]; then
-		_skrd_tmp="${PN_TOOL_TMP:-${PN_BOOT:?}}/skill_read.out"
+		_skrd_tmp="${PN_TOOL_TMP:-${PN_CACHE:?}}/skill_read.out"
 		if cp "$_skrd_path" "$_skrd_tmp" 2>/dev/null; then
 			pn_trunc "$_skrd_tmp" "$_skrd_max"
 			cat "$_skrd_tmp" 2>/dev/null
@@ -272,7 +272,7 @@ skill_run() {
 		printf 'skill: script not found: %s\n' "$_skrun_rel"
 		return 1
 	}
-	_skrun_out="${PN_TOOL_TMP:-${PN_BOOT:?}}/skill_run.out"
+	_skrun_out="${PN_TOOL_TMP:-${PN_CACHE:?}}/skill_run.out"
 	(
 		cd "$_skrun_root" || exit 1
 		secrets_export_all 2>/dev/null || :

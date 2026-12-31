@@ -1,6 +1,6 @@
 bundle_create() (
-	[ -n "${PN_BOOT:-}" ] && [ -d "$PN_BOOT" ] || {
-		pn_warn "bundle: boot dir unavailable"
+	[ -n "${PN_CACHE:-}" ] && [ -d "$PN_CACHE" ] || {
+		pn_warn "bundle: cache dir unavailable"
 		exit 1
 	}
 	_b_dest=${1:-./pony}
@@ -36,7 +36,7 @@ bundle_create() (
 	done
 
 	umask 077
-	_b_tmp=$(mktemp -d "${PN_BOOT}/bundle.XXXXXX") || {
+	_b_tmp=$(mktemp -d "${PN_CACHE}/bundle.XXXXXX") || {
 		pn_warn "bundle: mktemp failed"
 		exit 1
 	}

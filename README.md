@@ -24,20 +24,20 @@ initramfs and swarm deployments. No Node, Python, jq, or build step at runtime.
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.68.35, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.68.36, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.68.35 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.68.36 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
-| CLI startup median | **2.7 ms** | 177.7 ms | 68.8 ms |
-| CLI startup RSS | **1.4 MB** | 101.0 MB | 88.5 MB |
+| CLI startup median | **8.3 ms** | 859.6 ms | 303.8 ms |
+| CLI startup RSS | **1.7 MB** | 100.9 MB | 87.2 MB |
 | Harness footprint (approx.) | **~100 KB** | ~160 MB | ~1.1 GB |
-| One-shot turn median | **86.3 ms** | 276.9 ms | 844.3 ms |
-| One-shot turn RSS | **19.7 MB** | 116.3 MB | 403.2 MB |
+| One-shot turn median | **374.2 ms** | 1315.1 ms | 5416.2 ms |
+| One-shot turn RSS | **23.4 MB** | 114.2 MB | 605.5 MB |
 | HTTP requests / turn | 1 | 1 | 1 |
 | Request bytes | 8242 | 5477 | 20497 |
 
-Pony is ~66× faster to start than pi and ~25× faster than opencode, with
-~3.2× and ~9.8× faster mock turns respectively. Footprint is approximate:
+Pony is ~104× faster to start than pi and ~37× faster than opencode, with
+~3.5× and ~14× faster mock turns respectively. Footprint is approximate:
 pony's **~100 KB** is its self-extracting bundle with 5–10 model connectors;
 pi (~160 MB) and opencode (~1.1 GB) are local installed package sizes. Latency
 excludes real model time; pi runs offline without session/skills/context/MCP,
@@ -171,10 +171,10 @@ best writable directory from `PATH`, preferring `~/.local/bin` or `~/bin`.
 `--init` creates `~/.pony` with private permissions (`700` directories,
 `600` config/history files): `pony.conf`, `providers.conf`, `models.conf`,
 `AGENTS.md`, `extensions/`, `skills/`, `systems/`, `secrets/`, `sessions/`, `bg/`,
-`exports/`, `cache/`, `boot/`, and `history`. Existing files are preserved; permissions
+`exports/`, `cache/`, and `history`. Existing files are preserved; permissions
 are repaired and every path is reported as `<path> (created|exist|fixed)`.
 `--clean` removes runtime data (`sessions/`, `bg/`, `exports/`, `cache/`,
-`boot/`, `history`, and `$PONY_TMP/pony.*`) and stops running background jobs, while keeping configuration,
+`history`, and `$PONY_TMP/pony.*`) and stops running background jobs, while keeping configuration,
 extensions, skills, systems, secrets and `AGENTS.md`. `--purge` removes the entire
 `$PONY_HOME` layout as well as configured data/secrets directories and any
 `pony` symlink in `PATH` pointing to this installation, returning to the
@@ -184,7 +184,7 @@ Run without installing via `./bin/pony` or, on minimal systems, `busybox sh
 ./bin/pony`. `PONY_HOME` is the unified config/state directory (`~/.pony` by
 default); `PONY_DATA_DIR` defaults to it. `PONY_TMP` defaults to `$PONY_HOME/tmp`;
 agent sessions receive `PN_TMP=$PONY_TMP/pony.<session-id>` as their temporary
-directory. Internal runtime scratch lives under `$PONY_HOME/boot/<session-id>`
+directory. Internal runtime scratch lives under `$PONY_HOME/cache/<session-id>`
 and is removed on exit or by `--clean`.
 
 ## Bundles
@@ -315,7 +315,7 @@ the selected base prompt and append the mode prompt after it as overriding rules
   prints the same runtime snapshot that is written to `<id>.state`.
 
 Multiple tool calls in one assistant message run in parallel with isolated
-`${PN_TOOL_TMP:-$PN_BOOT}` scratch directories; results are stored in original
+`${PN_TOOL_TMP:-$PN_CACHE}` scratch directories; results are stored in original
 call order. `pony` runs inline so runtime switches persist.
 
 ## Modes

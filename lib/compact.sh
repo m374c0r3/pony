@@ -18,7 +18,7 @@ compact_header() {
 
 compact_reset() {
 	PN_CONTEXT_TOKENS=0
-	printf '0\n' > "$PN_BOOT/context_tokens" 2>/dev/null || :
+	printf '0\n' > "$PN_CACHE/context_tokens" 2>/dev/null || :
 }
 
 compact_estimate_file() {
@@ -30,8 +30,8 @@ compact_ctx_limit() {
 }
 
 compact_context_estimate() {
-	_ce=$(compact_estimate_file "$PN_BOOT/messages.jsonl")
-	_cu=$(cat "$PN_BOOT/context_tokens" 2>/dev/null || printf '0')
+	_ce=$(compact_estimate_file "$PN_CACHE/messages.jsonl")
+	_cu=$(cat "$PN_CACHE/context_tokens" 2>/dev/null || printf '0')
 	case "$_cu" in '' | *[!0-9]*) _cu=0 ;; esac
 	[ "$_cu" -gt "$_ce" ] 2>/dev/null && _ce=$_cu
 	printf '%s' "$_ce"
@@ -57,7 +57,7 @@ compact_run() {
 	_c_n=$(msg_count)
 	_c_keep="${PONY_COMPACT_KEEP_TOKENS:-20000}"
 	_c_cut=$(LC_ALL=C awk -f "$PN_AWK/jsonlib.awk" -f "$PN_AWK/compact-cut.awk" \
-		-v KEEP_TOKENS="$_c_keep" "$PN_BOOT/messages.jsonl" 2>/dev/null)
+		-v KEEP_TOKENS="$_c_keep" "$PN_CACHE/messages.jsonl" 2>/dev/null)
 	case "$_c_cut" in '' | *[!0-9]*) _c_cut=0 ;; esac
 	compact_header
 	if [ "$_c_cut" -lt 1 ] || [ "$_c_cut" -ge "$_c_n" ]; then
@@ -67,21 +67,21 @@ compact_run() {
 
 	tui_note "compacting session (~${_c_est} tokens, ${_c_cut}/${_c_n} msgs)..."
 
-	session_render_file "$PN_BOOT/messages.jsonl" 0 \
-		"${PONY_COMPACT_TOOL_MAX:-16384}" "$_c_cut" > "$PN_BOOT/compact_transcript.txt"
+	session_render_file "$PN_CACHE/messages.jsonl" 0 \
+		"${PONY_COMPACT_TOOL_MAX:-16384}" "$_c_cut" > "$PN_CACHE/compact_transcript.txt"
 
 	{
 		printf '<conversation>\n'
-		cat "$PN_BOOT/compact_transcript.txt"
+		cat "$PN_CACHE/compact_transcript.txt"
 		printf '</conversation>\n\n'
 		cat "$PN_HOME/prompts/compact-create.md"
 		printf '\n'
-	} > "$PN_BOOT/compact_prompt.txt"
-	_c_esc=$(json_esc < "$PN_BOOT/compact_prompt.txt")
-	printf '{"role":"user","content":"%s"}\n' "$_c_esc" > "$PN_BOOT/compact_msgs.jsonl"
+	} > "$PN_CACHE/compact_prompt.txt"
+	_c_esc=$(json_esc < "$PN_CACHE/compact_prompt.txt")
+	printf '{"role":"user","content":"%s"}\n' "$_c_esc" > "$PN_CACHE/compact_msgs.jsonl"
 
 	llm_req_env_save
-	PN_REQ_MSGS="$PN_BOOT/compact_msgs.jsonl"
+	PN_REQ_MSGS="$PN_CACHE/compact_msgs.jsonl"
 	PN_REQ_SYS_FILE="$PN_HOME/prompts/compact-system.md"
 	PN_REQ_TOOLS=""
 	PN_REQ_MAX_TOKENS="${PONY_COMPACT_MAX_TOKENS:-8192}"
@@ -89,18 +89,18 @@ compact_run() {
 	llm_stream
 	_c_rc=$?
 	llm_req_env_restore
-	if compact_output_allowed && [ -s "$PN_BOOT/content.txt" ] && ! pn_ends_nl "$PN_BOOT/content.txt"; then
+	if compact_output_allowed && [ -s "$PN_CACHE/content.txt" ] && ! pn_ends_nl "$PN_CACHE/content.txt"; then
 		printf '\n'
 	fi
 	if [ "${PN_INTERRUPTED:-0}" = 1 ]; then
 		[ "${PN_IN_AGENT_TURN:-0}" = 1 ] || PN_INTERRUPTED=0
 		return 1
 	fi
-	if [ "$_c_rc" -ne 0 ] || [ ! -s "$PN_BOOT/content.txt" ]; then
+	if [ "$_c_rc" -ne 0 ] || [ ! -s "$PN_CACHE/content.txt" ]; then
 		tui_note "Compaction failed"
 		return 1
 	fi
-	_c_fin=$(cat "$PN_BOOT/finish.txt" 2>/dev/null)
+	_c_fin=$(cat "$PN_CACHE/finish.txt" 2>/dev/null)
 	case "$_c_fin" in
 		length | max_tokens)
 			tui_note "Compaction summary reached the output token limit"
@@ -114,25 +114,25 @@ compact_run() {
 
 	{
 		printf '%s' "$COMPACT_SUMMARY_PREFIX"
-		cat "$PN_BOOT/content.txt"
+		cat "$PN_CACHE/content.txt"
 		printf '%s\n' "$COMPACT_SUMMARY_SUFFIX"
-	} > "$PN_BOOT/compact_summary_msg.txt"
-	_c_sesc=$(json_esc < "$PN_BOOT/compact_summary_msg.txt")
+	} > "$PN_CACHE/compact_summary_msg.txt"
+	_c_sesc=$(json_esc < "$PN_CACHE/compact_summary_msg.txt")
 	{
 		printf '{"role":"user","content":"%s"}\n' "$_c_sesc"
-		tail -n +"$((_c_cut + 1))" "$PN_BOOT/messages.jsonl"
-	} > "$PN_BOOT/messages.new"
-	mv "$PN_BOOT/messages.new" "$PN_BOOT/messages.jsonl"
+		tail -n +"$((_c_cut + 1))" "$PN_CACHE/messages.jsonl"
+	} > "$PN_CACHE/messages.new"
+	mv "$PN_CACHE/messages.new" "$PN_CACHE/messages.jsonl"
 
 	if [ -n "${PN_SESSION_FILE:-}" ] && [ -f "${PN_SESSION_FILE:-/nonexistent}" ]; then
-		head -1 "$PN_SESSION_FILE" > "$PN_BOOT/session.new"
-		cat "$PN_BOOT/messages.jsonl" >> "$PN_BOOT/session.new"
-		mv "$PN_BOOT/session.new" "$PN_SESSION_FILE"
+		head -1 "$PN_SESSION_FILE" > "$PN_CACHE/session.new"
+		cat "$PN_CACHE/messages.jsonl" >> "$PN_CACHE/session.new"
+		mv "$PN_CACHE/session.new" "$PN_SESSION_FILE"
 	fi
 
-	_c_new_est=$(compact_estimate_file "$PN_BOOT/messages.jsonl")
+	_c_new_est=$(compact_estimate_file "$PN_CACHE/messages.jsonl")
 	PN_CONTEXT_TOKENS=$_c_new_est
-	printf '%s\n' "$PN_CONTEXT_TOKENS" > "$PN_BOOT/context_tokens"
+	printf '%s\n' "$PN_CONTEXT_TOKENS" > "$PN_CACHE/context_tokens"
 	msg_count_set
 	pn_state_save_session
 	return 0

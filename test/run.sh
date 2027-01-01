@@ -314,6 +314,37 @@ else
 	ko "sse: non-SSE error body kept in raw"
 fi
 
+# non-stream chat.completion fallback: compact and pretty-printed JSON
+printf '%s\n' '{"choices":[{"message":{"content":"NONSTREAM-OK"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":2}}' > "$T/unit-tmp/nonstream.sse"
+LC_ALL=C awk -f "$_awk/jsonlib.awk" -f "$_awk/sse-openai.awk" \
+	-v OUT_CONTENT="$T/unit-tmp/c-ns.txt" \
+	-v OUT_TOOLS="$T/unit-tmp/t-ns.jsonl" \
+	-v OUT_FINISH="$T/unit-tmp/f-ns.txt" \
+	-v OUT_USAGE="$T/unit-tmp/u-ns.txt" \
+	-v LIVE=0 < "$T/unit-tmp/nonstream.sse"
+assert_eq "sse: non-stream JSON content" "NONSTREAM-OK" "$(cat "$T/unit-tmp/c-ns.txt" 2>/dev/null)"
+assert_eq "sse: non-stream JSON finish" "stop" "$(cat "$T/unit-tmp/f-ns.txt" 2>/dev/null)"
+assert_eq "sse: non-stream JSON usage" '{"prompt_tokens":3,"completion_tokens":2}' "$(cat "$T/unit-tmp/u-ns.txt" 2>/dev/null)"
+cat > "$T/unit-tmp/nonstream-pretty.sse" <<'EOF'
+{
+  "choices": [
+    {
+      "message": {
+        "content": "PRETTY-OK"
+      },
+      "finish_reason": "stop"
+    }
+  ]
+}
+EOF
+LC_ALL=C awk -f "$_awk/jsonlib.awk" -f "$_awk/sse-openai.awk" \
+	-v OUT_CONTENT="$T/unit-tmp/c-nsp.txt" \
+	-v OUT_TOOLS="$T/unit-tmp/t-nsp.jsonl" \
+	-v OUT_FINISH="$T/unit-tmp/f-nsp.txt" \
+	-v LIVE=0 < "$T/unit-tmp/nonstream-pretty.sse"
+assert_eq "sse: multiline non-stream JSON content" "PRETTY-OK" "$(cat "$T/unit-tmp/c-nsp.txt" 2>/dev/null)"
+assert_eq "sse: multiline non-stream JSON finish" "stop" "$(cat "$T/unit-tmp/f-nsp.txt" 2>/dev/null)"
+
 # ---------------------------------------------------------------------------
 section "unit: thinking deltas (openai + anthropic)"
 
@@ -796,6 +827,87 @@ fi
 assert_contains_fixed "index: /model 1 selects alphabetically first" "$T/unit-tmp/idx-test.out" "model1=m_a wire=wire-a"
 assert_contains_fixed "index: /model 2 selects alphabetically second" "$T/unit-tmp/idx-test.out" "model2=m_z wire=wire-z provider=p1"
 assert_contains_fixed "index: /provider 1 selects first provider" "$T/unit-tmp/idx-test.out" "provider=p1 kind=openai base=http://one.invalid/v1"
+
+# ---------------------------------------------------------------------------
+section "unit: registry lookup/dedupe, base pools and provider options"
+mkdir -p "$T/regtest/cache" "$T/regtest/conf"
+cat > "$T/regtest/cache/testreg.tsv" <<'EOF'
+dup	old	1	0	0	old
+dup	new	2	0	0	new
+other	o	3	0	0	other
+EOF
+cat > "$T/regtest/pool.txt" <<'EOF'
+# endpoints
+192.0.2.1:3000
+192.0.2.2:443
+https://example.invalid/v1
+http://example.invalid:8080/v1
+EOF
+cp "$T/regtest/pool.txt" "$T/regtest/conf/pool.txt"
+cat > "$T/regtest/test.sh" <<EOF
+#!/bin/sh
+. "$PN_TEST_SRC/lib/util.sh"
+. "$PN_TEST_SRC/lib/json.sh"
+PN_CACHE="$T/regtest/cache"
+PONY_CONF_DIR="$T/regtest/conf"
+export PN_CACHE PONY_CONF_DIR
+. "$PN_TEST_SRC/lib/registry.sh"
+pn_reg_row "$T/regtest/cache/testreg.tsv" dup
+printf 'ROW=%s\n' "\$PN_REG_ROW"
+pn_reg_row "$T/regtest/cache/testreg.tsv" missing; printf 'MISS=%s\n' "\$?"
+pn_reg_dedupe "$T/regtest/cache/testreg.tsv"
+printf 'DEDUP=%s\n' "\$(grep -c '^dup' "$T/regtest/cache/testreg.tsv")"
+grep '^dup' "$T/regtest/cache/testreg.tsv"
+printf 'BASES=%s\n' "\$(pool_bases "$T/regtest/pool.txt" | paste -sd, -)"
+printf 'COUNT=%s\n' "\$(pool_count "$T/regtest/pool.txt")"
+printf 'FIRST=%s\n' "\$(pool_first_base "$T/regtest/pool.txt")"
+printf 'PICK=%s,%s\n' "\$(pool_pick_base "$T/regtest/pool.txt" 1 0)" "\$(pool_pick_base "$T/regtest/pool.txt" 2 0)"
+provider_register p_pool openai "@pool.txt" "-" 0 "pool note" "X-Test: 1|X-Two: 2" 1
+config_apply_provider p_pool; printf 'POOL_RC=%s\n' "\$?"
+printf 'POOL_PATH=%s\n' "\$PONY_API_POOL"
+printf 'POOL_BASE=%s\n' "\$PONY_API_BASE"
+printf 'POOL_AUTH=%s KEY=%s HDRS=%s TLS=%s\n' "\$PONY_API_AUTH" "\$PONY_API_KEY" "\$PONY_API_HEADERS" "\$PONY_API_INSECURE"
+provider_register p_plain openai "http://plain.invalid/v1" "-" 0
+config_apply_provider p_plain
+printf 'PLAIN_HDRS=[%s]\n' "\$PONY_API_HEADERS"
+provider_register p_missing openai "@missing.txt" "K" 0
+config_apply_provider p_missing >/dev/null 2>&1; printf 'MISSING_RC=%s\n' "\$?"
+PN_REG_BULK=1
+provider_register p_bulk openai "http://one.invalid/v1" "K" 0
+provider_register p_bulk openai "http://two.invalid/v1" "K2" 0
+PN_REG_BULK=0
+pn_reg_dedupe "$T/regtest/cache/provreg"
+printf 'BULK=%s\n' "\$(grep -c '^p_bulk' "$T/regtest/cache/provreg")"
+awk -F "\$PN_TAB" '\$1 == "p_bulk" { print "BULK_BASE=" \$3 }' "$T/regtest/cache/provreg"
+. "$PN_TEST_SRC/lib/llm.sh"
+llm_write_curl_cfg "$T/regtest/curl.cfg" openai "" "" none
+if grep -q 'authorization:' "$T/regtest/curl.cfg"; then echo 'CURL_AUTH_NONE=no'; else echo 'CURL_AUTH_NONE=yes'; fi
+llm_write_curl_cfg "$T/regtest/curl.cfg" openai "K" "X-Test: 1|X-Two: 2" bearer
+if grep -qF 'header = "X-Test: 1"' "$T/regtest/curl.cfg" && \
+	grep -qF 'header = "X-Two: 2"' "$T/regtest/curl.cfg" && \
+	grep -qF 'authorization: Bearer K' "$T/regtest/curl.cfg"; then
+	echo 'CURL_HDRS=yes'
+else
+	echo 'CURL_HDRS=no'
+fi
+EOF
+T="$T" PN_TEST_SRC="$PN_TEST_SRC" $PN_SH "$T/regtest/test.sh" > "$T/regtest/out.txt" 2>&1
+assert_contains_fixed "registry: pn_reg_row returns last match" "$T/regtest/out.txt" "ROW=dup	new	2	0	0	new"
+assert_contains_fixed "registry: pn_reg_row miss returns 1" "$T/regtest/out.txt" "MISS=1"
+assert_contains_fixed "registry: dedupe keeps single last row" "$T/regtest/out.txt" "DEDUP=1"
+assert_contains_fixed "registry: pool normalization" "$T/regtest/out.txt" "BASES=http://192.0.2.1:3000/v1,https://192.0.2.2:443/v1,https://example.invalid/v1,http://example.invalid:8080/v1"
+assert_contains_fixed "registry: pool count" "$T/regtest/out.txt" "COUNT=4"
+assert_contains_fixed "registry: pool first base" "$T/regtest/out.txt" "FIRST=http://192.0.2.1:3000/v1"
+assert_contains_fixed "registry: pool cyclic pick" "$T/regtest/out.txt" "PICK=http://192.0.2.1:3000/v1,https://192.0.2.2:443/v1"
+assert_contains_fixed "registry: relative pool resolves from config dir" "$T/regtest/out.txt" "POOL_PATH=$T/regtest/conf/pool.txt"
+assert_contains_fixed "registry: pool provider applies first base" "$T/regtest/out.txt" "POOL_BASE=http://192.0.2.1:3000/v1"
+assert_contains_fixed "registry: keyless auth and provider options" "$T/regtest/out.txt" "POOL_AUTH=none KEY= HDRS=X-Test: 1|X-Two: 2 TLS=1"
+assert_contains_fixed "registry: absent headers stay empty" "$T/regtest/out.txt" "PLAIN_HDRS=[]"
+assert_contains_fixed "registry: missing pool fails" "$T/regtest/out.txt" "MISSING_RC=1"
+assert_contains_fixed "registry: bulk duplicate single row" "$T/regtest/out.txt" "BULK=1"
+assert_contains_fixed "registry: bulk dedupe keeps last" "$T/regtest/out.txt" "BULK_BASE=http://two.invalid/v1"
+assert_contains_fixed "registry: curl config omits auth in none mode" "$T/regtest/out.txt" "CURL_AUTH_NONE=yes"
+assert_contains_fixed "registry: curl config writes extra headers" "$T/regtest/out.txt" "CURL_HDRS=yes"
 
 # ---------------------------------------------------------------------------
 section "e2e: live output streaming (first chunk before EOF)"

@@ -237,17 +237,23 @@ pn_reg_remove() {
 	done < "$1" > "$1.tmp" 2>/dev/null && mv "$1.tmp" "$1"
 }
 
+pn_reg_dedupe() {
+	[ -s "$1" ] || return 0
+	_pd_tmp="$1.dedup.$$"
+	LC_ALL=C awk -F "$PN_TAB" '
+		NR == FNR { if ($1 != "") last[$1] = FNR; next }
+		$1 != "" && last[$1] == FNR { print }
+	' "$1" "$1" > "$_pd_tmp" 2>/dev/null && mv "$_pd_tmp" "$1"
+}
+
 pn_reg_row() {
 	PN_REG_ROW=""
 	[ -f "$1" ] || return 1
-	_prr_k=$2
-	_prr_found=0
-	while IFS= read -r _prr_l || [ -n "$_prr_l" ]; do
-		[ "${_prr_l%%"$PN_TAB"*}" = "$_prr_k" ] || continue
-		PN_REG_ROW=$_prr_l
-		_prr_found=1
-	done < "$1"
-	[ "$_prr_found" = 1 ]
+	PN_REG_ROW=$(LC_ALL=C awk -F "$PN_TAB" -v k="$2" '
+		$1 == k { line = $0; f = 1 }
+		END { if (!f) exit 1; print line }
+	' "$1" 2>/dev/null) || { PN_REG_ROW=""; return 1; }
+	return 0
 }
 
 pn_tsv_col() {

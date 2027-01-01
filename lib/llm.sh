@@ -404,6 +404,8 @@ llm_write_curl_cfg() {
 	_cfgf=$1
 	_cfgmode=$2
 	_cfgkey=$3
+	_cfghdrs=${4:-}
+	_cfgauth=${5:-bearer}
 	_ck=$_cfgkey
 	case "$_ck" in *"$PN_NL"* | *"$PN_CR"*) _ck=$(printf '%s' "$_ck" | tr -d '\r\n') ;; esac
 	case "$_ck" in *\\* | *\"*) _ck=$(printf '%s' "$_ck" | sed 's/\\/\\\\/g; s/"/\\"/g') ;; esac
@@ -411,9 +413,20 @@ llm_write_curl_cfg() {
 		umask 077
 		if [ "$_cfgmode" = anthropic ]; then
 			printf 'header = "content-type: application/json"\nheader = "x-api-key: %s"\nheader = "anthropic-version: 2023-06-01"\n' "$_ck"
+		elif [ "$_cfgauth" = none ]; then
+			printf 'header = "content-type: application/json"\n'
 		else
 			printf 'header = "content-type: application/json"\nheader = "authorization: Bearer %s"\n' "$_ck"
 		fi > "$_cfgf"
+		if [ -n "$_cfghdrs" ]; then
+			# Extra headers separated by '|': "User-Agent: Mozilla/...|Origin: https://..."
+			_hl=$(printf '%s' "$_cfghdrs" | tr '|' '\n')
+			printf '%s\n' "$_hl" | while IFS= read -r _h1; do
+				[ -n "$_h1" ] || continue
+				_h1=$(printf '%s' "$_h1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/\r//g')
+				printf 'header = "%s"\n' "$_h1"
+			done >> "$_cfgf"
+		fi
 	)
 }
 
@@ -706,6 +719,9 @@ _llm_retry_wait() {
 llm_stream() {
 	_ls_delay=1
 	_ls_attempt=0
+	if [ -z "${PN_POOL_SEED:-}" ]; then
+		PN_POOL_SEED=$(( $$ % 1024 ))
+	fi
 	while :; do
 		_ls_attempt=$((_ls_attempt + 1))
 		if [ "$_ls_attempt" -gt 1 ]; then
@@ -713,6 +729,15 @@ llm_stream() {
 			pn_state_save_session
 		fi
 		_LS_PHASE_HOOKED=""
+		PN_LS_ATTEMPT=$_ls_attempt
+		if [ -n "${PONY_API_POOL:-}" ]; then
+			_pool_b=$(pool_pick_base "$PONY_API_POOL" "$_ls_attempt" "${PN_POOL_SEED:-0}" 2>/dev/null) || _pool_b=""
+			[ -n "$_pool_b" ] || _pool_b=$(pool_first_base "$PONY_API_POOL" 2>/dev/null) || _pool_b=""
+			if [ -n "$_pool_b" ]; then
+				PONY_API_BASE=$_pool_b
+				PONY_API_INSECURE=$(pool_base_tls "$_pool_b")
+			fi
+		fi
 		pn_hook hook_model_request "$PONY_MODEL" "$PONY_PROVIDER" "$_ls_attempt"
 		_llm_stream_once
 		_ls_rc=$?
@@ -832,11 +857,13 @@ _llm_stream_once() {
 		pn_limit_num_set "${PONY_STREAM_IDLE_TIMEOUT:-300}"
 		_idle=$PN_LIMIT_NUM
 		if pn_have curl; then
-			llm_write_curl_cfg "$PN_CACHE/curl.cfg" "$_mode" "$_key"
+			llm_write_curl_cfg "$PN_CACHE/curl.cfg" "$_mode" "$_key" \
+				"${PONY_API_HEADERS:-}" "${PONY_API_AUTH:-bearer}"
 			set -- -sS -N -X POST "$_url" \
 				-K "$PN_CACHE/curl.cfg" \
 				--data-binary "@$PN_CACHE/req.json" \
 				-D "$PN_CACHE/headers.h"
+			[ "${PONY_API_INSECURE:-0}" = 1 ] && set -- "$@" -k
 			pn_limit_num_set "${PONY_CONNECT_TIMEOUT:-30}"
 			_connect=$PN_LIMIT_NUM
 			[ "$_connect" -gt 0 ] && set -- "$@" --connect-timeout "$_connect"
@@ -850,15 +877,25 @@ _llm_stream_once() {
 			elif [ "$_idle" -gt 0 ]; then
 				set -- "$@" --read-timeout="$_idle"
 			fi
+			[ "${PONY_API_INSECURE:-0}" = 1 ] && set -- "$@" --no-check-certificate
 			if [ "$_mode" = anthropic ]; then
 				set -- "$@" \
 					--header='content-type: application/json' \
 					--header="x-api-key: $_key" \
 					--header='anthropic-version: 2023-06-01'
+			elif [ "${PONY_API_AUTH:-bearer}" = none ]; then
+				set -- "$@" --header='content-type: application/json'
 			else
 				set -- "$@" \
 					--header='content-type: application/json' \
 					--header="authorization: Bearer $_key"
+			fi
+			if [ -n "${PONY_API_HEADERS:-}" ]; then
+				printf '%s' "$PONY_API_HEADERS" | tr '|' '\n' > "$PN_CACHE/curl.hdrs"
+				while IFS= read -r _h1; do
+					[ -n "$_h1" ] || continue
+					set -- "$@" --header="$_h1"
+				done < "$PN_CACHE/curl.hdrs"
 			fi
 			set -- "$@" --post-file="$PN_CACHE/req.json" "$_url"
 			llm_stream_exec wget "$@"

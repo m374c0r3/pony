@@ -3,9 +3,31 @@ provider_register() {
 	case "$_pr_note" in
 		*"$PN_TAB"* | *"$PN_NL"* | *"$PN_CR"*) _pr_note=$(printf '%s' "$_pr_note" | tr '\t\n\r' '   ') ;;
 	esac
-	pn_reg_remove "$PN_CACHE/provreg" "$1"
-	printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
-		"$1" "$2" "${3:-}" "${4:-}" "${5:-0}" "$_pr_note" >> "$PN_CACHE/provreg"
+	_pr_hdrs=${7:-}
+	case "$_pr_hdrs" in
+		*"$PN_TAB"* | *"$PN_NL"* | *"$PN_CR"*) _pr_hdrs=$(printf '%s' "$_pr_hdrs" | tr '\t\n\r' '   ') ;;
+	esac
+	_pr_tls=${8:-0}
+	case "$_pr_tls" in
+		1 | yes | true | insecure | -k) _pr_tls=1 ;;
+		*) _pr_tls=0 ;;
+	esac
+	_pr_base=${3:-}
+	case "$_pr_base" in
+		@*)
+			_pr_pool=${_pr_base#@}
+			case "$_pr_pool" in
+				/*) ;;
+				*) _pr_pool="${PONY_CONF_DIR:-${PONY_HOME:-$PWD}}/$_pr_pool" ;;
+			esac
+			_pr_base="@$_pr_pool"
+			;;
+	esac
+	[ -n "$_pr_note" ] || _pr_note="-"
+	[ -n "$_pr_hdrs" ] || _pr_hdrs="-"
+	[ "${PN_REG_BULK:-0}" = 1 ] || pn_reg_remove "$PN_CACHE/provreg" "$1"
+	printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+		"$1" "$2" "$_pr_base" "${4:-}" "${5:-0}" "$_pr_note" "$_pr_hdrs" "$_pr_tls" >> "$PN_CACHE/provreg"
 }
 
 model_register() {
@@ -13,7 +35,7 @@ model_register() {
 	case "$_mr_note" in
 		*"$PN_TAB"* | *"$PN_NL"* | *"$PN_CR"*) _mr_note=$(printf '%s' "$_mr_note" | tr '\t\n\r' '   ') ;;
 	esac
-	pn_reg_remove "$PN_CACHE/modelreg" "$1"
+	[ "${PN_REG_BULK:-0}" = 1 ] || pn_reg_remove "$PN_CACHE/modelreg" "$1"
 	printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
 		"$1" "${2:-}" "${3:-}" "${4:-0}" "${5:-0}" "$_mr_note" >> "$PN_CACHE/modelreg"
 	if [ "$#" -ge 7 ] && [ -n "${7:-}" ]; then
@@ -136,17 +158,59 @@ model_supports_media() {
 	}'
 }
 
+pool_bases() {
+	# Print base URLs from a pool file (host:port -> http(s)://host:port/v1).
+	[ -f "$1" ] || return 1
+	LC_ALL=C awk -v OFS='' '
+		{
+			line = $0
+			sub(/^[ \t\r]+/, "", line); sub(/[ \t\r]+$/, "", line)
+			if (line == "" || line ~ /^#/) next
+			if (line ~ /^https?:\/\//) { print line; next }
+			scheme = "http"
+			if (line ~ /:(443|8443)$/) scheme = "https"
+			print scheme "://" line "/v1"
+		}' "$1"
+}
+
+pool_count() {
+	pool_bases "$1" | LC_ALL=C awk 'END { print NR + 0 }'
+}
+
+pool_pick_base() {
+	# pool_pick_base FILE N [SEED]: cyclically select base URL by attempt N.
+	pool_bases "$1" | LC_ALL=C awk -v n="$2" -v seed="${3:-0}" '
+		{ b[NR] = $0 }
+		END {
+			if (NR == 0) exit 1
+			i = ((n + seed - 1) % NR) + 1
+			print b[i]
+		}'
+}
+
+pool_first_base() {
+	pool_bases "$1" | LC_ALL=C awk 'NR == 1 { print; found = 1; exit } END { exit !found }'
+}
+
+pool_base_tls() {
+	case "$1" in https://*) printf '1' ;; *) printf '0' ;; esac
+}
+
 config_apply_provider() {
 	_cp_name=$1
 	_cp_kind=""
 	_cp_base=""
 	_cp_key=""
 	_cp_tmo=0
+	_cp_hdrs=""
+	_cp_tls=0
 	if pn_reg_row "$PN_CACHE/provreg" "$_cp_name"; then
 		pn_tsv_col "$PN_REG_ROW" 2; _cp_kind=$PN_TSV_VAL
 		pn_tsv_col "$PN_REG_ROW" 3; _cp_base=$PN_TSV_VAL
 		pn_tsv_col "$PN_REG_ROW" 4; _cp_key=$PN_TSV_VAL
 		pn_tsv_col "$PN_REG_ROW" 5; _cp_tmo=$PN_TSV_VAL
+		pn_tsv_col "$PN_REG_ROW" 7; _cp_hdrs=$PN_TSV_VAL
+		pn_tsv_col "$PN_REG_ROW" 8; _cp_tls=$PN_TSV_VAL
 	else
 		case "$_cp_name" in
 			openai | anthropic | mock) _cp_kind=$_cp_name ;;
@@ -159,8 +223,31 @@ config_apply_provider() {
 	esac
 	PN_PROVIDER_KIND=$_cp_kind
 	PONY_PROVIDER=$_cp_name
-	PONY_API_BASE=$_cp_base
-	PONY_API_KEY=$_cp_key
+	PONY_API_POOL=""
+	case "$_cp_base" in
+		@*)
+			_cp_pool=${_cp_base#@}
+			case "$_cp_pool" in
+				/*) ;;
+				*) _cp_pool="${PONY_CONF_DIR:-${PONY_HOME:-$PWD}}/$_cp_pool" ;;
+			esac
+			_cp_pool_base=$(pool_first_base "$_cp_pool" 2>/dev/null) || _cp_pool_base=""
+			if [ -z "$_cp_pool_base" ]; then
+				pn_warn "provider $_cp_name: empty or missing base pool: $_cp_pool"
+				return 1
+			fi
+			PONY_API_POOL=$_cp_pool
+			PONY_API_BASE=$_cp_pool_base
+			;;
+		*) PONY_API_BASE=$_cp_base ;;
+	esac
+	case "$_cp_key" in
+		-) PONY_API_KEY=""; PONY_API_AUTH="none" ;;
+		*) PONY_API_KEY=$_cp_key; PONY_API_AUTH="bearer" ;;
+	esac
+	case "$_cp_hdrs" in '' | -) _cp_hdrs="" ;; esac
+	PONY_API_HEADERS=$_cp_hdrs
+	PONY_API_INSECURE=$_cp_tls
 	if [ "${PN_CFG_TIMEOUT:-0}" -gt 0 ] 2>/dev/null; then
 		PONY_REQUEST_TIMEOUT=$PN_CFG_TIMEOUT
 	else
@@ -666,12 +753,15 @@ config_list_models() {
 config_list_providers() {
 	_pl_n=0
 	if [ -s "$PN_CACHE/provreg" ]; then
-		while IFS="$PN_TAB" read -r _pl_name _pl_kind _pl_base _pl_key _pl_tmo _pl_note; do
+		while IFS="$PN_TAB" read -r _pl_name _pl_kind _pl_base _pl_key _pl_tmo _pl_note _pl_hdrs _pl_tls; do
 			[ -n "$_pl_name" ] || continue
 			_pl_n=$((_pl_n + 1))
 			[ -n "${_pl_note:-}" ] || _pl_note="-"
-			printf '%d | %s | %s | %s | %s | %s\n' \
-				"$_pl_n" "$_pl_name" "$_pl_kind" "$_pl_base" "${_pl_tmo:-0}" "$_pl_note"
+			_pl_extra=""
+			case "${_pl_hdrs:-}" in '' | -) ;; *) _pl_extra=" hdrs" ;; esac
+			[ "${_pl_tls:-0}" = 1 ] && _pl_extra="$_pl_extra insecure"
+			printf '%d | %s | %s | %s | %s | %s%s\n' \
+				"$_pl_n" "$_pl_name" "$_pl_kind" "$_pl_base" "${_pl_tmo:-0}" "$_pl_note" "$_pl_extra"
 		done < "$PN_CACHE/provreg"
 	fi
 	for _pl_name in openai anthropic mock; do

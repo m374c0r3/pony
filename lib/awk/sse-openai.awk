@@ -129,6 +129,17 @@ function flush() {
 	}
 }
 
+NBUF != "" {
+	if (OUT_RAW != "") print $0 >> OUT_RAW
+	NBUF = NBUF "\n" $0
+	nb_scan($0)
+	if (NB_DEPTH <= 0) {
+		parse_completion(NBUF)
+		NBUF = ""
+	}
+	next
+}
+
 /^data:/ {
 	line = $0
 	sub(/\r$/, "", line)
@@ -145,4 +156,91 @@ function flush() {
 
 $0 != "" { if (OUT_RAW != "") print $0 >> OUT_RAW }
 
-END { flush() }
+# non-stream fallback: some gateways ignore "stream":true and return one
+# chat.completion JSON object {"choices":[{"message":{...},"finish_reason":"stop"}]}
+/^[ \t]*\{/ {
+	NBUF = $0
+	NB_DEPTH = 0
+	NB_QUOTE = 0
+	NB_ESC = 0
+	nb_scan($0)
+	if (NB_DEPTH <= 0) {
+		parse_completion(NBUF)
+		NBUF = ""
+	}
+	next
+}
+
+END {
+	if (NBUF != "") {
+		parse_completion(NBUF)
+		NBUF = ""
+	}
+	flush()
+}
+
+function nb_scan(s,    i, ch, esc, q) {
+	q = NB_QUOTE
+	esc = NB_ESC
+	for (i = 1; i <= length(s); i++) {
+		ch = substr(s, i, 1)
+		if (q) {
+			if (esc) esc = 0
+			else if (ch == "\\") esc = 1
+			else if (ch == "\"") q = 0
+		} else {
+			if (ch == "\"") q = 1
+			else if (ch == "{") NB_DEPTH++
+			else if (ch == "}") NB_DEPTH--
+		}
+	}
+	NB_QUOTE = q
+	NB_ESC = esc
+}
+
+function parse_completion(s,    u, ca, n, i, o, fr, m, c, ta, tn, j, to, idx, id, fn, nm, ar) {
+	if (index(s, "\"choices\"") == 0 || index(s, "\"message\"") == 0) return
+	u = jsubobj(s, "usage")
+	if (u != "") USAGE = u
+	ca = jgetarr(s, "choices")
+	if (ca == "") return
+	n = jarr_objs(ca)
+	for (i = 1; i <= n; i++) {
+		o = JO[i]
+		fr = jgetstr(o, "finish_reason")
+		if (fr != "") FINISH = fr
+		m = jsubobj(o, "message")
+		if (m == "") continue
+		if (jgetstrp(m, "reasoning_content")) thinking_delta(G_VAL)
+		else if (jgetstrp(m, "reasoning")) thinking_delta(G_VAL)
+		else if (jgetstrp(m, "thinking")) thinking_delta(G_VAL)
+		if (jgetstrp(m, "content")) {
+			c = G_VAL
+			if (c != "") {
+				mark_phase("content")
+				end_thinking()
+				printf "%s", c >> OUT_CONTENT
+				if (LIVE != 0) {
+					if (!CT_ACTIVE) { printf "[content] "; CT_ACTIVE = 1 }
+					printf "%s", c
+					if (FLUSH != 0) fflush()
+				}
+			}
+		}
+		ta = jgetarr(m, "tool_calls")
+		if (ta != "") {
+			tn = jarr_objs(ta)
+			for (j = 1; j <= tn; j++) {
+				to = JO[j]
+				idx = TC_N + 1
+				TC_SEEN[idx] = 1; TC_ORDER[++TC_N] = idx
+				id = jgetstr(to, "id")
+				if (id != "") TC_ID[idx] = id
+				fn = jsubobj(to, "function")
+				if (fn == "") continue
+				nm = jgetstr(fn, "name"); if (nm != "") TC_NAME[idx] = nm
+				ar = jgetstr(fn, "arguments"); if (ar != "") TC_ARGS[idx] = ar
+			}
+		}
+	}
+}

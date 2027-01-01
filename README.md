@@ -11,7 +11,7 @@ initramfs and swarm deployments. No Node, Python, jq, or build step at runtime.
 
 [![License: GPLv3 ∧ FAIWL](https://img.shields.io/badge/license-GPLv3%20%E2%88%A7%20FAIWL-blue)](https://github.com/m374c0r3/faiwl)
 [![Runtime: POSIX sh + AWK](https://img.shields.io/badge/runtime-POSIX%20sh%20%2B%20AWK-brightgreen)](#requirements)
-[![Tests: 1052](https://img.shields.io/badge/tests-1052%20passing-brightgreen)](#tests)
+[![Tests: 1073](https://img.shields.io/badge/tests-1073%20passing-brightgreen)](#tests)
 [![Awesome Pony](https://awesome.re/badge.svg)](https://github.com/m374c0r3/awesome-pony)
 
 ## 🎉 First harness on QR-codes 🎉
@@ -24,20 +24,20 @@ initramfs and swarm deployments. No Node, Python, jq, or build step at runtime.
 
 Local mock-server benchmark (`python3 tools/bench.py`; 12 cold starts, 7
 one-shot turns, medians, no external network). Linux 7.3.4 x86_64, AMD Ryzen
-AI 9 H 365, Node v26.13.0, pony 0.68.36, pi 1.5.2, opencode v2.5.1:
+AI 9 H 365, Node v26.13.0, pony 0.68.37, pi 1.5.2, opencode v2.5.1:
 
-| Metric | pony 0.68.36 | pi 1.5.2 | opencode v2.5.1 |
+| Metric | pony 0.68.37 | pi 1.5.2 | opencode v2.5.1 |
 |---|---:|---:|---:|
-| CLI startup median | **8.3 ms** | 859.6 ms | 303.8 ms |
-| CLI startup RSS | **1.7 MB** | 100.9 MB | 87.2 MB |
+| CLI startup median | **6.5 ms** | 851.6 ms | 291.5 ms |
+| CLI startup RSS | **1.7 MB** | 100.5 MB | 90.5 MB |
 | Harness footprint (approx.) | **~100 KB** | ~160 MB | ~1.1 GB |
-| One-shot turn median | **374.2 ms** | 1315.1 ms | 5416.2 ms |
-| One-shot turn RSS | **23.4 MB** | 114.2 MB | 605.5 MB |
+| One-shot turn median | **379.2 ms** | 1285.2 ms | 5452.6 ms |
+| One-shot turn RSS | **23.0 MB** | 115.0 MB | 615.7 MB |
 | HTTP requests / turn | 1 | 1 | 1 |
 | Request bytes | 8242 | 5477 | 20497 |
 
-Pony is ~104× faster to start than pi and ~37× faster than opencode, with
-~3.5× and ~14× faster mock turns respectively. Footprint is approximate:
+Pony is ~131× faster to start than pi and ~45× faster than opencode, with
+~3.4× and ~14× faster mock turns respectively. Footprint is approximate:
 pony's **~100 KB** is its self-extracting bundle with 5–10 model connectors;
 pi (~160 MB) and opencode (~1.1 GB) are local installed package sizes. Latency
 excludes real model time; pi runs offline without session/skills/context/MCP,
@@ -279,10 +279,23 @@ and guards against cycles.
 provider_register lab openai "http://llm.lan:8080/v1" "" 0
 model_register qwen-coder lab "qwen3-coder" 262144 32768 "lab GPU"
 
+# Keyless/provider-specific headers and retry base pools:
+# provider_register pool openai "@data/endpoints.txt" "-" 0 "keyless pool"
+# provider_register custom openai "https://example.invalid/v1" "K" 0 "note" \
+#   "User-Agent: Mozilla/5.0|Origin: https://example.invalid" 1
+
 model_variant "qwen-coder" high '{"reasoningEffort":"high"}'
 model_variant "qwen-coder" off  '{"reasoningEffort":"none"}'
 model_variant_effort "qwen-coder"   # low/medium/high/xhigh/off
 ```
+
+`API_KEY="-"` switches to keyless mode (`PONY_API_AUTH=none`); `HEADERS` are
+pipe-separated extra HTTP headers; `TLS=1` disables certificate verification.
+A `BASE_URL` beginning with `@` names a base pool file: each non-comment line
+is a `host:port` endpoint or an `http(s)://` URL, normalized to a `/v1` base and
+rotated across request retries. Relative pool paths resolve from the config
+file; `PONY_API_AUTH`, `PONY_API_HEADERS` and `PONY_API_INSECURE` override them
+globally.
 
 Select with `--variant NAME`, `-m 'MODEL#VARIANT'`, `PONY_VARIANT`,
 `/variant` in the TUI, or Ctrl-T to cycle. Explicit CLI options override
@@ -569,7 +582,7 @@ bash test/run.sh
 busybox sh test/run.sh
 ```
 
-The hermetic suite currently has **1052 checks** (same result on all three
+The hermetic suite currently has **1073 checks** (same result on all three
 shells) covering JSON/SSE parsing, UTF-8 including Cyrillic and emoji,
 read/write/edit/patch/exec flows, hooks/extensions, sessions, resume/follow,
 variants and model parameters, system prompts, plan/btw mode prompts, AGENTS.md,
